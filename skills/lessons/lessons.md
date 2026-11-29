@@ -539,5 +539,53 @@ _No entries yet._
 - Why: the public-safe guard resolves relative paths against the workspace, so `cd /mnt/d/...` followed by a
   relative write looked like a write into the public repo and was blocked.
 - How: give every path outside the workspace in full, including in `cp`, `mv` and redirects.
-- Seen: S17, 2026-11-28 (twice)
-- Guard: the public-safe guard (blocks the write); this note explains the refusal
+- Seen: S17, 2026-11-28 (twice); S18, 2026-11-29 (three times, also `cd X && heredoc > relative`)
+- Guard: the public-safe guard (blocks the write); this note explains the refusal. Seen in two sessions: candidate
+  for a guard fix that resolves paths against the command's own `cd`
+
+## Session S18 (2026-11-29)
+
+### Brief a deliverable from the official assignment, not from our own summary of it
+- Why: a lane built a model submission from the TA script's summary of an exam brief; the official brief asked for a
+  slide file format, file names, page-level book citations and nine viva answers that the summary had dropped.
+- How: find the original assignment (shared drive, mail) before writing the brief; save its text next to the work and
+  name it as the source of truth in the brief; the lane ends with a row-by-row check against it.
+- Seen: S18, 2026-11-29 (eight gaps, a second lane redid the work)
+- Guard: the lane brief template asks for the original assignment path
+
+### Check every claim against the executed output, not the prose around it
+- Why: a first draft quoted numbers from the wrong prompt version and a scripted transport as a real API call; the
+  surrounding notebook text described a run that did not match the executed cells.
+- How: take each number from the executed cell output and name the cell; label scripted or mock runs as simulated.
+- Seen: S18, 2026-11-29 (three errors caught by the second pass)
+- Guard: none yet (candidate: an evidence README that maps each number to a cell, checked before ship)
+
+### Hide the GPU when a brief asks for CPU
+- Why: the PyPI build of torch uses a local GPU silently, so a "CPU" run was not a CPU run.
+- How: set `CUDA_VISIBLE_DEVICES=""` for the whole run; do not set `MPLBACKEND=Agg` when executing notebooks, it stops
+  nbclient from capturing figures.
+- Seen: S18, 2026-11-29
+- Guard: none yet
+
+### Write interpreter and tool paths in full in guarded commands
+- Why: the ship guard refuses a command whose name comes from a shell variable (`$c --version` in a loop), since it
+  could be git or gh.
+- How: write each command out; loop over arguments, not over command names.
+- Seen: S18, 2026-11-29
+- Guard: the ship guard (works as designed); this note explains the refusal
+
+### Update the calendar in the same session as a decided time change
+- Why: a review moved to 18:30 in the plan files, but the recurring calendar event stayed at 19:30, so the morning
+  report read a clash with a class that did not exist.
+- How: when Nghiep decides a block's time, change the calendar series in the same session and check two occurrences.
+- Seen: S18, 2026-11-29
+- Guard: none yet (candidate: weekly review step 1 compares routine.yaml times with the calendar)
+
+### Type community posts without Markdown list markers
+- Why: a web composer turned `1.` and `- ` into lists and kept the typed marker, giving "2. 2." and "• -"; a fix with
+  Backspace merged two list items.
+- How: type references as `[1]`, `[2]` and points as plain paragraphs; read the editor's accessibility tree before
+  publishing, and discard and retype rather than patch.
+- Seen: S18, 2026-11-29
+- Guard: none yet
+
