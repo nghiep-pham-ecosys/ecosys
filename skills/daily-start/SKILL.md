@@ -19,6 +19,15 @@ put it in the checklist header and the inbox start line, and ask Nghiep to name 
 
 ## 1. Morning report ("bắt đầu ngày làm việc")
 
+**Shape (review 2026-W48).** Nghiep reads three lines: **cần duyệt** (the batched list, or "không có") · **hạn gần**
+(within 48 h) · **bài học hôm nay** (the study-book sections). Everything else is gathered and handled, written to
+`.tmp-session/morning-YYYY-MM-DD.md`, and shown only when it needs him. On Saturday and Sunday skip sections 2, 5, 6,
+8 and 9 below (job mail, day job, news, posts, comments).
+
+**Approval windows.** Questions for Nghiep go out as one batched list at **12:30** and one at **21:00**. Never ask
+during a study block on the calendar. Work that already has a rule (posts on the approved schedule, YouTube retries,
+merging green routine PRs, study-book lessons) runs and only reports its result.
+
 Gather in parallel, then write one short block per section, in this order:
 
 1. **Lịch hôm nay.** `notion-calendar-list-events` (`notion-ecosys`, today 00:00–24:00, Asia/Ho_Chi_Minh), or the
@@ -89,6 +98,9 @@ and the inbox. Nghiep's answer goes under "Nghiep's decisions" in `.tmp-session/
 
 ## 3. Close of day ("chốt ngày")
 
+- Study check first (review 2026-W48): one question with buttons per study block on today's calendar: xong / một
+  nửa / bỏ. Turn the answers into hours (block length × 1, 0.5 or 0) and write them in the score line, so the Sunday
+  review compares real study hours with the learn budget.
 - Score: items done / items planned, by group (posts, job search, projects, study), with a percent.
 - Append the line to `private/ops/learn/daily-score.md` and what was learned or missed to
   `private/ops/learn/lesson-log.md`.
