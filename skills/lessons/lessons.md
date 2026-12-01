@@ -589,3 +589,19 @@ _No entries yet._
 - Seen: S18, 2026-11-29
 - Guard: none yet
 
+
+## Session S20 (2026-12-01)
+
+### Unescape text nodes only when rebuilding an HTML page with inline scripts
+- Why: `html.unescape` over a whole HTML file turned the escape table inside an inline `esc()` function into raw
+  characters and broke the script.
+- How: unescape text nodes only, then open the page headless and check the console for errors.
+- Seen: S20, 2026-12-01
+- Guard: none yet (candidate: a headless console check after every slide rebuild)
+
+### Keep long-job inputs out of /tmp on WSL
+- Why: a WSL out-of-memory restart wiped `/tmp` in the middle of a multi-hour render, with its venv and inputs.
+- How: keep venvs, inputs and render scripts for long jobs in `~/.cache/<job>/` and write outputs straight to their
+  final folder; run one heavy job at a time.
+- Seen: S20, 2026-12-01
+- Guard: memory note on one heavy job at a time (updated)
