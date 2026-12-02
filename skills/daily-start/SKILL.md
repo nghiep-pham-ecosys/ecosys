@@ -22,7 +22,7 @@ put it in the checklist header and the inbox start line, and ask Nghiep to name 
 **Shape (review 2026-W48).** Nghiep reads three lines: **cần duyệt** (the batched list, or "không có") · **hạn gần**
 (within 48 h) · **bài học hôm nay** (the study-book sections). Everything else is gathered and handled, written to
 `.tmp-session/morning-YYYY-MM-DD.md`, and shown only when it needs him. On Saturday and Sunday skip sections 2, 5, 6,
-8 and 9 below (job mail, day job, news, posts, comments).
+8, 9 and 12 below (job mail, day job, news, posts, comments, outbound comments).
 
 **Approval windows.** Questions for Nghiep go out as one batched list at **12:30** and one at **21:00**. Never ask
 during a study block on the calendar. Work that already has a rule (posts on the approved schedule, YouTube retries,
@@ -79,6 +79,17 @@ Gather in parallel, then write one short block per section, in this order:
 10. **Trang theo dõi.** Rebuild and republish the two private pages in `private/ops/pages/` (README there): the study
    book by day and the project map. Update the hand-written text of a repo in the project map when it shipped
    something since the last rebuild. Give both links in the report.
+
+11. **Video hằng ngày.** Every working day has three long videos (English lesson, project explainer, specialty
+   explainer), each with Shorts, built by the lane terminal from the day's post and study-book lessons (memory
+   `one-terminal-lane-dispatcher`). Check that today's lane is queued or running in `.tmp-session/lanes.yaml`; if it
+   is missing, write the brief from the newest `ms-videos-*` brief and send it to the lane terminal now. Also check
+   the last `youtube-upload` run and that no earlier day is missing a video. Report one line: today's lane state,
+   the upload queue, and any missed day.
+12. **Bình luận LinkedIn ra ngoài.** Find about 20 posts from the last 48 h by well-known accounts in the same topics
+   (agents and evals, cloud, simulation, physical AI) and draft one comment each, using only facts from Nghiep's
+   own posts and projects. Each comment speaks for him (ADR 0003): the drafts join the 12:30 batch, and after his yes
+   the main session posts them in Claude in Chrome. Never post a comment that claims something he has not said.
 
 Then propose the day's checklist (3–6 items, each with "xong khi") from the master plan, `sessions.yaml`, the board
 and the inbox. Nghiep's answer goes under "Nghiep's decisions" in `.tmp-session/checklist.md` (`session`).
