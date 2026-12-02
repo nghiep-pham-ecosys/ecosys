@@ -605,3 +605,34 @@ _No entries yet._
   final folder; run one heavy job at a time.
 - Seen: S20, 2026-12-01
 - Guard: memory note on one heavy job at a time (updated)
+
+## Session S21 (2026-12-02)
+
+### Make every standing daily job a numbered step of the morning ritual
+- Why: the daily video lanes were not queued on two days in a row because the decision lived only in a memory note
+  and a session log, and the morning ritual had no step for it.
+- How: when a recurring job is agreed, add it as a numbered step in `skills/daily-start` in the same session.
+- Seen: S21, 2026-12-02 (videos missed on 2026-12-01 and 2026-12-02)
+- Guard: daily-start steps 11 (videos) and 12 (outbound comments), ecosys#93
+
+### Drive a page through its own DOM when the browser window is hidden
+- Why: with the browser window behind other windows, screenshots came back grey, element refs went stale between
+  calls and coordinate clicks did nothing, so comment boxes and menus never opened.
+- How: open the target page directly by URL, insert text with `execCommand('insertText')`, fire the full pointer and
+  mouse event sequence on the button, and read the result back from the page text; press a real key only for the
+  final send.
+- Seen: S21, 2026-12-02
+- Guard: none yet (seen once)
+
+### Keep each line of a narrated lesson under about 80 characters
+- Why: long essay and speaking lines made the subtitle drift gate fail on the 90th percentile, although the cues
+  followed the audio, and the lesson had to be rendered again.
+- How: write one sentence per cue and keep it under about 80 characters before the first render.
+- Seen: S21, 2026-12-02
+- Guard: none yet (candidate: a length check in the lesson builder)
+
+### Count the day's video uploads before staging more
+- Why: the channel refused uploads after about ten videos in one day, so two videos missed their evening slot.
+- How: count the videos and Shorts already uploaded today; stage the rest with tomorrow's publish times.
+- Seen: S16 2026-11-27, S21 2026-12-02
+- Guard: none yet (seen twice: candidate for a check in stage-upload)
