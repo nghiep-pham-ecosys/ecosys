@@ -10,7 +10,8 @@
     { "name": "physic-ai-for-everyone", "path": "projects/physic-ai-for-everyone" },
     { "name": "nghiep-motion-studio", "path": "projects/nghiep-motion-studio" },
     { "name": "process-sim-lab", "path": "projects/process-sim-lab" },
-    { "name": "d2l-notes", "path": "projects/d2l-notes" }
+    { "name": "d2l-notes", "path": "projects/d2l-notes" },
+    { "name": "ple-harness", "path": "projects/ple-harness" }
   ],
   "settings": {
     "files.exclude": {
