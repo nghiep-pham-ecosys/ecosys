@@ -35,6 +35,7 @@ merge it, and `just ws-workspace` writes a gitignored local VS Code workspace th
 | `physic-ai-for-everyone` | private | `projects/physic-ai-for-everyone` | lab | Physical AI side project |
 | `nghiep-motion-studio` | public | `projects/nghiep-motion-studio` | lab | motion studio side project |
 | `process-sim-lab` | public | `projects/process-sim-lab` | lab | chemical process and equipment simulation with an agent interface |
+| `d2l-notes` | private | `projects/d2l-notes` | learn | Dive into Deep Learning study notes and executed code, English and Vietnamese |
 
 Not part of this workspace: other folders under `~/projects`, forks of third-party repos, and anything owned by an employer or client.
 

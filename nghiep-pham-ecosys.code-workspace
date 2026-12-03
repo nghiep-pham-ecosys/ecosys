@@ -9,7 +9,8 @@
     { "name": "claude-for-everyone-vi", "path": "projects/claude-for-everyone-vi" },
     { "name": "physic-ai-for-everyone", "path": "projects/physic-ai-for-everyone" },
     { "name": "nghiep-motion-studio", "path": "projects/nghiep-motion-studio" },
-    { "name": "process-sim-lab", "path": "projects/process-sim-lab" }
+    { "name": "process-sim-lab", "path": "projects/process-sim-lab" },
+    { "name": "d2l-notes", "path": "projects/d2l-notes" }
   ],
   "settings": {
     "files.exclude": {
