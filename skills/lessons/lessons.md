@@ -636,3 +636,55 @@ _No entries yet._
 - How: count the videos and Shorts already uploaded today; stage the rest with tomorrow's publish times.
 - Seen: S16 2026-11-27, S21 2026-12-02
 - Guard: none yet (seen twice: candidate for a check in stage-upload)
+
+## Session S22 (2026-12-03)
+
+### Keep the main session out of lane worktrees
+- Why: a `cd` into a lane worktree moved the main session's working directory there, and ship-guard then treated
+  the main session as a lane and blocked `gh issue create` and `git push`, even in commands that `cd` back first.
+- How: edit worktrees with absolute paths or `git -C`; if the session's directory moved, run a lone `cd <root>`.
+- Seen: S22, 2026-12-03 (twice)
+- Guard: none yet (candidate: a hint in the ship-guard message)
+
+### When two official rule sources disagree, quote both
+- Why: a competition's own rules page and the organiser's repository docs said different things about which model
+  may produce the dev artifacts; advice built on one source had to be corrected twice.
+- How: quote both, treat the competition host's rules page as binding, and re-check the other before changing advice.
+- Seen: S22, 2026-12-03
+- Guard: ritual
+
+### Check Vietnamese subtitle drift against speech onsets
+- Why: whisper matched Vietnamese words into the previous sentence, so the drift gate failed (p90 about 1.1 s) while
+  every cue started within 200 ms of a speech onset.
+- How: cross-check a failing cue against ffmpeg silencedetect onsets before treating it as drift.
+- Seen: S22 d2l unit 1 and unit 2, 2026-12-03
+- Guard: seen twice → P7: nghiep-motion-studio#30
+
+### Open the lane dispatcher with plain `claude`
+- Why: a dispatcher opened with `claude --continue` resumed the main session's transcript, took its name and acted
+  as a second main session.
+- How: start it with `claude` at the root, never `--continue` or `--resume`; check the new peer's name in ListAgents
+  before sending it work.
+- Seen: S22, 2026-12-03
+- Guard: ritual (candidate: a line in the dispatcher brief and the main-session runbook)
+
+### Split loop pairs explicitly in zsh
+- Why: `for p in "a 1" "b 2"; do set -- $p` does not split words in zsh, so `$2` was empty and a background CI
+  watcher waited forever on a PR that did not exist.
+- How: use `repo:n` strings with `${r%%:*}` and `${r#*:}`, or run the loop under `bash -c`.
+- Seen: S22, 2026-12-03
+- Guard: none yet
+
+### Dispatch one run at a time in a concurrency group
+- Why: GitHub Actions keeps only one pending run per concurrency group, so four upload runs dispatched back to back
+  cancelled the two in the middle.
+- How: dispatch `youtube-upload` runs one at a time and wait for each with `gh run watch`.
+- Seen: S22, 2026-12-03
+- Guard: none yet
+
+### Re-run an upload once after a playlist 409
+- Why: YouTube answers the playlist insert for a batch's main video with HTTP 409 "The operation was aborted";
+  the video is up but the run ends "Complete: no".
+- How: re-run the same tag once; finished items are kept, so nothing is uploaded twice.
+- Seen: S21 2026-12-02, S22 2026-12-03 (twice)
+- Guard: seen three times → P7: a retry in lab-to-prod's uploader (task suggested in S22)
