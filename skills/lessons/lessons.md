@@ -688,3 +688,32 @@ _No entries yet._
 - How: re-run the same tag once; finished items are kept, so nothing is uploaded twice.
 - Seen: S21 2026-12-02, S22 2026-12-03 (twice)
 - Guard: seen three times → P7: a retry in lab-to-prod's uploader (task suggested in S22)
+
+### Cap a task's total tokens before a paid agent run
+- Why: in a benchmark dev run three tasks sent 60-68 M input tokens each, scored 0, and used most of the model
+  budget, so the spend cap paused the model for the tasks after them.
+- How: give the harness a total input-token budget per task (stop and write the summary when it is used up) and
+  pick its size per kind of task; 8 M was too tight for multi-step calculation tasks.
+- Seen: S23, 2026-12-04
+- Guard: a `TOKEN_BUDGET` setting in the harness
+
+### Read the agent log before calling a fast failure a harness bug
+- Why: six tasks that "exited with an error" after 7-19 s were the model proxy returning 403 "spend cap breached",
+  not a bug in the harness.
+- How: grep the proxy log and the task's agent log for 403 or quota errors before debugging the code.
+- Seen: S23, 2026-12-04
+- Guard: none yet
+
+### A cloud spend cap is a monthly total
+- Why: a spend cap counts the month's gross cost so far; raising it to the amount you want to add spends far
+  more than planned, and an enforced cap must be lifted by a person before its amount can change.
+- How: set the new cap to (spent so far + what may still be spent), keep a margin under the free credits left, and
+  ask the account owner to lift and edit it.
+- Seen: S23, 2026-12-04
+- Guard: ritual
+
+### Open a LinkedIn comment box with a real click
+- Why: a script `.click()` on a post's Comment button does not open the editor, so the comment never posts.
+- How: scroll the button into view, click its coordinates with a real click, then fill the editor and submit.
+- Seen: S23, 2026-12-04
+- Guard: none yet
