@@ -717,3 +717,11 @@ _No entries yet._
 - How: scroll the button into view, click its coordinates with a real click, then fill the editor and submit.
 - Seen: S23, 2026-12-04
 - Guard: none yet
+
+### Install docker-buildx on an Ubuntu benchmark VM
+- Why: with Ubuntu's `docker.io` alone, BuildKit is on but the buildx component is missing, so no task image
+  built; a full benchmark run marked every task unmeasured and the VM shut down after an hour.
+- How: install `docker-buildx` next to `docker.io` and `docker-compose-v2`, and check `docker buildx version` in
+  the set-up script before starting a run.
+- Seen: S23, 2026-12-04
+- Guard: the VM set-up script installs and checks it
