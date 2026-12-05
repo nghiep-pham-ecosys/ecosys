@@ -725,3 +725,29 @@ _No entries yet._
   the set-up script before starting a run.
 - Seen: S23, 2026-12-04
 - Guard: the VM set-up script installs and checks it
+
+## Session S24 (2026-12-05)
+
+### Restack stacked PRs on main after each squash
+- Why: `tools/ship/stack-merge` squashed the bottom PR, then `update-branch` of the next one failed with HTTP 422:
+  the stack held the original commit and main held its squash, and both touch the same lines.
+- How: after each squash, `rebase --onto origin/main <squashed commit>` the remaining branches, retarget them to
+  main, wait for checks, merge the bottom PR; or ship a lane's commits as one PR.
+- Seen: ple-harness#16-#21, 2026-12
+- Guard: none yet (stack-merge could restack by itself)
+
+### Dry-run every pre-run check of a new cloud run kit before a long run
+- Why: a run kit written and unit-tested without a cloud call stopped twice at launch: an env var for the task subset
+  was not passed to the VM unit, then an image check expected an image the benchmark kit never builds.
+- How: run the kit's `plan`, then read the first two minutes of the real run log (task list, image check line)
+  before leaving it; prefer a 1-task pilot of the exact mode.
+- Seen: ple-harness#36, #37, 2026-12
+- Guard: none yet (the watcher could grep the image-check line)
+
+### Put benchmark Docker images on SSD and size build timeouts from the last run
+- Why: task images of 3-8 GB built for 8 h on a pd-standard disk and 5 of 29 tasks hit a 60-min build timeout,
+  though all of them built on an earlier VM.
+- How: pd-balanced or pd-ssd within quota, a build timeout from the slowest build seen, and save built images
+  (`docker save | zstd` to object storage) so a new VM loads instead of rebuilding.
+- Seen: PLE final run 1, 2026-12
+- Guard: the run kit defaults to pd-balanced and a 3-hour build limit (ple-harness#32)
