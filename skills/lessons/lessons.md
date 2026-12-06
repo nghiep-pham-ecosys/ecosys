@@ -751,3 +751,21 @@ _No entries yet._
   (`docker save | zstd` to object storage) so a new VM loads instead of rebuilding.
 - Seen: PLE final run 1, 2026-12
 - Guard: the run kit defaults to pd-balanced and a 3-hour build limit (ple-harness#32)
+
+### Benchmark outputs can carry sandbox secrets: allowlist them by fingerprint, not by path
+- Why: an agent copied task-container database dumps (signing keys, API keys generated per run) into its
+  deliverables; the pre-push gitleaks hook blocked the entry branch, and once pushed, CI on every later PR scanned
+  that ref too and failed.
+- How: confirm the values are generated per run (compare two runs), push the entry once with a one-off config kept
+  outside the repo, then add the exact fingerprints to `.gitleaksignore` on `main` so CI and the pre-public
+  full-history scan stay green without widening any rule.
+- Seen: ple-harness entry commit, 2026-12
+- Guard: `.gitleaksignore` with one line per approved finding and a comment naming who approved it
+
+### Check a claim about a third party before it goes into prep material
+- Why: a remark that a company "already has a chatbot" went straight into interview prep; its site only had a
+  phone link and a chat link to a personal number.
+- How: open the source (site, profile, document) before writing the claim; if it cannot be checked, label it
+  "(said, not checked)".
+- Seen: 2026-12-06
+- Guard: none yet (ritual)
