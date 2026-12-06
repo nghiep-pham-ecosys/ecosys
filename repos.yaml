@@ -18,4 +18,4 @@ repos:
   - { name: nghiep-motion-studio,   path: projects/nghiep-motion-studio,     visibility: public,  area: lab,     default_branch: main }
   - { name: process-sim-lab,        path: projects/process-sim-lab,          visibility: public,  area: lab,     default_branch: main }
   - { name: d2l-notes,              path: projects/d2l-notes,                visibility: private, area: learn,   default_branch: main }
-  - { name: ple-harness,            path: projects/ple-harness,              visibility: private, area: lab,     default_branch: main }
+  - { name: ple-harness,            path: projects/ple-harness,              visibility: public,  area: lab,     default_branch: main }

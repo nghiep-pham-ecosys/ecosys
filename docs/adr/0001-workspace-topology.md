@@ -49,3 +49,15 @@ Two repos need to share code and copying it becomes a chore. Then add a `package
   the new repos.
 - Consequence: a hosting project linked to the old repo (for example the docs site of `physic-ai-for-everyone`) must
   be relinked to the new repo by hand.
+
+## Note 2026-12-06: `ple-harness` goes public
+
+- `ple-harness` went from private to public on Nghiep's yes (session S25), after the Kaggle entry was submitted. The
+  competition requires the repo to be public at close.
+- Checks before the switch, on a fresh mirror clone of all 33 refs (66 commits, pull-request refs included): gitleaks
+  found only the 6 approved fingerprints of benchmark-sandbox dumps in the entry commit (allowlisted one by one in the
+  repo's `.gitleaksignore`); the denylist scan found nothing in blobs, paths, messages, the tag, ref names or PR and
+  issue text; the privacy read found no account ids, private paths, day-job names or contacts.
+- Accepted as is (low): docs and a few PR and issue texts mention GCP free-credit balances, caps and spend in VND,
+  without any ids.
+- No history rewrite was needed, so the repo keeps its name and history.
