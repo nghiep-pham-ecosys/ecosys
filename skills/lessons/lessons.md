@@ -376,8 +376,9 @@ _No entries yet._
   error → the agent shell is zsh, and zsh does not word-split unquoted parameters.
 - How: use `${=spec}`, `cut`, or `name:number` pairs split with `${s%%:*}` and `${s##*:}`. `mise exec -C <dir>`
   also changes the working directory, so pass absolute file paths to it.
-- Seen: S10, 2026-11-18
-- Guard: none (this lesson)
+- Also: `git show $C:path` lets zsh apply the `:s` history modifier to `$C`; write `${C}:path`.
+- Seen: S10, 2026-11-18; S26, 2026-12-07 (`set -- $x` again, and `$C:src`)
+- Guard: candidate hook, ecosys#104
 
 ### Read a scratch file before deleting it
 - Why: `.tmp-session/lessons-pending.md` was deleted after one entry was moved, without reading it first; any entry
@@ -769,3 +770,23 @@ _No entries yet._
   "(said, not checked)".
 - Seen: 2026-12-06
 - Guard: none yet (ritual)
+
+## Session S26 (2026-12-07)
+
+### Gate cleanup on the merge verdict, not on a pipe's exit status
+- Why: `tools/ship/merge N | tail -1 && cleanup` removed the worktree and deleted the local branch although the merge was REFUSED → the exit status of a pipeline is the last command's (`tail`, 0).
+- How: run the merge alone, or use `set -o pipefail`, or grep the `VERDICT: MERGED` line before any cleanup.
+- Seen: S26, 2026-12-07 (ops#202; no loss, the branch was pushed)
+- Guard: none yet
+
+### A check run can stay in_progress after its workflow run finished
+- Why: the `yaml` check showed `in_progress` with conclusion `success` while its run was `completed`, so the merge tool refused the PR as pending → a stale check-run status on GitHub's side.
+- How: compare `gh run list` (run status) with the commit's check-runs; if the run is done, `gh run rerun <run-id>` refreshes the checks.
+- Seen: S26, 2026-12-07 (ops#202)
+- Guard: none yet
+
+### Run a video with an unchecked fact check in three steps
+- Why: a full `just lesson` or `just explainer` run stops at the scenes step while the fact-check draft is unchecked, so the first run of a lane fails.
+- How: `--until subtitles`, then `just gate`, then `--from shorts`; the fact check stays for Nghiep to read.
+- Seen: S22, 2026-12-03; S26, 2026-12-07
+- Guard: none yet (candidate: a `--draft-factcheck` flag in nghiep-motion-studio)
