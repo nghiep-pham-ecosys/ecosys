@@ -458,8 +458,8 @@ _No entries yet._
 ### Kill a test process by its PID, never by a command-line pattern
 - Why: `pkill -f <pattern>` matched the lane's own shell and killed it (exit 144).
 - How: `pgrep -P <parent>` or the PID a launcher printed; or start servers under `timeout N`.
-- Seen: S15 lanes psl-26 and ms-13, 2026-11-25
-- Guard: the lane brief template's Constraints line says "kill by PID only" (S15)
+- Seen: S15 lanes psl-26 and ms-13, 2026-11-25; S27, 2026-12-08 (twice: a `pgrep -f` wait loop matched its own shell and never ended)
+- Guard: the lane brief template's Constraints line says "kill by PID only" (S15); a hook is planned in ecosys#106. Wait on a PID (`until ! kill -0 PID`) or on a log line.
 
 ### Leave claude.ai links out of commits to public repos
 - Why: a lane commit carried a session trailer that links to claude.ai; public repos forbid claude.ai links.
@@ -790,3 +790,23 @@ _No entries yet._
 - How: `--until subtitles`, then `just gate`, then `--from shorts`; the fact check stays for Nghiep to read.
 - Seen: S22, 2026-12-03; S26, 2026-12-07
 - Guard: none yet (candidate: a `--draft-factcheck` flag in nghiep-motion-studio)
+
+## Session S27 (2026-12-08)
+
+### Rerun the gate and the Shorts step after a new render
+- Why: after a fix and a new render, `gate.json` and the Shorts still came from the older mp4, so the checks passed on a file that was no longer the video.
+- How: after any re-render, run `just gate` and `--from shorts` again, and compare the mp4 time with the gate and Shorts outputs.
+- Seen: lane ms-videos-0812, 2026-12-08
+- Guard: none yet (candidate: the gate and Shorts steps warn when the input mp4 is newer than their outputs)
+
+### When workflow agents fail on an account switch, do the work inline
+- Why: every agent of a workflow failed with "This session belongs to another account", after the main session had already waited for them → the client's account changed between launch and run.
+- How: read the failure list first; if it names the account, do the work in the main session (or relaunch after a new user message) instead of resuming the same run. Partial scratch files from the failed agents can still be reused.
+- Seen: S26, 2026-12-07; S27, 2026-12-08 (twice)
+- Guard: none yet
+
+### Name scratch scripts after their job, never after a standard module
+- Why: a scratch script named `html.py` shadowed the standard `html` module, so `markdown_it` failed with a circular import.
+- How: use names like `render_md.py`; run scratch scripts with `python -I`.
+- Seen: S27, 2026-12-08
+- Guard: none
