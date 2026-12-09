@@ -90,6 +90,12 @@ Gather in parallel, then write one short block per section, in this order:
    (agents and evals, cloud, simulation, physical AI) and draft one comment each, using only facts from Nghiep's
    own posts and projects. Each comment speaks for him (ADR 0003): the drafts join the 12:30 batch, and after his yes
    the main session posts them in Claude in Chrome. Never post a comment that claims something he has not said.
+13. **Cộng đồng lớp học.** The class community spaces and their posting schedule are listed in
+   `private/ops/teaching/community-log.md`. Every day: post the day's scheduled posts (Nghiep reads each one just
+   before it goes up), then read every space for new replies and comments, draft one answer each, and put the drafts
+   in the 12:30 or 21:00 batch; after his yes, post them in Claude in Chrome. Log each post, link, reply count and
+   answer in that file. Only the main session can do this: reading the spaces needs Chrome. Report one line: posts
+   done / planned today, new replies, answers waiting.
 
 Then propose the day's checklist (3–6 items, each with "xong khi") from the master plan, `sessions.yaml`, the board
 and the inbox. Nghiep's answer goes under "Nghiep's decisions" in `.tmp-session/checklist.md` (`session`).
