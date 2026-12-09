@@ -810,3 +810,83 @@ _No entries yet._
 - How: use names like `render_md.py`; run scratch scripts with `python -I`.
 - Seen: S27, 2026-12-08
 - Guard: none
+
+## Session S28 (2026-12-09)
+
+### Check every fact-check claim against its source, even after approval
+- Why: the owner approved three fact checks in one batch; a claim-by-claim check against the sources then found two narration errors (a loss count that merged two causes, an assumption that contradicted its own arithmetic).
+- How: before ticking a reviewed fact check, a read-only agent compares each claim and the narration with the cited source; fix and re-render what is wrong, then tick.
+- Seen: S28, 2026-12-09
+- Guard: none yet (candidate: a verify step in the video lane brief)
+
+### Keep each fact-check claim on one line
+- Why: the gate's claim pattern reads one line, so a "source:" on a wrapped continuation line counted as missing and the gate failed with "claims without a source".
+- How: write or unwrap every `- [x] ... - source: ...` claim onto a single line.
+- Seen: S28, 2026-12-09
+- Guard: none yet (candidate: the gate joins indented continuation lines)
+
+### Pass the topic file when staging a video gated with a non-default window
+- Why: `stage-upload` refuses a gate run whose duration limits differ from the defaults unless the topic file names that window.
+- How: stage explainers with `--topic <job>/explainer/topic.json` and lessons with `--topic <job>/lesson/topic.json --playlist "<lesson playlist>"`; run the python module directly when the playlist title has spaces (the just recipe splits it).
+- Seen: S28, 2026-12-09
+- Guard: none
+
+### Wait on a detached render with a marker file, never pgrep -f
+- Why: a render started under setsid sent no background notice, and a wait loop on `pgrep -f` matched its own shell line, so a lane sat idle for hours.
+- How: start renders as `setsid nohup sh -c "<cmd>; echo EXIT $?" > log` and poll `grep -q "^EXIT" log` in calls under about 170 s.
+- Seen: S28, 2026-12-09 (twice)
+- Guard: none yet (candidate: a line in the video lane brief template)
+
+### Keep a lesson script near 190 words for the 30-minute gate
+- Why: a script of about 260 words, played three times, rendered at about 1920 s, over the 1800 s limit.
+- How: aim for 190–200 words.
+- Seen: S28, 2026-12-09
+- Guard: none
+
+### Chart values and flow labels in explainer cards
+- Why: values in the millions render in e-notation and a full bar clips its label; a comma inside a `[flow]` node splits the node.
+- How: show large numbers on a points card; no commas in flow node labels.
+- Seen: S28, 2026-12-09
+- Guard: none
+
+### Public-repo commits carry only the Co-Authored-By trailer
+- Why: a session link trailer breaks the public-safe rule and the commit is refused.
+- How: say this in every lane brief for a public repo.
+- Seen: S28, 2026-12-09
+- Guard: commit classifier (refuses the commit)
+
+### Rebuild auto claims after a narration edit moves lines
+- Why: explainer auto claims cite line numbers; an edit that shifted lines left them pointing at old lines.
+- How: rebuild the auto claims from a fresh `--build-only` draft, then merge them under the hand-checked claims.
+- Seen: S28, 2026-12-09
+- Guard: none
+
+### Narrated explainer descriptions miss the post and work links
+- Why: `description_intro` returns early for clone-voice narration, so the description lost the post link and the merged-work links.
+- How: pass a `--description-file` with the links at staging until the builder is fixed.
+- Seen: S28, 2026-12-09
+- Guard: none yet (candidate: issue in nghiep-motion-studio)
+
+### Leave a worktree directory before pushing
+- Why: with the shell inside a lane worktree, ship-guard treats the main session as a lane and blocks `git push`, even with `git -C`.
+- How: `cd` to the workspace root in its own command, then push.
+- Seen: S28, 2026-12-09
+- Guard: ship-guard (blocks the push)
+
+### One heavy job at a time also covers other sessions
+- Why: a test run from another session held about 4 GB while a render waited; memory pressure later restarted the editor and agent sessions (kernel OOM count stayed 0).
+- How: check `free -m` for at least 4 GB before a render, keep at most three agent sessions open, and pause other heavy jobs while rendering.
+- Seen: S28, 2026-12-09
+- Guard: none
+
+### Browser tabs freeze when the host is short of memory
+- Why: social-site tabs stopped responding (screenshots and scripts timed out) while the host had about 1 GB free.
+- How: open a fresh tab, and retry later when memory is back, instead of repeating actions on the frozen tab.
+- Seen: S28, 2026-12-09 (twice)
+- Guard: none
+
+### Ask an agent session for a status before resending
+- Why: the dispatcher terminal changed names after a restart (a8 → f7 → f0), so a message to the old name failed.
+- How: run ListAgents first and send to the current dispatcher name.
+- Seen: S28, 2026-12-09
+- Guard: none
