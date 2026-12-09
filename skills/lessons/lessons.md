@@ -890,3 +890,27 @@ _No entries yet._
 - How: run ListAgents first and send to the current dispatcher name.
 - Seen: S28, 2026-12-09
 - Guard: none
+
+### Dispatch youtube-upload runs one at a time
+- Why: the workflow's concurrency group keeps one pending run, so a third dispatch cancelled the queued second one.
+- How: dispatch the next `youtube-upload` run only after the previous one finishes.
+- Seen: S28, 2026-12-09
+- Guard: none yet (candidate: a helper that dispatches and waits per tag)
+
+### Fix a hot clone-voice line by rewording it
+- Why: clone-voice output is deterministic per text, so re-running the voice step gives the same waveform and the same true peak above -1 dBTP after the AAC encode.
+- How: find the peak in the final audio, map it through timeline.json, and reword that line.
+- Seen: S28, 2026-12-09
+- Guard: the loudness gate
+
+### Video card limits
+- Why: in a [points] card an item that starts with "Source" becomes the source caption, and a code card of about 12 lines with long URLs overflows the panel.
+- How: start no bullet with "Source"; keep code cards to about 10 wrapped lines.
+- Seen: S28, 2026-12-09
+- Guard: none yet
+
+### Retry a clone CUDA "unknown error" from the voice step
+- Why: the error is transient and each attempt keeps the finished lines.
+- How: retry with `--from voice` up to 3 times before treating it as a real failure.
+- Seen: S28, 2026-12-09
+- Guard: none yet
