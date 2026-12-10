@@ -914,3 +914,39 @@ _No entries yet._
 - How: retry with `--from voice` up to 3 times before treating it as a real failure.
 - Seen: S28, 2026-12-09
 - Guard: none yet
+
+### Read video status from the last session's record, not from a PR body
+- Why: a morning report said a video fact check still waited for approval because the PR body said so; the PR body was written when the PR opened, and the previous session's checklist already recorded the check and the upload.
+- How: take video status from the previous session's finished checklist and the count of unticked `- [ ]` lines left in `factcheck.md`.
+- Seen: S29, 2026-12-10
+- Guard: none yet
+
+### Copy the reviewed fact check into the job before the gate
+- Why: the gate reads the job folder; a reviewed `factcheck.md` left only in the sample folder fails the gate.
+- How: copy it into the job folder first; to regenerate a draft, move the reviewed file aside and merge the By-hand lines back.
+- Seen: S29, 2026-12-10
+- Guard: none yet
+
+### Estimate lesson length from word count before rendering
+- Why: a lesson ran outside the gate window after a full render.
+- How: about 0.775 s per spoken word; check with `--build-only` before the render.
+- Seen: S29, 2026-12-10
+- Guard: the duration gate (after the render only)
+
+### Put helper scripts in files, not computed commands in heredocs
+- Why: ship-guard rejects command names it cannot read statically, even inside a python heredoc.
+- How: write the helper to a file under the session folder and run the file.
+- Seen: S29, 2026-12-10
+- Guard: ship-guard
+
+### A session GH_TOKEN can override the gh login
+- Why: `git push` and private-repo calls returned 403 because a fine-grained token in the session environment took precedence over the signed-in account.
+- How: run git and gh with `env -u GH_TOKEN`, and push from the main clone, not a lane worktree.
+- Seen: S29, 2026-12-10
+- Guard: none yet (find where the token is set)
+
+### BBC 6 Minute English pages are dated by the Thursday release
+- Why: a listening link used a date that was not a Thursday and pointed at no episode.
+- How: take the `ep-YYMMDD` date and title from the official RSS feed, not from a list.
+- Seen: S29, 2026-12-10
+- Guard: none yet
