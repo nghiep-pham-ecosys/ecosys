@@ -96,6 +96,10 @@ Gather in parallel, then write one short block per section, in this order:
    in the 12:30 or 21:00 batch; after his yes, post them in Claude in Chrome. Log each post, link, reply count and
    answer in that file. Only the main session can do this: reading the spaces needs Chrome. Report one line: posts
    done / planned today, new replies, answers waiting.
+14. **Bài cộng đồng YouTube.** One YouTube community post draft per working day, for the 12:30 batch: English first
+   plus one Vietnamese line, at most 500 characters, about that day's video or the next scheduled one, from the
+   channel copy drafts (`docs/runbooks/youtube-channel.md`, "Channel copy"). It speaks for Nghiep (ADR 0003): after
+   his yes the main session posts it in Claude in Chrome and reports the link.
 
 Then propose the day's checklist (3–6 items, each with "xong khi") from the master plan, `sessions.yaml`, the board
 and the inbox. Nghiep's answer goes under "Nghiep's decisions" in `.tmp-session/checklist.md` (`session`).

@@ -1,0 +1,104 @@
+# Runbook: the YouTube channel
+
+How a video goes from a lesson file or a post to a public video on the channel, and how the channel copy stays
+current. The video tools live in `projects/nghiep-motion-studio` (`just --list` there); the upload workflow lives in
+`projects/lab-to-prod` (`.github/workflows/youtube-upload.yml`). Lanes build and stage videos; the main session (or
+the orchestrator terminal) dispatches runs and posts. Approval rules do not change (ADR 0003, ADR 0006 §1).
+
+## The cycle at a glance
+
+| Step | Command or place | Who | Done when |
+|---|---|---|---|
+| 1. Make | `just lesson`, `just explainer`, `just video` | lane | the job folder has the mp4, subtitles and Shorts |
+| 2. Fact check | `<job>/.../factcheck.md` | lane drafts, Nghiep approves | every claim line is ticked |
+| 3. Gate | `just gate` | lane | `<name>.<lang>.gate.json` passes |
+| 4. Stage | `just stage-upload` | lane | a draft release `yt-<job>-<lang>` holds `manifest.json` |
+| 5. Upload | `youtube-upload` workflow | cron, or a dispatch | the run summary lists the video ids |
+| 6. Finish | `just finish-upload` | lane or orchestrator | `<job>/upload.json` is written and the job is cleaned |
+| 7. Channel copy | community post, playlists, About | main session | the post is up; playlists and About match the series |
+
+## 1. Make
+
+- **Lesson** (`just lesson <file>.lesson.md`): an English lesson as a two-person dialogue with an audio file and
+  Shorts. Keep each line under about 80 characters and the script near 190–200 words for the 30-minute window.
+- **Explainer** (`just explainer <post folder> --talk <file>.talk.md`): one post or study note as an 8–15 min video
+  with code and chart cards. A narrated explainer starts its talk file with `Narrator: Nghiep | @host`: the cloned
+  voice reads it and the host character's pose set is the inset. Project and specialty explainers are narrated.
+- **Series** (`just video <topic>.topic.json`): one episode of a series from its topic file, in each language the
+  topic names. The topic file also names the playlist and the gate window.
+- A first run while the fact check is still open goes in three steps: `--until subtitles`, then `just gate`, then
+  `--from shorts`. After any re-render, run the gate and `--from shorts` again.
+
+## 2. Fact check
+
+- The builder writes `factcheck.md` next to the scenes. One claim per line, with its source on the same line:
+  `- [ ] <claim> - source: <link or file>`. A claim wrapped onto two lines counts as a claim without a source.
+- After a narration edit that moves lines, rebuild the auto claims from a fresh `--build-only` draft.
+- Nghiep approves the fact check (in the 12:30 or 21:00 batch). Before a claim is ticked, a read-only agent compares
+  it and the narration with the cited source. A wrong line is fixed and re-rendered first.
+
+## 3. Gate
+
+`just gate <mp4> <scenes.json>` checks streams and duration, loudness, black frames, subtitle drift (`just drift`
+first), the ticked fact check and variety.
+
+- **Topic window.** The default duration window is 10–20 min. A topic file may name another window (a lesson uses
+  20–30 min). `stage-upload` refuses a gate run with non-default limits unless the topic file names that window.
+- **Variety.** The gate fails a long static run, too few camera moves, stills that repeat the last jobs' stills,
+  and stills at the same index as a recent job. Fix the scenes or the still choice; do not loosen a limit to pass.
+
+## 4. Stage the upload
+
+`just stage-upload <mp4> --scenes <scenes.json> --publish-at <ISO time with offset> --shorts --topic <topic.json>`
+puts the mp4, its SRT and `manifest.json` on a draft release of lab-to-prod. Videos are uploaded private and go
+public at `publish_at`.
+
+- **Description.** Take it from the channel template, filled from the channel copy drafts: English first, then a
+  short Vietnamese paragraph, then the post link and the merged-work links. Pass it with `--description-file`.
+- **No "Made with AI" text** in the title, description or tags. The disclosure is YouTube's altered or synthetic
+  content setting: the manifest sets `synthetic_media: true` on every item. Until nghiep-motion-studio#94 and
+  lab-to-prod#83 land, the builder still appends an AI paragraph and the uploader still checks for it; leave it
+  there until both merge, then stage with the template alone (nghiep-motion-studio#95).
+- **Playlist.** `--playlist "<exact title>"` or the topic file's preset. Run the python module directly when the
+  title has spaces (the just recipe splits it).
+- **Daily limit.** The channel refuses uploads after about ten in one day. Count today's videos and Shorts first and
+  give the rest tomorrow's publish times.
+
+## 5. Upload (youtube-upload)
+
+- The workflow runs daily at 08:30 UTC and drains the queue of staged drafts, oldest first. When a daily limit is
+  used up it stops, lists what is left, and ends green; the next day continues.
+- GitHub may start the cron late or not at all (lab-to-prod#32). If today's batch is still staged in the morning,
+  dispatch it: `gh workflow run youtube-upload.yml -R nghiep-pham-ecosys/lab-to-prod -f tag=<tag> -f live=true`.
+- Dispatch one run at a time and wait with `gh run watch`: the concurrency group keeps only one pending run, so a
+  third dispatch cancels the second.
+- **Playlist 409.** The first playlist insert after a new playlist is created can answer HTTP 409 ("The operation was
+  aborted"); the video is up but the run says "Complete: no". Re-run the same tag once: finished items are kept, so
+  nothing is uploaded twice (fix in lab-to-prod#81).
+
+## 6. Finish the upload
+
+`just finish-upload <job>.<lang>.staged.json` reads the run's result (a tag run's `result.json`, or the batch's entry in
+a queue run's artifact), writes `<job>/upload.json` and cleans the job once every video is up. Pass `--run <id>` when
+the newest live run is not the one that uploaded the batch. Run it right after an upload is confirmed; never clean a
+job whose upload is not confirmed.
+
+## 7. Channel copy
+
+- **Daily** (skill `daily-start`, 12:30 batch): one community post draft, English first plus one Vietnamese line,
+  at most 500 characters, about that day's video or the next scheduled one. After Nghiep's yes the main session
+  posts it in Claude in Chrome.
+- **Weekly** (skill `weekly-review`): when a series starts or ends, check the playlist descriptions and the channel
+  About against the series list, and draft the changes for Nghiep's yes.
+- **Never rename a playlist in Studio.** The uploader finds a playlist by its exact title and creates a new one when
+  none matches. To retitle one, change the topic file and the playlist in the same step, with Nghiep's yes.
+- The drafts come from the channel copy drafts in the private ops repo; public files never copy them.
+
+## GPU and memory rules
+
+- One GPU job at a time on the laptop: a render, TTS, a whisper run or an image run. The lane queue allows one heavy
+  lane and two light lanes. Check `free -m` for at least 4 GB before a render, and pause other heavy jobs.
+- NVENC is paused until it is re-tested after the December host crash: render with libx264 (`--jobs 3`), not
+  `--encoder nvenc`. No GPU browser or OpenGL app in WSL while a GPU job runs.
+- Long image runs (the SDXL image library, the pose sets) go in short rounds, with the laptop plugged in.
+- Wait on a detached render with a marker line in its log (`echo EXIT $?`), never with `pgrep -f`.

@@ -88,6 +88,7 @@ Rules: `agents/steering/data-rules.md`. Writing guide: `docs/standards/public-sa
 | Names that must never appear in public | `private/ops/boundaries.md` + local denylist |
 | Board items and their status | org GitHub Project "Ecosys board" (private) |
 | Post calendar and drafts | `projects/lab-to-prod` |
+| YouTube video cycle and channel copy routine | `docs/runbooks/youtube-channel.md` |
 | Merged project work that posts may cite (work ledger) | `projects/lab-to-prod/content/work.yaml` |
 | Profile facts `[P1]` | `private/vault/profile/profile.yaml` |
 | Research and reading notes, content ideas, messages between Claude Code and Claude Chat | Notion workspace (private; ids in `private/ops/notion.yaml`) |
