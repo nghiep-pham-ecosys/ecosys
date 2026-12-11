@@ -66,6 +66,9 @@ the tool's name). Recurring work (daily posts, daily study) is one weekly item w
    confirms each). Deadlines in the next 14 days, those within 48 h at the top.
 4. **Automations.** Red or missed runs. A scheduled task not listed in `automations.md` is proposed for disabling;
    Nghiep disables it.
+   **YouTube channel.** When a series started or finished this week, check that the playlist descriptions and the
+   channel About still match the series, and draft the changes for Nghiep's yes. Never rename a playlist in Studio:
+   the uploader finds playlists by exact title (`docs/runbooks/youtube-channel.md`, "Channel copy").
 5. **Plan-limit hits.** Days when Claude plan limits were hit, which account hit them, and what moved because of it
    (spec §7, ADR 0006).
 6. **Draft next week** within the rules of §3: deadlines first, then unfinished `In progress` items, then `Next` by
