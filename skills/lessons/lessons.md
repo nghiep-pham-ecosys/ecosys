@@ -930,8 +930,8 @@ _No entries yet._
 ### Estimate lesson length from word count before rendering
 - Why: a lesson ran outside the gate window after a full render.
 - How: about 0.775 s per spoken word; check with `--build-only` before the render.
-- Seen: S29, 2026-12-10
-- Guard: the duration gate (after the render only)
+- Seen: S29, 2026-12-10; S30, 2026-12-11 (a lesson planned 2,015 s against an 1,800 s limit; ~20 min of render lost)
+- Guard: the duration gate (after the render only); repeat → planned-length check after the voice step (motion-studio issue)
 
 ### Put helper scripts in files, not computed commands in heredocs
 - Why: ship-guard rejects command names it cannot read statically, even inside a python heredoc.
@@ -942,11 +942,59 @@ _No entries yet._
 ### A session GH_TOKEN can override the gh login
 - Why: `git push` and private-repo calls returned 403 because a fine-grained token in the session environment took precedence over the signed-in account.
 - How: run git and gh with `env -u GH_TOKEN`, and push from the main clone, not a lane worktree.
-- Seen: S29, 2026-12-10
-- Guard: none yet (find where the token is set)
+- Seen: S29, 2026-12-10; S30, 2026-12-11 (every push and private-repo call of the day)
+- Guard: none yet (find where the token is set); repeat → candidate for a hook warning
 
 ### BBC 6 Minute English pages are dated by the Thursday release
 - Why: a listening link used a date that was not a Thursday and pointed at no episode.
 - How: take the `ep-YYMMDD` date and title from the official RSS feed, not from a list.
 - Seen: S29, 2026-12-10
+- Guard: none yet
+
+### Keep GPU clients in WSL to one at a time
+- Why: a Windows bugcheck 0x10E (VIDEO_MEMORY_MANAGEMENT_INTERNAL) rebooted the laptop while an NVENC render ran beside a headless browser with a GPU process, after GL/EGL probes had left dxg ioctl errors.
+- How: browsers in WSL run with `--disable-gpu`, no GL/EGL in WSL, and every GPU user (TTS, whisper on CUDA, NVENC) runs under the GPU lock.
+- Seen: S30, 2026-12-11
+- Guard: the lock runbook of the session (one GPU lock, one CPU lock); NVENC paused until a driver update
+
+### Never nest two flock calls
+- Why: `flock A flock B cmd` holds lock A while it waits for B and blocks every other job that needs A; killing only the outer flock leaves the inner one holding A.
+- How: one lock per command; chain batches instead of nesting; when you stop one, stop the inner flock too.
+- Seen: S30, 2026-12-11
+- Guard: none yet
+
+### Benchmark one clip before moving a step to the GPU
+- Why: NVENC in short-lived per-clip ffmpeg processes was slower (0.7–2.4 s session open under WSL2 against a sub-second libx264 encode) and made files twice as large.
+- How: time one real clip on both paths before changing a step or a brief.
+- Seen: S30, 2026-12-11
+- Guard: none yet
+
+### Run a device once before documenting it
+- Why: whisper `--device cuda` failed (libcublas.so.12 not on the loader path) after it had been written into the runbook.
+- How: run the command on the device once, then write it down.
+- Seen: S30, 2026-12-11
+- Guard: motion-studio falls back from auto to CPU; CUDA libraries are preloaded
+
+### PR titles have no perf type
+- Why: a PR titled `perf: ...` failed the pr-title check.
+- How: use `refactor:` for speed-ups (allowed: feat, fix, chore, refactor, docs, test, ci).
+- Seen: S30, 2026-12-11
+- Guard: the pr-title check
+
+### A queue upload run stores every batch in one artifact
+- Why: finish-upload looked for a run and artifact named after one tag, but a queue run keeps `youtube-upload-queue/<tag>/result.json`.
+- How: read the queue artifact, or pass `--result` with that file.
+- Seen: S30, 2026-12-11
+- Guard: motion-studio reads queue artifacts in finish-upload (merged)
+
+### Wait for every required check to exist before merging
+- Why: a wait-then-merge helper read "no pending checks" right after a push, before CI had created the new checks, so the merge tool refused (checks missing).
+- How: wait until each required check is listed and passing, then call the merge tool.
+- Seen: S30, 2026-12-11
+- Guard: the local helper now counts the required checks; the merge tool refuses missing checks
+
+### just recipes split arguments that contain spaces
+- Why: `just stage-upload ... --playlist "English for engineers — learn with me"` failed because the recipe passes its arguments unquoted.
+- How: call `python3 -m motion_studio ...` directly when a value has spaces, or quote the arguments in the justfile.
+- Seen: S30, 2026-12-11
 - Guard: none yet
