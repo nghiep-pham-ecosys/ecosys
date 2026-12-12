@@ -43,7 +43,8 @@ to `guards.md` in the same PR.
   command line as a worktree path, and `gh issue create` from a shell left in a worktree); lab-to-prod#33 and
   process-sim-lab#7, #8, 2026-11-17 (push or merge chained with a worktree command, 4 blocks); S9 2026-11-18 (ops#54 and vault#3: `cd` into the lane worktree in the same command as the push); S10
   2026-11-18 (4 blocks: `cd` into a worktree for `just ci`, then a push; a commit and a push in one line; `gh project
-  item-edit` in one line with a worktree commit; `git log` of worktrees in one line with `tools/ship/stack-merge --help`)
+  item-edit` in one line with a worktree commit; `git log` of worktrees in one line with `tools/ship/stack-merge --help`);
+  S31 2026-12-12 (the session's working directory moved into an ops worktree after a commit, 2 blocked pushes)
 - Guard: hook ship-guard (blocks the push; this lesson explains the fix)
 
 ### Check the repo before building what an issue says is missing
@@ -998,3 +999,20 @@ _No entries yet._
 - How: call `python3 -m motion_studio ...` directly when a value has spaces, or quote the arguments in the justfile.
 - Seen: S30, 2026-12-11
 - Guard: none yet
+
+## Session S31 (2026-12-12)
+
+### Read a check's whole section before reporting it
+- Why: the morning report piped `just jobs-check` through `grep | head -15`, so the 30-day list showed one row and
+  nine more closure proposals were left out of the report the owner approved.
+- How: when a report quotes a check, print the whole section (for example `sed -n '/30-DAY/,/FOLLOW-UPS/p'`) and count
+  its rows; truncate only text you have already read in full.
+- Seen: S31, 2026-12-12
+- Guard: none yet (candidate: `tools/jobs/check --summary` prints counts per section at the top)
+
+### Background watchers need a timeout
+- Why: a lane left two `until grep EXIT log; do sleep 5` watchers running after it stopped and restarted the render,
+  so the marker never came and the lane showed "waiting on 2 shells" after its report.
+- How: wrap every watcher in `timeout 3h ...`; the orchestrator checks a lane's shells before closing the day.
+- Seen: S30, 2026-12-11
+- Guard: none yet (candidate: the dispatcher brief requires `timeout` on watchers)
