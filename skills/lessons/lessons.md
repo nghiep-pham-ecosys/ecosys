@@ -1007,8 +1007,10 @@ _No entries yet._
   nine more closure proposals were left out of the report the owner approved.
 - How: when a report quotes a check, print the whole section (for example `sed -n '/30-DAY/,/FOLLOW-UPS/p'`) and count
   its rows; truncate only text you have already read in full.
-- Seen: S31, 2026-12-12
-- Guard: none yet (candidate: `tools/jobs/check --summary` prints counts per section at the top)
+- Seen: S31, 2026-12-12; S32, 2026-12-13 (the morning check piped the output through `tail -30`; the hidden block held
+  one record already on hold, so no harm)
+- Guard: approved at the 2026-W50 review: a daily-start step that copies the 30-DAY CLOSURES block verbatim (ecosys
+  item of 2026-W51); until then, read the check from the top
 
 ### Background watchers need a timeout
 - Why: a lane left two `until grep EXIT log; do sleep 5` watchers running after it stopped and restarted the render,
@@ -1016,3 +1018,12 @@ _No entries yet._
 - How: wrap every watcher in `timeout 3h ...`; the orchestrator checks a lane's shells before closing the day.
 - Seen: S30, 2026-12-11
 - Guard: none yet (candidate: the dispatcher brief requires `timeout` on watchers)
+
+## Session S32 (2026-12-13)
+
+### Read the clock before writing a time
+- Why: the review file and the live checklist recorded a decision window of 12:3x–13:0x when the clock said 12:0x–12:2x;
+  the time had been estimated from how much work seemed done (fixed before merge).
+- How: run `date '+%H:%M'` right before writing an hh:mm into a log, checklist, agenda, review or inbox line.
+- Seen: S32, 2026-12-13
+- Guard: none yet
