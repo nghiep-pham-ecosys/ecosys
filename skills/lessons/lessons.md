@@ -1025,5 +1025,30 @@ _No entries yet._
 - Why: the review file and the live checklist recorded a decision window of 12:3x–13:0x when the clock said 12:0x–12:2x;
   the time had been estimated from how much work seemed done (fixed before merge).
 - How: run `date '+%H:%M'` right before writing an hh:mm into a log, checklist, agenda, review or inbox line.
-- Seen: S32, 2026-12-13
+- Seen: S32, 2026-12-13; S33, 2026-12-14 (checklist got 10:5x and 11:0x for work done at about 10:2x)
+- Guard: none yet; seen twice, so it needs one (P7). Candidate for review W51: write times only through a helper that
+  stamps `date '+%H:%M'` itself (for example `echo "- $(date +%H:%M) ..." >> checklist.md`), never a typed hh:mm.
+
+## Session S33 (2026-12-14)
+
+### Resolve where a disk file really lives before giving cleanup steps
+- Why: the morning report said the WSL disk file sat on drive C and that compacting it would free C; a later check
+  found its folder is a junction to drive D, and the file carries the EFS "Encrypted" attribute because the distro
+  was moved with Windows' "save new apps to" setting. diskpart then refused to attach it ("encrypted and the user
+  does not have the ability to decrypt it"), `cipher /d` failed, and `wsl --manage --set-sparse` is disabled by WSL
+  itself for data-corruption risk. Three rounds of steps went to Nghiep before this was known.
+- How: before advising on a large file, read `(Get-Item <folder>).LinkType`/`.Target` and the file's attributes and
+  sparse flag (`fsutil sparse queryflag`). If the WSL disk is EFS-encrypted, say up front that compaction will not
+  work and offer only safe options.
+- Seen: S33, 2026-12-14
+- Guard: none yet
+
+### A session that runs inside WSL cannot supervise steps that need WSL stopped
+- Why: compaction and `wsl --export` need every WSL client closed. Each message Nghiep sent through VS Code (WSL
+  remote) restarted WSL, so diskpart said the file was in use and two exports failed with `RPC_S_CALL_FAILED` at about
+  1.5 GB.
+- How: when a step needs `wsl --shutdown`, give the full sequence in one message, say that this session will stop and
+  must not be messaged until the step is done (follow on a phone instead), and list what restarts WSL (VS Code, Kiro,
+  Docker Desktop, Windows Terminal tabs).
+- Seen: S33, 2026-12-14
 - Guard: none yet
