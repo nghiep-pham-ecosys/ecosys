@@ -98,7 +98,11 @@ Gather in parallel, then write one short block per section, in this order:
    `one-terminal-lane-dispatcher`). Check that today's lane is queued or running in `.tmp-session/lanes.yaml`; if it
    is missing, write the brief from the newest `ms-videos-*` brief and send it to the lane terminal now. Also check
    the last `youtube-upload` run and that no earlier day is missing a video. Report one line: today's lane state,
-   the upload queue, and any missed day.
+   the upload queue, and any missed day. Then check the descriptions of every video and Short uploaded since the last
+   report (the `upload.json` of each job, and the staged manifest when it still exists): a long video needs the
+   template parts (hook, "In this video", "Tiếng Việt", Links or Sources, Credits; `docs/runbooks/youtube-channel.md`
+   §4), a Short a real title (not "Intro"/"Recap") and a "Full video" line. A thin one goes into a youtube-metadata
+   batch the same day (Nghiep, 2026-12-15, after the 13/12 set went up with title and chapters only).
 12. **Bình luận LinkedIn ra ngoài.** Find about 20 posts from the last 48 h by well-known accounts in the same topics
    (agents and evals, cloud, simulation, physical AI) and draft one comment each, using only facts from Nghiep's
    own posts and projects. Each comment speaks for him (ADR 0003): the drafts join the 12:30 batch, and after his yes
