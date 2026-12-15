@@ -89,7 +89,9 @@ Gather in parallel, then write one short block per section, in this order:
    - Report each comment in one line: who, the post, the gist, and the draft reply. Ask one question: post all?
 10. **Trang theo dõi.** Rebuild and republish the two private pages in `private/ops/pages/` (README there): the study
    book by day and the project map. Update the hand-written text of a repo in the project map when it shipped
-   something since the last rebuild. Give both links in the report.
+   something since the last rebuild. Give both links in the report. Run each page's `gen.py` in this session and publish
+   with `publish_files`; never read the study book, the TA documents or the generated JSON, and never rewrite the HTML
+   (`private/ops/pages/README.md`, token rule).
 
 11. **Video hằng ngày.** Every working day has three long videos (English lesson, project explainer, specialty
    explainer), each with Shorts, built by the lane terminal from the day's post and study-book lessons (memory
@@ -102,10 +104,12 @@ Gather in parallel, then write one short block per section, in this order:
    own posts and projects. Each comment speaks for him (ADR 0003): the drafts join the 12:30 batch, and after his yes
    the main session posts them in Claude in Chrome. Never post a comment that claims something he has not said.
 13. **Cộng đồng lớp học.** The class community spaces and their posting schedule are listed in
-   `private/ops/teaching/community-log.md`. Every day: post the day's scheduled posts (Nghiep reads each one just
-   before it goes up), then read every space for new replies and comments, draft one answer each, and put the drafts
+   `private/ops/teaching/community-log.md`. The CC Team session builds the day's posting pack
+   (`teaching/postpack.py`) and Nghiep approves the pack once there (Nghiep, 2026-12-15). The main session reads only
+   `packs/<date>.md`, posts each block as it is (paste console first, typing as fallback), reports the links, and does
+   not print posts back into the chat. Then read every space for new replies and comments, draft one answer each, and put the drafts
    in the 12:30 or 21:00 batch; after his yes, post them in Claude in Chrome. Log each post, link, reply count and
-   answer in that file. Only the main session can do this: reading the spaces needs Chrome. Report one line: posts
+   answer in that file with one appended row per post, without reading the file. Only the main session can do this: reading the spaces needs Chrome. Report one line: posts
    done / planned today, new replies, answers waiting.
 14. **Bài cộng đồng YouTube.** One YouTube community post draft per working day, for the 12:30 batch: English first
    plus one Vietnamese line, at most 500 characters, about that day's video or the next scheduled one, from the
