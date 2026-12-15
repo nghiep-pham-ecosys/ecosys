@@ -80,6 +80,11 @@ the tool's name). Recurring work (daily posts, daily study) is one weekly item w
    server `notion-ecosys` is reachable and `notion-get-self` names the `workspace` in `private/ops/notion.yaml`, add
    one row to the Weekly reviews database (ids in `private/ops/notion.yaml`):
    Week, Week start, Planned h, Done h (Nghiep's hours), Over budget, Decisions (one-line summary), Source = the ops file path.
+   **Inbox archive** (Nghiep, 2026-12-15): the inbox page keeps only the last 7 days. Move every inbox line older than
+   7 days into a new child page "Hộp thư YYYY-Www" of the page `inbox_archive` (`private/ops/notion.yaml`), with the
+   lines copied as they are, then rewrite the inbox section with the remaining lines. Keep the callout, the note line
+   with the archive link, and the sections below the inbox. Fetch the inbox once; check the archive page holds every
+   moved line before the inbox is rewritten.
 9. **Monthly:** the first review of each month also reviews the skill set (`skills/README.md` Maintenance) and the
    real numbers in `capacity.yaml`, the agent hours included.
 
