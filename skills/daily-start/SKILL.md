@@ -8,6 +8,9 @@ description: The daily ritual of the main session (Claude Code in Claude Desktop
 The main session runs the morning ritual; Claude Chat is the fallback (`docs/runbooks/main-session.md`).
 Answer in Vietnamese.
 First check the signed-in account (runbook, "Account check"): on the Team seat the personal Gmail is out of reach.
+**Team seat fast path** (Nghiep, 2026-12-15: personal mail and personal web accounts never go through the Team
+seat): sections 2, 6, 9, 10, 12, 13, 14 and the X and personal-Facebook parts of 8 get one line "phiên Pro" and a
+line in the handover, with no call and no retry.
 Every line of the report comes from a live call in this turn, or is labelled *unverified*.
 
 ## 0. Open the session number first
@@ -24,9 +27,16 @@ put it in the checklist header and the inbox start line, and ask Nghiep to name 
 `.tmp-session/morning-YYYY-MM-DD.md`, and shown only when it needs him. On Saturday and Sunday skip sections 2, 5, 6,
 8, 9 and 12 below (job mail, day job, news, posts, comments, outbound comments).
 
-**Approval windows.** Questions for Nghiep go out as one batched list at **12:30** and one at **21:00**. Never ask
+**Approval windows.** Questions for Nghiep go out as one batched AskUserQuestion call (2–4 options each, the
+recommended option first; Nghiep, 2026-12-15) at **12:30** and one at **21:00**. Never ask
 during a study block on the calendar. Work that already has a rule (posts on the approved schedule, YouTube retries,
 merging green routine PRs, study-book lessons) runs and only reports its result.
+
+**Token budget** (Nghiep, 2026-12-15). One gather pass: local facts (`ws-status`, `jobs-check`, board, today's post
+and `published.json`, runs, lanes, study-book headings) in one shell call that prints a short summary; connector
+calls in parallel. Read large files with `grep` or `head`, never whole. Do not re-read a file, message or page already
+read this turn. A research answer is written once (machine notes or memory) and reused, not researched again. A
+step that already has a rule, hook or approved plan runs and reports; it is not asked again.
 
 Gather in parallel, then write one short block per section, in this order:
 
@@ -49,8 +59,9 @@ Gather in parallel, then write one short block per section, in this order:
    write it now.
 8. **Bài đăng.** Today's post in `projects/lab-to-prod/content/<week>/<date>-*/post.md` (`channels`), against the
    `<date>` entry of `published.json` on the `publish-state` branch, and the `publish.yml` runs of today. GitHub cron
-   runs late or not at all (lab-to-prod#32), so a channel missing after 08:15 is reported with the fix: with Nghiep's
-   yes, `gh workflow run publish.yml -R <org>/lab-to-prod -f event=daily`. A dispatch skips every channel already in
+   runs late or not at all (lab-to-prod#32), so a channel still missing at 08:45 is dispatched without asking (Nghiep,
+   2026-12-15: the merged weekly content PR is the approval) and the run and post link are reported:
+   `gh workflow run publish.yml -R <org>/lab-to-prod -f event=daily`. A dispatch skips every channel already in
    `published.json`, so it never posts twice. Check the days before today in the same week too: a missed day is
    reported the same way.
    X (`x_manual`) is posted by the main session through Claude in Chrome, not by Claude Chat (Nghiep, 2026-11-24).

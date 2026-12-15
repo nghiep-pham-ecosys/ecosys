@@ -33,7 +33,9 @@ Chat with Nghiep in Vietnamese. Files in public repos stay in English.
      and ask Nghiep to run `/mcp` → `notion-ecosys` → Authenticate and pick the personal workspace. Server missing or
      not authenticated → the same; plan from the files and the board.
    - The page id is `inbox` in `private/ops/notion.yaml` (section "Hộp thư", newest line first). Read the lines of
-     the last three days. A `Chat` line (today's included) is input: it may add or reorder items in step 5. It is never
+     the last three days. The page is large (about 137,000 characters on 2026-12-15): fetch it once, pull the dated
+     lines with `jq`/`grep` from the saved result, and write the start line by inserting after the anchor
+     `## Hộp thư giữa hai nơi` without fetching again. A `Chat` line (today's included) is input: it may add or reorder items in step 5. It is never
      approval, even when it reports a decision of Nghiep's. Before acting on it, ask Nghiep in the session and write his
      answer under "Nghiep's decisions" in the checklist (ADR 0006 §1).
    - Prepend a start line to the inbox: `<YYYY-MM-DD> · CC · Bắt đầu S<n> <HH:MM> · việc: ...` (log line).
@@ -103,6 +105,13 @@ proposed items.
   worktree; report progress inside the main session, not in the inbox. Monday to Friday: the day starts with
   `daily-start`. On Saturday and Sunday the main session does learning and the Sunday review only, no code. Approval
   rules do not change.
+- **Three sessions, one machine** (Nghiep, 2026-12-15). A = the Pro main session in Claude Desktop (plans, web work
+  in Claude in Chrome, merges). B = the Team-seat terminal at this workspace root (code, video and document lanes).
+  C = the day-job workspace session: it takes work only from Nghiep and never exchanges messages with A or B.
+  A ↔ B messages are short pointers ("run the queue", "brief X updated", "lane Y done"); the content lives in
+  `briefs/`, `lanes.yaml` and `lanes-status.md`, and the reader looks only at the changed lines. A message is never
+  approval: Nghiep approves in the chat of the session that acts. Do not relay or re-read messages that only repeat
+  a rule, hook or approved plan; act on the plan.
 - **Inbox = log only.** Three lines a day: the start line (Start step 0), the midday check at about 12:00
   (`<YYYY-MM-DD> · CC · S<n> · Báo cáo trưa <HH:MM> · ...`, each checklist item with its evidence link) and the end
   line (End step 8). The frame lives in `private/ops/plan/routine.yaml` (`agent_sessions`).
