@@ -817,7 +817,7 @@ _No entries yet._
 ### Check every fact-check claim against its source, even after approval
 - Why: the owner approved three fact checks in one batch; a claim-by-claim check against the sources then found two narration errors (a loss count that merged two causes, an assumption that contradicted its own arithmetic).
 - How: before ticking a reviewed fact check, a read-only agent compares each claim and the narration with the cited source; fix and re-render what is wrong, then tick.
-- Seen: S28, 2026-12-09
+- Seen: S28, 2026-12-09; S34, 2026-12-15 (independent re-checks of four fact checks found five narration errors, all re-rendered before ticking)
 - Guard: none yet (candidate: a verify step in the video lane brief)
 
 ### Keep each fact-check claim on one line
@@ -1025,8 +1025,10 @@ _No entries yet._
 - Why: the review file and the live checklist recorded a decision window of 12:3x–13:0x when the clock said 12:0x–12:2x;
   the time had been estimated from how much work seemed done (fixed before merge).
 - How: run `date '+%H:%M'` right before writing an hh:mm into a log, checklist, agenda, review or inbox line.
-- Seen: S32, 2026-12-13; S33, 2026-12-14 (checklist got 10:5x and 11:0x for work done at about 10:2x)
-- Guard: none yet; seen twice, so it needs one (P7). Candidate for review W51: write times only through a helper that
+- Seen: S32, 2026-12-13; S33, 2026-12-14 (checklist got 10:5x and 11:0x for work done at about 10:2x); S34, 2026-12-15
+  (a lane start written as 12:1x when the lane log said 11:08; corrected the same afternoon)
+- Guard: none yet; seen three times, so it is overdue (P7). From S34 on, checklist lines are written with
+  `$(date +%H:%M)` in the command; the hook or helper is on the W51 review agenda. Candidate for review W51: write times only through a helper that
   stamps `date '+%H:%M'` itself (for example `echo "- $(date +%H:%M) ..." >> checklist.md`), never a typed hh:mm.
 
 ## Session S33 (2026-12-14)
@@ -1052,3 +1054,44 @@ _No entries yet._
   Docker Desktop, Windows Terminal tabs).
 - Seen: S33, 2026-12-14
 - Guard: none yet
+
+## Session S34 (2026-12-15)
+
+### Turn off AAC noise substitution for narration
+- Why: a re-rendered lesson failed the gate at +0.9 dBTP although its mix was mono and clean; ffmpeg's native AAC
+  encoder has perceptual noise substitution on by default and filled high bands with separate random noise per
+  channel, which made a 0.5 ms burst in one channel (side peak -17.9 dB, -46.6 dB with it off).
+- How: pass `-aac_pns 0` on every AAC encode; before fixing a peak, compare L/R and spectra of the source mix, the
+  loudness-normalised mix and the decoded AAC to find the stage that made it.
+- Seen: S34, 2026-12-15 (one full re-render was spent on the wrong stage and came out at -16.5 LUFS)
+- Guard: nghiep-motion-studio tests (`aac_args` in the render mux and the Shorts encode, #107)
+
+### Measure the encoded file, not the loudness filter's report
+- Why: in dynamic mode `loudnorm` reported -2.0 dBTP for a mix that measured -0.98 dBTP as WAV, and the encode added
+  more; a peak fix that ignores integrated loudness then cost about 2 LU.
+- How: after the mux, measure the finished file the way the gate does; any correction re-checks both true peak and
+  integrated loudness. Check the peak-to-loudness ratio before asking for linear mode (TTS lessons run about 21 dB).
+- Seen: S34, 2026-12-15
+- Guard: nghiep-motion-studio render step 6 and its tests (#107)
+
+### A commit message is not evidence that something failed
+- Why: a lesson and a video told a "CI failed in every job" story taken from a commit message; the checksum file the
+  script fetched used the format it expected, and no CI run had ever failed.
+- How: cite the code, the tests or a recorded run for a claim about what broke; drop the story when none exists.
+- Seen: S34, 2026-12-15
+- Guard: none yet
+
+### Look for an earlier video of the same source before briefing a specialty video
+- Why: a specialty brief used a lecture that already had a video three days earlier; the new one repeated its
+  pattern names and was published as part 2.
+- How: grep `samples/` for the lecture or article before writing the brief; pick a new source or say "part 2".
+- Seen: S34, 2026-12-15
+- Guard: none yet
+
+### Write "merged" only after the merge tool says so
+- Why: a record said a PR was merged while `tools/ship/merge` had refused it because a check was still running.
+- How: chain the record after the merge with `&&` and a check for `VERDICT: MERGED`; read the verdict line before
+  writing state anywhere.
+- Seen: S34, 2026-12-15
+- Guard: none yet
+
