@@ -403,7 +403,7 @@ _No entries yet._
 - Guard: tmpl-project tests
 
 ### Check a download against a checksum file by fields, not by an exact line
-- Why: `sha256sum` binary mode writes `<sha> *<file>`; an exact two-space grep failed every CI install.
+- Why: `sha256sum` binary mode writes `<sha> *<file>` and text mode `<sha>  <file>`; an exact two-space grep accepts only one of them. (Corrected 2026-12-15: no CI run ever failed on this; the per-archive file the script fetched used two spaces.)
 - How: compare the hash and file name fields and strip a leading `*`.
 - Seen: tmpl-project v0.1, 2026-11-17
 - Guard: tmpl-project `scripts/install-tools` tests
