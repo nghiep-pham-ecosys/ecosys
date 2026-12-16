@@ -1095,3 +1095,39 @@ _No entries yet._
 - Seen: S34, 2026-12-15
 - Guard: none yet
 
+## Session S35 (2026-12-16)
+
+### Match the comment editor to the post before sending
+- Why: a helper climbed the page to the nearest Comment button; the target post showed no comment count yet, so the
+  helper opened the editor of another post and one comment landed under the wrong author.
+- How: accept only a container that holds exactly one post, check a key phrase of that post, then send. Read the
+  result after each send.
+- Seen: S35, 2026-12-16
+- Guard: `skills/daily-start/references/chrome-recipes.md`, LinkedIn
+
+### Use the profile page for an invitation that needs a note
+- Why: the Connect button on a company's People page sent the invitation at once, without asking for the approved note.
+- How: open the person's profile, then More, Connect, Add a note.
+- Seen: S35, 2026-12-16
+- Guard: `skills/daily-start/references/chrome-recipes.md`, LinkedIn
+
+### Name the file that is really attached
+- Why: the attachment line of 11 posts named an HTML file while the attached file was a ZIP that holds it, so a
+  reader had to guess the unzip step. All 11 were edited the same evening.
+- How: when a pack builder changes the attached file type, change the sentence that describes it in the same step.
+- Seen: S35, 2026-12-16
+- Guard: none yet; candidate: the pack builder compares the line with the attached file name
+
+### A pipe hides the exit code of the merge tool
+- Why: `tools/ship/merge ... | tail -3 && <cleanup>` went on after a REFUSED verdict, because the exit code was
+  that of `tail`. The worktree and the local branch were removed before the merge; the pushed branch saved the work.
+- How: start such a command with `set -o pipefail`, or check for `VERDICT: MERGED` before any cleanup. For
+  lab-to-prod pass `--require validate`.
+- Seen: S35, 2026-12-16 (the missing `--require validate` is a repeat of an earlier lesson)
+- Guard: none yet; candidate: the merge tool reads the required checks per repo from `repos.yaml`
+
+### Scheduled prompts die with the session
+- Why: session-only scheduled prompts were lost when the machine crashed, so two posts went out hours late.
+- How: write each planned time in the live task list, and compare that list with the scheduler after any restart.
+- Seen: S35, 2026-12-16
+- Guard: `skills/session/SKILL.md`, live task list

@@ -118,6 +118,13 @@ proposed items.
 - **Keep going.** While there is work the session can do itself (an item in progress, a found side issue, a verify
   step), do it. Close only when Nghiep says so or everything left is blocked, with the blocker named.
 
+## Live task list
+
+Keep one list per day that Nghiep can open instead of asking for a report (Nghiep, 2026-12-16):
+`.tmp-session/VIEC-HOM-NAY.md`. It has a "needs Nghiep" section on top, then one block per agent session between its own
+markers. Each session edits only its block, re-reads the file right before the edit, and updates it when an item starts,
+ends, is added or is blocked. Write planned times there too, because scheduled prompts are lost when a session restarts.
+
 ## End (spec §9.3)
 
 Order matters: **settle → check reality → lessons → drafts → board → write → clean → Notion → report**.
