@@ -1,0 +1,56 @@
+# Chrome and connector recipes (token diet)
+
+Steps that worked on 2026-12-16, so the main session does not rediscover them. Use them before any trial and error.
+Each recipe says how to prove the step worked.
+
+## General
+
+- One `browser_batch` per page: act, wait, then one check. Screenshot at `scale` 0.4–0.6, and only when the layout matters.
+- Read with a small script, not with `get_page_text` on a whole page. Ask the page for the two or three values you need.
+- A tab that reports 0x0 or "asleep" is lost. Open the address in a new tab. A half-filled form in it is usually gone.
+- Open a form only when you will submit it in the same pass.
+- `file://` pages do not open. Serve the folder instead, on this machine only:
+  `python3 -I -m http.server 8765 --bind 127.0.0.1`, in the background.
+- `file_upload` reads only the workspace. Copy a file from another drive into `.tmp-session/review/<topic>/` first.
+- After a click that sends or publishes, reload and read the result before you click again.
+
+## LinkedIn
+
+- Posts to comment on: open the company or author page (`/company/<name>/posts/?feedView=all`), not the keyword search,
+  which returns small accounts. Read each page with this script (about 1,300 characters instead of 4,500):
+
+  ```js
+  (()=>{const t=document.querySelector('main').innerText;return t.split(/\nFeed post\n/).slice(1,4).map(p=>p.replace(/\s+/g,' ').slice(0,420)).join('\n---\n')})()
+  ```
+
+- Sixteen good drafts beat twenty weak ones. Skip sales posts, event sign-ups and posts older than 48 h.
+- New comments on own posts: `/notifications/?filter=all`, then open only the posts it names.
+- CV for an Easy Apply form: upload it at `/jobs/application-settings/`, which has a file input. The form then offers it first.
+- The number fields take digits only. Untick "Follow" unless Nghiep asked for it.
+
+## X
+
+- Compose on `/home`, in the text area that shows the prompt. `/compose/post` opens a second editor, and the text and the
+  image can land in different ones. Check text, image and alt text in one screenshot, then post.
+- Reply with the blog link through `/intent/post?in_reply_to=<id>`. The link card moves the button: find it again before the click.
+- Ids: read them from `/search?q=from:<handle>&f=live`. The page script blocks long digit runs, so print them in groups of four.
+
+## Messages
+
+- Before you propose a nudge or a reply, read the live thread. A record can be days behind it.
+- Type one line per `type` action and use `shift+Enter` between lines. A plain newline sends the message.
+- The attach input changes place once there is text. Open the plus menu, then find the file input.
+
+## Community posting packs
+
+- Serve the pack folder, open the paste page, press Copy for a block, then `ctrl+v` in the editor. Do not print the post in the chat.
+- Paste the Vietnamese block first, then the English block at the top. Delete the repeated title line of each block.
+- Proof: the length of the editor text equals the length computed from the pack file.
+- Code goes into the first comment.
+
+## Gmail and GitHub
+
+- Mail: one query per question, with senders excluded and `THREAD_VIEW_MINIMAL`. Open a thread only when you need its body.
+  The connector leaves out spam, so ask Nghiep to look there when a promised mail is missing.
+- Run `gh` and `git push` with `env -u GH_TOKEN`.
+- Push from the repo's own clone, in a command that names no worktree path (the ship guard reads such a command as a lane).
