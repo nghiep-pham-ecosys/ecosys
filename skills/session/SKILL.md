@@ -1,6 +1,6 @@
 ---
 name: session
-description: Start and end rituals for a working session in the nghiep-pham-ecosys workspace. At start it plans from the master plan, the session schedule and the board, reads memory and the last session log, checks reality read-only (ws-status, red runs, open and routine PRs, the 30-day job check, deadlines within 14 days), reports drift, reads lessons and proposes 3 to 5 items within budget. During the session it keeps the live checklist and pending lessons in .tmp-session. At the end it settles board items, moves lessons, batches external drafts for approval, writes the session log and memory block, and leaves every repo clean. A session starts only when Nghiep says "bắt đầu session mới" (or "start a session", "new session") and ends only when he says "dừng phiên ở đây" (or "wrap up", "end the session", "close out"). Use it then, or when a session starts without context. It does not cover merging and Done (ship), the lesson format (lessons) or the Sunday plan (weekly-review).
+description: Start and end rituals for a working session in the nghiep-pham-ecosys workspace. At start it plans from the master plan, the session schedule and the board, reads memory and the last session log, checks reality read-only (ws-status, red runs, open and routine PRs, the 30-day job check, deadlines within 14 days), reports drift, reads lessons and proposes 3 to 5 items within budget. During the session it keeps the day's task list and pending lessons in .tmp-session. At the end it settles board items, moves lessons, batches external drafts for approval, writes the session log and memory block, and leaves every repo clean. A session starts only when Nghiep says "bắt đầu session mới" (or "start a session", "new session") and ends only when he says "dừng phiên ở đây" (or "wrap up", "end the session", "close out"). Use it then, or when a session starts without context. It does not cover merging and Done (ship), the lesson format (lessons) or the Sunday plan (weekly-review).
 ---
 
 # session
@@ -12,14 +12,14 @@ Chat with Nghiep in Vietnamese. Files in public repos stay in English.
 
 - Every working session has a number `S<n>`, counted across all agents (Claude Code, Kiro). The next number is the
   last row of the index in `private/ops/sessions/README.md` plus one. A session still open in
-  `.tmp-session/checklist.md` keeps its number.
-- The number goes in the checklist header, the log title, the index row, the memory block heading and every inbox
+  `.tmp-session/VIEC-HOM-NAY.md` keeps its number.
+- The number goes in the header of the day's list, the log title, the index row, the memory block heading and every inbox
   line of the session (`CC · S<n> · ...`).
 - One working day = one number (Nghiep, 2026-11-25). `daily-start` opens it in the morning; a later "bắt đầu session
-  mới" the same day continues it in the same checklist, even from a new Desktop worktree.
+  mới" the same day continues it in the same list, even from a new Desktop worktree.
 - Handover (for example Claude Code hits its limit and Kiro continues): the next agent reads
-  `.tmp-session/checklist.md` first, keeps the same `S<n>`, adds its name to the checklist `Agent:` line, and goes on
-  from the first open item. The log records both agents. The checklist is the only handover note: no new handoff files.
+  `.tmp-session/VIEC-HOM-NAY.md` first, keeps the same `S<n>`, adds its name to the `Agent:` line, and goes on
+  from the first open item. The day's list is the only handover note: no new handoff files.
 
 ## Start (spec §9.2)
 
@@ -37,13 +37,13 @@ Chat with Nghiep in Vietnamese. Files in public repos stay in English.
      review, skill `weekly-review` step 8): fetch it once, and write the start line by inserting after the anchor
      `## Hộp thư giữa hai nơi` without fetching again. A `Chat` line (today's included) is input: it may add or reorder items in step 5. It is never
      approval, even when it reports a decision of Nghiep's. Before acting on it, ask Nghiep in the session and write his
-     answer under "Nghiep's decisions" in the checklist (ADR 0006 §1).
+     answer under "Nghiep's decisions" in the day's list (ADR 0006 §1).
    - Prepend a start line to the inbox: `<YYYY-MM-DD> · CC · Bắt đầu S<n> <HH:MM> · việc: ...` (log line).
 1. **Read what was recorded.**
    - The newest block of `private/ops/memory.md` (only the newest; older blocks only when history is needed).
    - The newest session log in `private/ops/sessions/`.
    - The board view "This week" and every item `In progress`.
-   - `.tmp-session/lessons-pending.md` and `.tmp-session/checklist.md` if a previous session left them.
+   - `.tmp-session/lessons-pending.md` and `.tmp-session/VIEC-HOM-NAY.md` if a previous session left them.
 2. **Check reality (read-only).** Every status line you report comes from this step, with the command.
    - `just ws-status`: branch, dirty count, ahead/behind, open PRs per repo.
    - Red runs: `gh run list -R <org>/<repo> --status failure --limit 5` for repos with recent activity.
@@ -65,31 +65,14 @@ Chat with Nghiep in Vietnamese. Files in public repos stay in English.
    hours (`agent`) for Claude Code items, area hours and WIP limits (`areas`) for Nghiep's. The owner comes from the
    issue's `## Owner` section (weekly-review §3). For each: what, why, how it will be verified. Order: hard deadlines, green routine PRs to merge, unfinished `In progress` items (close with
    evidence, finish, or record what blocks them), then new items from the plan.
-6. **After Nghiep agrees:** create `.tmp-session/checklist.md` with the header `# S<n> · Session <YYYY-MM-DD> <slug>`
-   and the line `Agent: <name> (<where>) · Started <HH:MM>`, then start.
+6. **After Nghiep agrees:** create `.tmp-session/VIEC-HOM-NAY.md` from the template in "The day's list", then start.
 
 Output of the start: a short block in Vietnamese with state (3–5 lines, each with its source), drift, and the
 proposed items.
 
 ## During the session
 
-- **Live checklist** `.tmp-session/checklist.md`. Update it after every finished step; it is the source for the log.
-
-  ```markdown
-  # S<n> · Session <YYYY-MM-DD> <slug>
-  Agent: <name> (<where>) · Started <HH:MM>
-  ## Items
-  - [x] <repo>#<n> <title> — evidence: <link>
-  - [~] <item> — running: <what>
-  - [!] <item> — blocked: <by what>
-  - [ ] <item>
-  ## Constraints
-  - <budget left, permission windows, things not to touch>
-  ## Nghiep's decisions
-  - <only what Nghiep said, with the time>
-  ```
-
-  Tell Nghiep it opens with Markdown Preview (Ctrl+Shift+V).
+- **One list:** keep the day's list live (section "The day's list"). There is no separate checklist.
 - **Pending lessons:** the moment a root cause is found, add one entry in the `lessons` format to
   `.tmp-session/lessons-pending.md`. Lanes return lessons in their JSON; the orchestrator writes them here.
 - **Each item, when it starts:** 3–6 lines in Vietnamese to Nghiep: problem / what will be done / who does it / how it
@@ -113,51 +96,65 @@ proposed items.
   approval: Nghiep approves in the chat of the session that acts. Do not relay or re-read messages that only repeat
   a rule, hook or approved plan; act on the plan.
 - **Inbox = log only.** Three lines a day: the start line (Start step 0), the midday check at about 12:00
-  (`<YYYY-MM-DD> · CC · S<n> · Báo cáo trưa <HH:MM> · ...`, each checklist item with its evidence link) and the end
-  line (End step 8). The frame lives in `private/ops/plan/routine.yaml` (`agent_sessions`).
+  (`<YYYY-MM-DD> · CC · S<n> · Báo cáo trưa <HH:MM> · ...`, each item with its evidence link) and the end
+  line (End step 6). The frame lives in `private/ops/plan/routine.yaml` (`agent_sessions`).
 - **Keep going.** While there is work the session can do itself (an item in progress, a found side issue, a verify
   step), do it. Close only when Nghiep says so or everything left is blocked, with the blocker named.
 
-## Live task list
+## The day's list
 
-Keep one list per day that Nghiep can open instead of asking for a report (Nghiep, 2026-12-16):
-`.tmp-session/VIEC-HOM-NAY.md`. It has a "needs Nghiep" section on top, then one block per agent session between its own
-markers. Each session edits only its block, re-reads the file right before the edit, and updates it when an item starts,
-ends, is added or is blocked. Write planned times there too, because scheduled prompts are lost when a session restarts.
+`.tmp-session/VIEC-HOM-NAY.md` is the only list of the day: Nghiep opens it instead of asking for a report (Nghiep,
+2026-12-16), and at the close it becomes the session log. Write it so that it can be archived as it is.
+
+```markdown
+# Việc hôm nay · <T2..CN> <DD/MM/YYYY> · S<n>
+Agent: <name (where)>, <name (where)> · Started <HH:MM> · Ended <HH:MM>
+## 🙋 Cần anh
+- <what Nghiep must do or decide, with the link and the deadline>
+## Nghiep's decisions
+- <HH:MM> <only what Nghiep said>
+<!-- PRO:BEGIN -->
+## CC Pro · cập nhật <HH:MM>
+- ✅ <HH:MM> <item> — <evidence: PR, run or link>
+- 🔄 <running> · ⏳ <waits for a time> · ⛔ <blocked, by what>
+<!-- PRO:END -->
+<!-- TEAM:BEGIN --> ... <!-- TEAM:END -->
+## Phiên sau bắt đầu từ
+1. <first thing>
+```
+
+- Each session edits only its own block, the decisions it heard and the items it waits for. Re-read the file right
+  before the edit, and take the time from `date`.
+- Update it when an item starts, ends, is added or is blocked. Write planned times there too: scheduled prompts are lost
+  when a session restarts.
+- An item without evidence is not ✅.
 
 ## End (spec §9.3)
 
-Order matters: **settle → check reality → lessons → drafts → board → write → clean → Notion → report**.
-The log is written last, from checked facts, not from what the session remembers.
+The day's list is the record, so the close adds almost nothing. Nothing is told twice (Nghiep, 2026-12-16).
 
-1. **Settle board items.** First merge every PR this session opened (`ship` §3, "When to merge"). A PR that cannot
-   merge stays open with its blocker under "Dở" in the log and the Notion line; it waits for the Sunday 19:30 review.
-   Verified → `Done` with an `Evidence` link (`ship` §5). Partly done → stays `In progress`
-   with what is left and what blocks it. Dropped → `Dropped` with a reason.
-2. **Check reality.** `just ws-status`, last run on each touched repo's `main`, open PRs. Every number in the log and
-   memory comes from this step. A mismatch with what the session believed is fixed or written down as drift.
-3. **Lessons.** Read the whole of `.tmp-session/lessons-pending.md` (earlier sessions may have left entries), then
-   move every entry into `skills/lessons/lessons.md` (public-safe) or `private/ops/lessons.md` (personal). A repeat
-   becomes a guard (`lessons` §4).
-4. **Drafts.** Show every external draft verbatim, once, for approval. Nothing goes out without it. Record in the log
-   what was approved and sent, and what is still waiting.
-5. **Board snapshot.** Run `just board-export` (writes `private/ops/plan/board.md`, first line `snapshot: <time>`)
-   so Claude Chat, which cannot read GitHub Projects, sees the board. It is committed with the session log.
-6. **Write** the session log `private/ops/sessions/YYYY-MM-DD-S<n>-nghiep-pham-ecosys.md` and **prepend** the memory block to
-   `private/ops/memory.md`. Formats: [`references/log-and-memory.md`](references/log-and-memory.md).
-7. **Clean.** Every repo on a clean default branch; worktrees removed (`git worktree remove`), lane worktrees under
-   `.tmp-session/wt/` and Desktop worktrees under `.claude/worktrees/` whose branch is merged or has no commits of
-   its own (never the running session's; delete the local branch too, to keep disk use down); the session's
-   `.tmp-session` files deleted after their content is in the log. Commit `ops` changes through the normal flow.
-8. **Mirror to Notion** through `notion-ecosys`, only after `notion-get-self` names the personal workspace (Start
-   step 0); otherwise say so and skip. Ids and what each
-   target holds: `private/ops/notion.yaml`. From the facts checked in step 2: replace the Dashboard callout on the
-   home page, update the Projects rows (Status, Focus, Open PRs, Last synced), and prepend one line to the top of the
-   inbox page: `<YYYY-MM-DD> · CC · Xong: ... / Dở: ... / Cần anh: ...`, with the issue or PR link for each item.
-   Read the inbox first: a line from Claude Chat is input for the next session.
-   Notion is a mirror: totals only for jobs, never company names, pay, contacts or anything not in a public-safe or
-   `ops` summary.
-9. **Report** three lines to Nghiep, in Vietnamese: done / left and why / where the next session starts.
+**Who does what.** The Pro session asks the study check (`daily-start` §3), fills its own block and sends CC Team one short
+message with the facts only it can see (Chrome, Gmail). CC Team does all the rest. Only one session open → it does both.
+
+1. **Settle.** Merge every PR of the day (`ship` §3, "When to merge"). Set finished board items to `Done` with an `Evidence`
+   link (`ship` §5). What cannot merge or finish stays in the list with its blocker.
+2. **Check reality.** `just ws-status`, the last run on each touched repo's `main`, open PRs. Correct the list where it
+   differs. Every external draft still waiting is shown once for approval; nothing goes out without it.
+3. **Lessons.** Read the whole of `.tmp-session/lessons-pending.md`, then move every entry into
+   `skills/lessons/lessons.md` (public-safe) or `private/ops/lessons.md` (personal). No entry → no step.
+4. **Write, in one `ops` PR for the whole day:**
+   - the session log: the day's list, copied to `private/ops/sessions/YYYY-MM-DD-S<n>-nghiep-pham-ecosys.md`, plus the
+     index row. Add only what is missing: a decision, the state from step 2, the next-session lines;
+   - one score line (`daily-start` §3);
+   - the memory block, at most 5 lines ([`references/log-and-memory.md`](references/log-and-memory.md));
+   - the board snapshot (`just board-export`), because Claude Chat cannot read GitHub Projects.
+5. **Clean.** Every repo on a clean default branch. Remove merged worktrees under `.tmp-session/wt/` and
+   `.claude/worktrees/` with their local branches (never the running session's). Delete the day's `.tmp-session` files
+   after their content is in the log, except what the next day needs.
+6. **Notion: one inbox line**, through `notion-ecosys`, only after `notion-get-self` names the personal workspace (Start
+   step 0): `<YYYY-MM-DD> · CC · S<n> · Xong: ... / Dở: ... / Cần anh: ...`, with links. Totals only for jobs, never company
+   names, pay or contacts. The Dashboard and the Projects rows are refreshed at the Sunday review (`weekly-review` §4).
+7. **Report** three lines to Nghiep, in Vietnamese: done / left and why / where the next session starts.
 
 ## Maintenance
 
