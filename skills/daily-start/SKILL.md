@@ -37,6 +37,8 @@ and `published.json`, runs, lanes, study-book headings) in one shell call that p
 calls in parallel. Read large files with `grep` or `head`, never whole. Do not re-read a file, message or page already
 read this turn. A research answer is written once (machine notes or memory) and reused, not researched again. A
 step that already has a rule, hook or approved plan runs and reports; it is not asked again.
+Browser, mail and posting steps follow [`references/chrome-recipes.md`](references/chrome-recipes.md): read it once, before
+the first Chrome step of the day, and add a recipe there when a step took more than two tries.
 
 Gather in parallel, then write one short block per section, in this order:
 
@@ -103,7 +105,7 @@ Gather in parallel, then write one short block per section, in this order:
    template parts (hook, "In this video", "Tiếng Việt", Links or Sources, Credits; `docs/runbooks/youtube-channel.md`
    §4), a Short a real title (not "Intro"/"Recap") and a "Full video" line. A thin one goes into a youtube-metadata
    batch the same day (Nghiep, 2026-12-15, after the 13/12 set went up with title and chapters only).
-12. **Bình luận LinkedIn ra ngoài.** Find about 20 posts from the last 48 h by well-known accounts in the same topics
+12. **Bình luận LinkedIn ra ngoài.** Find up to 20 posts from the last 48 h by well-known accounts in the same topics
    (agents and evals, cloud, simulation, physical AI) and draft one comment each, using only facts from Nghiep's
    own posts and projects. Each comment speaks for him (ADR 0003): the drafts join the 12:30 batch, and after his yes
    the main session posts them in Claude in Chrome. Never post a comment that claims something he has not said.
