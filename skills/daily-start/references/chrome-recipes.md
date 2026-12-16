@@ -27,6 +27,11 @@ Each recipe says how to prove the step worked.
 - New comments on own posts: `/notifications/?filter=all`, then open only the posts it names.
 - CV for an Easy Apply form: upload it at `/jobs/application-settings/`, which has a file input. The form then offers it first.
 - The number fields take digits only. Untick "Follow" unless Nghiep asked for it.
+- Comment on a post: accept only a container with exactly one "Feed post", check a key phrase, then send.
+- An invitation with a note: start from the person's profile (More, Connect, Add a note). Connect on a company's People
+  page sends at once.
+- Numbers of own posts: `/analytics/post-performance/` lists every post with impressions, reactions, comments and reposts
+  in one table. Press "Load more", then read the table. No export is needed. Custom dates: `/analytics/creator/content/`.
 
 ## X
 
@@ -44,13 +49,20 @@ Each recipe says how to prove the step worked.
 ## Community posting packs
 
 - Serve the pack folder, open the paste page, press Copy for a block, then `ctrl+v` in the editor. Do not print the post in the chat.
-- Paste the Vietnamese block first, then the English block at the top. Delete the repeated title line of each block.
+- Wait 2 s between Copy and `ctrl+v`. A shorter wait once pasted the block before it.
+- Many posts of one shape: add three fixed buttons to the paste page (title, joined body, answers), so every click has a
+  known coordinate. Then one batch per post does it all: paste, upload, check, publish, first comment.
+- Put a script check before each submit: compare the title start, the lengths and the file names, and throw on a mismatch.
+  A thrown error stops the batch, so a wrong draft is never published. 11 posts took 10 minutes on 2026-12-16.
+- After Publish, wait for the address to change (up to 20 s). Never press it twice.
+- The editor of a published post keeps its image and files: change only the sentence that is wrong, save, and read it back.
 - Proof: the length of the editor text equals the length computed from the pack file.
 - Code goes into the first comment.
 
 ## Gmail and GitHub
 
 - Mail: one query per question, with senders excluded and `THREAD_VIEW_MINIMAL`. Open a thread only when you need its body.
-  The connector leaves out spam, so ask Nghiep to look there when a promised mail is missing.
+  The connector leaves out spam: when a promised mail is missing, open `#spam` in Gmail in Chrome.
+- Before sending a mail from Chrome, read the signature that Gmail adds and remove it when it is out of date.
 - Run `gh` and `git push` with `env -u GH_TOKEN`.
 - Push from the repo's own clone, in a command that names no worktree path (the ship guard reads such a command as a lane).
