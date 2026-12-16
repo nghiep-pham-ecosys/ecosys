@@ -15,9 +15,9 @@ How work moves in this workspace. Details live in the skills named here.
 
 ## Session
 
-- **Start** (skill `session`): read the newest memory block and last session log in `private/ops`, plan from the master plan, `sessions.yaml` and the board (no Chat line needed; inbox lines are input, ADR 0006), check reality with `just ws-status`, open PRs, `just jobs-check` and deadlines within 14 days, report drift, read the lessons for the areas you will touch, propose 3–5 items within budget, then write `.tmp-session/checklist.md`.
-- **During:** keep the checklist live. Put lessons in `.tmp-session/lessons-pending.md` as soon as a root cause is found.
-- **Number and handover:** each session is `S<n>`, counted across Claude Code and Kiro (index: `private/ops/sessions/README.md`). It starts on "bắt đầu session mới" and ends on "dừng phiên ở đây", and both leave a line in the Notion inbox for Claude Chat. An agent that takes over a session reads `.tmp-session/checklist.md` first and keeps the same `S<n>`.
+- **Start** (skill `session`): read the newest memory block and last session log in `private/ops`, plan from the master plan, `sessions.yaml` and the board (no Chat line needed; inbox lines are input, ADR 0006), check reality with `just ws-status`, open PRs, `just jobs-check` and deadlines within 14 days, report drift, read the lessons for the areas you will touch, propose 3–5 items within budget, then write `.tmp-session/VIEC-HOM-NAY.md`.
+- **During:** keep the day's list `.tmp-session/VIEC-HOM-NAY.md` live. Put lessons in `.tmp-session/lessons-pending.md` as soon as a root cause is found.
+- **Number and handover:** each session is `S<n>`, counted across Claude Code and Kiro (index: `private/ops/sessions/README.md`). It starts on "bắt đầu session mới" and ends on "dừng phiên ở đây", and both leave a line in the Notion inbox for Claude Chat. An agent that takes over a session reads `.tmp-session/VIEC-HOM-NAY.md` first and keeps the same `S<n>`.
 - **End:** settle board items with evidence, move lessons, batch external drafts for one approval, write the session log, leave every repo on a clean `main`, remove worktrees, give three lines: done / left and why / where to start next.
 
 ## Lanes

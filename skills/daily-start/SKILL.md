@@ -17,7 +17,7 @@ Every line of the report comes from a live call in this turn, or is labelled *un
 
 "Bắt đầu ngày làm việc" also starts the day's session: one working day = one `S<n>` (Nghiep, 2026-11-25). Before
 the report, take the next number from `private/ops/sessions/README.md` (`session`, "Session number and handover"),
-put it in the checklist header and the inbox start line, and ask Nghiep to name the Desktop session
+put it in the header of the day's list and the inbox start line, and ask Nghiep to name the Desktop session
 `DD/MM/YYYY_S<n>`. A later "bắt đầu session mới" on the same day continues that number; it never opens a second one.
 
 ## 1. Morning report ("bắt đầu ngày làm việc")
@@ -123,7 +123,7 @@ Gather in parallel, then write one short block per section, in this order:
    his yes the main session posts it in Claude in Chrome and reports the link.
 
 Then propose the day's checklist (3–6 items, each with "xong khi") from the master plan, `sessions.yaml`, the board
-and the inbox. Nghiep's answer goes under "Nghiep's decisions" in `.tmp-session/checklist.md` (`session`).
+and the inbox. Nghiep's answer goes under "Nghiep's decisions" in `.tmp-session/VIEC-HOM-NAY.md` (`session`, "The day's list").
 
 ## 2. Lessons in the study book
 
@@ -144,9 +144,10 @@ and the inbox. Nghiep's answer goes under "Nghiep's decisions" in `.tmp-session/
   nửa / bỏ. Turn the answers into hours (block length × 1, 0.5 or 0) and write them in the score line, so the Sunday
   review compares real study hours with the learn budget.
 - Score: items done / items planned, by group (posts, job search, projects, study), with a percent.
-- Append the line to `private/ops/learn/daily-score.md` and what was learned or missed to
-  `private/ops/learn/lesson-log.md`.
-- Then the session end ritual (`session`, End), which writes the inbox end line.
+- Append one line to `private/ops/learn/daily-score.md`; what was missed goes in that line too. Do not retell the day in
+  `lesson-log.md`: only the lesson writer adds its "Soạn" line there.
+- **Split** (Nghiep, 2026-12-16): the Pro session asks the study check and sends the answers with its Chrome and Gmail
+  facts in one short message; CC Team writes the score and runs the session end ritual (`session`, End).
 
 ## 4. Limits
 

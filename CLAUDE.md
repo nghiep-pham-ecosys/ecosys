@@ -33,7 +33,7 @@ This file replaces the global day-job rules for every session opened in this wor
 - `repos.yaml` is the list of repos (name, path, visibility, area, default branch). Repos whose names must stay out of
   public files are listed in the private overlay `private/ops/repos.private.yaml` (same schema), which the `ws` tools
   merge when it exists.
-- `.tmp-session/` is gitignored scratch: `wt/<session>-<lane>/` worktrees, `checklist.md`, `lessons-pending.md`.
+- `.tmp-session/` is gitignored scratch: `wt/<session>-<lane>/` worktrees, `VIEC-HOM-NAY.md` (the day's list), `lessons-pending.md`.
 - `skill/` and `import/` are local, gitignored and read-only. They never feed a public file.
 
 ## Hard rules (MUST)
@@ -74,7 +74,7 @@ Report drift between records and reality. Never resolve it silently.
 | Situation | Skill |
 |---|---|
 | Unsure which rule or skill applies; hard rules, roles, brief template | `skills/core/SKILL.md` |
-| Session start or end, checklist, memory block, session log | `skills/session/SKILL.md` |
+| Session start or end, the day's list, memory block, session log | `skills/session/SKILL.md` |
 | "bắt đầu ngày làm việc", morning report, today's lesson (the main session) | `skills/daily-start/SKILL.md` |
 | PR ready, checks, merge tool, verify, Done with evidence | `skills/ship/SKILL.md` |
 | A root cause found, a repeated mistake, "note this lesson" | `skills/lessons/SKILL.md` |
