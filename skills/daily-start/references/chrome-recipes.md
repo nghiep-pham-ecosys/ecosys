@@ -28,6 +28,9 @@ Each recipe says how to prove the step worked.
 - CV for an Easy Apply form: upload it at `/jobs/application-settings/`, which has a file input. The form then offers it first.
 - The number fields take digits only. Untick "Follow" unless Nghiep asked for it.
 - Comment on a post: accept only a container with exactly one "Feed post", check a key phrase, then send.
+  Find the post by its first sentence, open the editor with the button labelled "Comment" inside that post, read the
+  comments already there so the draft adds something new, and compare the typed text with the approved draft before
+  sending. Never click by screen position.
 - An invitation with a note: start from the person's profile (More, Connect, Add a note). Connect on a company's People
   page sends at once.
 - Numbers of own posts: `/analytics/post-performance/` lists every post with impressions, reactions, comments and reposts
@@ -76,5 +79,9 @@ Not run yet: correct this recipe after the first post.
 - Mail: one query per question, with senders excluded and `THREAD_VIEW_MINIMAL`. Open a thread only when you need its body.
   The connector leaves out spam: when a promised mail is missing, open `#spam` in Gmail in Chrome.
 - Before sending a mail from Chrome, read the signature that Gmail adds and remove it when it is out of date.
+- Before typing a body, check that the focused element is labelled "Message Body" (the writing-assistant box sits
+  below it), then compare a hash of the typed body with the approved text.
+- After sending, read the same thread again 5 to 10 minutes later for a bounce. Until then report "sent, delivery not
+  confirmed".
 - Run `gh` and `git push` with `env -u GH_TOKEN`.
 - Push from the repo's own clone, in a command that names no worktree path (the ship guard reads such a command as a lane).

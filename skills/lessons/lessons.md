@@ -1131,3 +1131,41 @@ _No entries yet._
 - How: write each planned time in the live task list, and compare that list with the scheduler after any restart.
 - Seen: S35, 2026-12-16
 - Guard: `skills/session/SKILL.md`, live task list
+
+## Session S36 (2026-12-17)
+
+### Check which field has focus before typing a mail body
+- Why: a script focused the last text box of the window, so the body went into the mail client's writing-assistant
+  box and the assistant wrote its own version into the draft. Nothing was sent; the draft was cleared and typed again.
+- How: click in the body, check that the focused element is labelled "Message Body", type, then compare a hash of the
+  body with the approved text. If Send does nothing, check the Sent folder, then press Ctrl+Enter in the body once.
+- Seen: S36, 2026-12-17
+- Guard: `skills/daily-start/references/chrome-recipes.md`, Gmail
+
+### Check that the builder can do what the brief asks before briefing lanes
+- Why: the lesson builder wrote a fixed title and a fixed welcome, so two hard rules of a weekly video brief needed a
+  code change in the middle of the lane.
+- How: before a brief, run the builder once on one item and compare its output with each hard rule of the brief.
+- Seen: S36, 2026-12-17
+- Guard: none yet
+
+### Use synthetic values in public commit messages
+- Why: the first commit message of a fix quoted two numbers from private data; it was amended before the push. The
+  denylist does not know such numbers.
+- How: write examples in public commits, PRs and issues with made-up values, even when the bug came from private data.
+- Seen: S36, 2026-12-17
+- Guard: none yet; read the message once more before every push to a public repo
+
+### Measure a timing fix again after a month
+- Why: a late-cron fix was called done after one good morning; a count a month later showed 15 of 26 mornings on time.
+- How: when a timing fix ships, give it a date for a second count and put that date on the issue.
+- Seen: S36, 2026-12-17
+- Guard: lab-to-prod#96
+
+### Find a LinkedIn post by its opening sentence, not by a product name
+- Why: clicks by screen position broke when the window changed size; a search by a product name nearly picked another
+  post about the same product; one draft was dropped because an earlier comment already made the same point.
+- How: find the post by its first sentence, open the editor with the "Comment" button inside that post, read the
+  comments already there, type, compare the text with the approved draft, then send.
+- Seen: S36, 2026-12-17
+- Guard: `skills/daily-start/references/chrome-recipes.md`, LinkedIn
