@@ -1169,3 +1169,13 @@ _No entries yet._
   comments already there, type, compare the text with the approved draft, then send.
 - Seen: S36, 2026-12-17
 - Guard: `skills/daily-start/references/chrome-recipes.md`, LinkedIn
+
+### Check "CPU only" at the device, not at the flag
+- Why: a voice run asked for the CPU still opened the GPU device under WSL (`/dev/dxg`). The pipeline did not pass
+  `--device` to the voice step, so the engine chose auto; every engine's close() asked torch for a GPU; and a library
+  under the text-to-phoneme step asks at import time. `CUDA_VISIBLE_DEVICES=""` alone does not stop any of these.
+- How: watch the job's processes for an open `/dev/dxg` in the first seconds; for torch, set
+  `PYTORCH_NVML_BASED_CUDA_CHECK=1` with the empty `CUDA_VISIBLE_DEVICES` before the first import; for a hard
+  guarantee, run the job in `unshare -U -r -m` with `/dev/null` bound over `/dev/dxg`.
+- Seen: S36, 2026-12-17 (two runs stopped by the device check)
+- Guard: nghiep-motion-studio#118; the run gate checks `/dev/dxg` by device number
