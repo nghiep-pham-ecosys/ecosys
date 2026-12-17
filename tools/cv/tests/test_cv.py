@@ -79,9 +79,22 @@ class CheckTest(unittest.TestCase):
 class NumbersTest(unittest.TestCase):
     def test_numbers_are_tied_to_the_nearest_fact(self):
         rows = {(o, n) for o, n, _ in _cvlib.numbers(prof())}
-        self.assertIn(("ach-acme-speed", "40"), rows)
+        self.assertIn(("ach-acme-speed", "40%"), rows)
         self.assertIn(("sum-main", "120+"), rows)
         self.assertIn(("work-acme", "2024"), rows)
+
+    def test_a_number_keeps_its_unit(self):
+        for text, want in (("served 5k users in 40ms", ["5k", "40ms"]), ("1.5M rows, 99.9% uptime", ["1.5M", "99.9%"]),
+                           ("1,200+ jobs, 10k+ stars", ["1,200+", "10k+"]), ("DP100, EC2 and S3", []),
+                           ("2015–2019, UTC+7", ["2015", "2019", "7"])):
+            with self.subTest(text):
+                self.assertEqual(_cvlib.NUMBER_RX.findall(text), want)
+
+    def test_number_with_a_unit_outside_a_fact_fails(self):
+        p = prof()
+        p["notes"] = {"text": "Served 5k users"}
+        errs = _cvlib.check(p)
+        self.assertTrue(any("number 5k" in e for e in errs), errs)
 
     def test_letters_glued_to_digits_are_not_numbers(self):
         p = prof()

@@ -29,7 +29,8 @@ SECTIONS = {
 }
 HIGHLIGHT_PREFIX = "ach-"
 ID_RX = re.compile(r"^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$")
-NUMBER_RX = re.compile(r"(?<![A-Za-z])\d+(?:[.,]\d+)*\+?(?![A-Za-z])")
+# A number with its unit: 12, 1,200+, 99.9%, 5k, 40ms. Digits inside a name (S3, EC2, DP100) are not numbers.
+NUMBER_RX = re.compile(r"(?<![A-Za-z\d])\d+(?:[.,]\d+)*\+?(?:%|[A-Za-z]+\+?)?")
 # Variant keys that hold a list of fact ids from one section.
 VARIANT_LISTS = {
     "summary": "summaries",
