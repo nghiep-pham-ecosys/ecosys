@@ -59,6 +59,18 @@ Each recipe says how to prove the step worked.
 - Proof: the length of the editor text equals the length computed from the pack file.
 - Code goes into the first comment.
 
+## Reposts (LinkedIn + personal Facebook)
+
+Not run yet: correct this recipe after the first post.
+
+- Check both profiles for the first line of the post. Found → already posted, so stop and log it.
+- LinkedIn first: image and `Alt (EN)`, then the text from the paste page, then publish. Open the new post, and paste
+  `LinkedIn comment` as the first comment.
+- Facebook next, on the personal profile (his own name, audience Public), not the Page: same image, `Facebook (VI)`, then
+  `Facebook comment`.
+- Blank lines matter in both editors: compare the text length with the pack before each submit.
+- The daily share of the Page post stays a separate step.
+
 ## Gmail and GitHub
 
 - Mail: one query per question, with senders excluded and `THREAD_VIEW_MINIMAL`. Open a thread only when you need its body.
