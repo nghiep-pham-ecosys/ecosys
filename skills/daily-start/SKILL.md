@@ -96,9 +96,10 @@ Gather in parallel, then write one short block per section, in this order:
    (`private/ops/pages/README.md`, token rule).
 
 11. **Video hằng ngày.** Every working day has three long videos (English lesson, project explainer, specialty
-   explainer), each with Shorts, built by the lane terminal from the day's post and study-book lessons (memory
-   `one-terminal-lane-dispatcher`). Check that today's lane is queued or running in `.tmp-session/lanes.yaml`; if it
-   is missing, write the brief from the newest `ms-videos-*` brief and send it to the lane terminal now. Also check
+   explainer), each with Shorts. Nghiep approves them once for the whole week (2026-12-17): the batch, its dates and the
+   rules that make each video different are in `docs/runbooks/youtube-channel.md`, "The weekly batch". Never ask day by
+   day; only a video whose facts or opinion changed after his yes goes into the next batch. Check that today's videos are
+   uploaded and tomorrow's are rendered or running (`.tmp-session/VIEC-HOM-NAY.md`, block CC Team). Also check
    the last `youtube-upload` run and that no earlier day is missing a video. Report one line: today's lane state,
    the upload queue, and any missed day. Then check the descriptions of every video and Short uploaded since the last
    report (the `upload.json` of each job, and the staged manifest when it still exists): a long video needs the
