@@ -10,12 +10,46 @@ the orchestrator terminal) dispatches runs and posts. Approval rules do not chan
 | Step | Command or place | Who | Done when |
 |---|---|---|---|
 | 1. Make | `just lesson`, `just explainer`, `just video` | lane | the job folder has the mp4, subtitles and Shorts |
-| 2. Fact check | `<job>/.../factcheck.md` | lane drafts, Nghiep approves | every claim line is ticked |
+| 2. Fact check | `<job>/.../factcheck.md` | lane drafts, Nghiep approves once a week | every claim line is ticked |
 | 3. Gate | `just gate` | lane | `<name>.<lang>.gate.json` passes |
 | 4. Stage | `just stage-upload` | lane | a draft release `yt-<job>-<lang>` holds `manifest.json` |
 | 5. Upload | `youtube-upload` workflow | cron, or a dispatch | the run summary lists the video ids |
 | 6. Finish | `just finish-upload` | lane or orchestrator | `<job>/upload.json` is written and the job is cleaned |
 | 7. Channel copy | community post, playlists, About | main session | the post is up; playlists and About match the series |
+
+## The weekly batch
+
+Three long videos per working day, approved once for the whole week (Nghiep, 2026-12-17). He is not asked day by day.
+
+| When | What | Who |
+|---|---|---|
+| Thu to Sat | Scripts, fact checks, titles, descriptions and thumbnails of next week's videos, text only | lanes |
+| Sat evening | One batch file in `.tmp-session/review/`: a summary table in Vietnamese, then one block per video, then the grouped questions | orchestrator |
+| Sun, before the weekly review | Nghiep reads the batch and answers once | Nghiep |
+| After his yes | Voice, render, gate, stage and upload, one day ahead of the publish date | lanes, orchestrator |
+
+- The batch shows for each video: title, thumbnail, hook, what is real in it, the opinion it gives in his name, the claims
+  that were hard to verify, and the date.
+- His yes covers the texts in the batch. A claim found wrong later, or a changed opinion or title, goes back to him for that
+  video only. The other videos continue.
+- Monday's videos may render before his yes. They are staged only after it.
+- A project video needs merged work. On a day without a lab-to-prod post, take an unused entry of `content/work.yaml`
+  and name it in the batch.
+
+### Make each video different
+
+YouTube does not monetise content that looks made from a template, and viewers leave it too. So every video has:
+
+- **the result first:** the first 15 seconds hold the question and the answer, with no greeting and no topic list;
+- **one real thing:** code that runs on screen, a test output, a pull request or a run log of his own. An invented case is
+  called an example;
+- **one opinion** with its limit, taken from his posts or records, or confirmed by him in the batch;
+- **a title people search for:** at most 60 characters, the search words first, no series prefix;
+- **its own thumbnail:** two short lines that add to the title, readable at 168 px wide;
+- **its own order:** start from a bug, a number, a wrong answer, a question or a picture. Two videos in a row do not share
+  the same section names.
+
+Check the click rate and the share still watching at 30 seconds at the weekly review, and change titles and thumbnails first.
 
 ## 1. Make
 
@@ -34,7 +68,7 @@ the orchestrator terminal) dispatches runs and posts. Approval rules do not chan
 - The builder writes `factcheck.md` next to the scenes. One claim per line, with its source on the same line:
   `- [ ] <claim> - source: <link or file>`. A claim wrapped onto two lines counts as a claim without a source.
 - After a narration edit that moves lines, rebuild the auto claims from a fresh `--build-only` draft.
-- Nghiep approves the fact check (in the 12:30 or 21:00 batch). Before a claim is ticked, a read-only agent compares
+- Nghiep approves the fact checks of the week in one batch (see "The weekly batch"). Before a claim is ticked, a read-only agent compares
   it and the narration with the cited source. A wrong line is fixed and re-rendered first.
 
 ## 3. Gate
