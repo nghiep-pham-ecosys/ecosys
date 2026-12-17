@@ -117,6 +117,11 @@ Gather in parallel, then write one short block per section, in this order:
    in the 12:30 or 21:00 batch; after his yes, post them in Claude in Chrome. Log each post, link, reply count and
    answer in that file with one appended row per post, without reading the file. Only the main session can do this: reading the spaces needs Chrome. Report one line: posts
    done / planned today, new replies, answers waiting.
+   **Reposts outside the class** (Nghiep, 2026-12-17). The same pack may hold a `LinkedIn + Facebook` entry: one of his
+   class posts rewritten for outsiders, in English for LinkedIn and Vietnamese for his personal Facebook, each with a
+   first comment. Format, rhythm and limits: `private/ops/teaching/repost/README.md`. Post only an entry the pack shows
+   as approved; "CHƯA DUYỆT" means stop and put it in the next batch. Steps: the "Reposts" recipe in
+   [`references/chrome-recipes.md`](references/chrome-recipes.md). Append one log row per place.
 14. **Bài cộng đồng YouTube.** One YouTube community post draft per working day, for the 12:30 batch: English first
    plus one Vietnamese line, at most 500 characters, about that day's video or the next scheduled one, from the
    channel copy drafts (`docs/runbooks/youtube-channel.md`, "Channel copy"). It speaks for Nghiep (ADR 0003): after
