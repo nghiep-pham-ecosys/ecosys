@@ -69,6 +69,7 @@ def make_pr(n, base, **over):
         "mergeable": "MERGEABLE",
         "mergeStateStatus": "CLEAN",
         "statusCheckRollup": green(),
+        "body": f"Step {n}.\n\nProvenance: own work\n\nRefs demo#{n}",
     }
     data.update(over)
     return data
@@ -240,6 +241,17 @@ class CliTest(unittest.TestCase):
         self.assertEqual([prs[n]["state"] for n in ("41", "42", "43")], ["OPEN"] * 3)
         self.assertEqual(prs["42"]["baseRefName"], "feat/41-step")
         self.assertIn("left: #41, #42, #43", text)
+
+    def test_stops_when_a_pr_lacks_the_provenance_line(self):
+        # acme/demo is outside the workspace org, so the merge tool treats it as public.
+        prs = stack(41, 42)
+        prs["41"]["body"] = "Step 41.\n\nRefs demo#41"
+        proc, prs, calls = self.cli(prs, 41, 42)
+        text = proc.stdout + proc.stderr
+        self.assertEqual(proc.returncode, 1, text)
+        self.assertIn("PR body has no 'Provenance:' line", text)
+        self.assertEqual(self.writes(calls), ["retarget 42 main", "retarget 42 feat/41-step"])
+        self.assertEqual([prs[n]["state"] for n in ("41", "42")], ["OPEN"] * 2)
 
     def test_stops_on_update_branch_conflict(self):
         prs = stack(41, 42, 43)

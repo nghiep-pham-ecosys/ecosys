@@ -29,13 +29,43 @@ Read the lessons for "Shipping and CI" and "Verify and Done" before merging (`le
 - **Never** `Fixes`, `Closes`, `Resolves` or their variants anywhere in a commit or PR body. GitHub closes the issue on
   merge, before anything is verified. Close it by hand in §5.
 - PR title = the squash commit subject: `type: description`. PR body: what and why, how it was tested, `Refs` line,
-  and "Docs impact: …" (or "none").
+  "Docs impact: …" (or "none") and, in a **public repo**, exactly one `Provenance:` line (below).
+- **Provenance line** (public repos; `tools/ship/merge` refuses the merge without it, ecosys#138). One line of plain
+  text that starts the line with `Provenance:`: outside code blocks (a quoted one there still counts as a second line), not bold,
+  not a list item. One of two forms:
+  - `Provenance: own work` or `Provenance: own work, <short note>`: written here from scratch or from public docs.
+    The tool refuses an own-work note that says derived, adapted, based on, ported, copied, course, class, lecture,
+    assignment or client (whole words, any case): that is the derived form.
+  - `Provenance: derived from <generic source>; compared question by question with graded material: none match; privacy review before first push: pass`
+    for anything built from teaching or course material, exercises or another person's work. Name the source
+    generically ("course lab material", "a public tutorial"), never a course, school, employer or person. Before the
+    first push, compare the work question by question with every graded item it could answer, and run
+    reviewer-privacy on the local commit. A match means the work stays out of the public repo; the tool refuses any
+    comparison result other than exactly `none match`, and any privacy result other than exactly `pass` (any case; a
+    trailing period is fine). Each clause appears once; a repeated clause is refused.
+  - The tool also refuses a body with no line, with two `Provenance:` lines, or a `derived` line that lacks either
+    clause. Private repos (in `repos.yaml` or the private overlay) skip the check; a repo in neither list counts as
+    public.
+  - A PR opened before this rule (2026-12-18) has no line: add it to the PR body (`gh pr edit <n> --body-file …`)
+    before running the merge tool. A routine PR into a public repo gets the line from the orchestrator after it reads
+    the diff.
 - Public repo: before pushing, re-read the diff, title and body for names, salaries, contact details and claude.ai
   links (spec §10.2). The pre-push denylist scan is the guard; reading is the habit.
 
 ```
 docs: add org setup runbook
 
+Refs ecosys#12
+```
+
+A PR body for a public repo:
+
+```
+Adds the org setup runbook.
+
+Tested: just ci green.
+Docs impact: docs/runbooks/org-setup.md (new).
+Provenance: own work
 Refs ecosys#12
 ```
 
@@ -49,12 +79,15 @@ Refs ecosys#12
       blocker before merge.
 - [ ] Red locally green in CI, or the reverse → compare tool versions (`mise ls`, `.mise.toml`) before changing code.
 - [ ] Not a draft, no conflicts with `main`.
+- [ ] Public repo: the PR body has its one `Provenance:` line (§1). Derived work → the comparison and the
+      reviewer-privacy pass happened before the first push, not at merge time.
 
 ## 3. Merge
 
 Only through `tools/ship/merge` (raw `gh pr merge` is denied in settings and blocked by `ship-guard`). The tool:
 
 - refuses drafts, conflicts, and any red, pending or missing check;
+- in a public repo, refuses a PR body without exactly one valid `Provenance:` line (§1), on both reads;
 - reads the checks twice, about 20 s apart, so a run that starts late is not missed;
 - merges with `--squash --match-head-commit <sha>`, so a push that lands during the check is never merged unchecked.
 
