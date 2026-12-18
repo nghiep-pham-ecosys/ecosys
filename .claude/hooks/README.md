@@ -20,7 +20,7 @@ see and which controls catch it instead.
 | `shell-guard.py` | Bash, Write | a merge tool call whose VERDICT line or exit status is lost; a main-session `cd` that leaves the shell in a lane worktree; git and gh against the org while `GH_TOKEN` is set; zsh word-split slips; `pgrep -f`/`pkill -f`; nested `flock`; background watchers without `timeout`; scratch files named after a standard module; `rm -r` of `.tmp-session` or a scratchpad (see [shell-guard](#shell-guard)) |
 | `clock-guard.py` | Write, Edit, MultiEdit, Bash | a done-line time (`✅ hh:mm`) in the day's list later than the clock |
 | `claude-link-guard.py` | Bash, GitHub MCP tools | a claude.ai link in a commit, PR, issue or release text of a public repo |
-| `mail-guard.py` | Gmail MCP tools | Gmail write tools and connecting a Gmail account, in every session |
+| `mail-guard.py` | Gmail MCP tools | write tools of Google's Gmail MCP server; warns (never blocks) on write tools and connecting of the claude.ai Gmail connector |
 | `session-start-check.py` | SessionStart | never blocks; warns when a session starts inside a worktree |
 
 Shared parsing lives in `_guardlib.py`. Tests: `python3 -m unittest discover -s tests -p 'test_*.py'`.
@@ -252,12 +252,13 @@ from the main clone.
   overlay; another org or an unknown repo is public), read without PyYAML by `_guardlib.workspace_repos` because the
   hook-tests CI job has none. Lessons: Strip claude.ai session links from routine PRs; Leave claude.ai links out of
   commits to public repos; Public-repo commits carry only Co-Authored-By.
-- **mail-guard**: Gmail write tools (`mcp__gmail__*`, `mcp__claude_ai_Gmail__*`: send, reply, drafts, labels, trash,
-  ...) and `mcp__claude_ai_Gmail__authenticate`/`complete_authentication`, in every session. Reads pass. No hook input
-  tells the Team-seat CLI from the Pro Desktop session (both can run in WSL with these settings, and
-  `CLAUDE_CODE_ENTRYPOINT` is `cli` in a Desktop-started CLI too), so it cannot block reads only in the Team seat.
-  Connect Gmail for the Pro session in claude.ai Settings → Connectors. settings.json denies the same two connector
-  tools and the known write tools.
+- **mail-guard**: blocks the write tools of Google's hosted Gmail MCP server (`mcp__gmail__*`: send, reply, drafts,
+  labels, trash, ...), which settings.json also denies. On the claude.ai Gmail connector (`mcp__claude_ai_Gmail__*`)
+  it only warns, on write tools and on `authenticate`/`complete_authentication`: "allowed only in the Pro Desktop
+  session with Nghiep's approval; never from the Team-seat CLI". No hook input tells the Team-seat CLI from the Pro
+  Desktop session (both can run in WSL with these settings, and `CLAUDE_CODE_ENTRYPOINT` is `cli` in a
+  Desktop-started CLI too), and the Pro session loads these hooks and uses the connector for drafts and, after
+  Nghiep's yes, sends. So the Team-seat rule stays a warning, not a block. Reads pass silently.
 - **session-start-check** (SessionStart, `startup|resume`): a session whose folder is inside `.tmp-session/wt/<lane>`
   or `.claude/worktrees/<name>` gets a note to start at the workspace root. It never blocks.
 - **settings.json** also asks before the `Workflow` tool (lanes are plain subagents).

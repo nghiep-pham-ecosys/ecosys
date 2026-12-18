@@ -18,24 +18,36 @@ class MailGuardTest(unittest.TestCase):
                    "cwd": WS}
         return run_clean("mail-guard.py", payload)
 
-    def test_writes_and_connecting_block(self):
+    def test_gmail_server_writes_block(self):
         for tool in ("mcp__gmail__send_message", "mcp__gmail__create_draft", "mcp__gmail__trash_thread",
-                     "mcp__claude_ai_Gmail__send_email", "mcp__claude_ai_Gmail__create_draft",
-                     "mcp__claude_ai_Gmail__modify_labels", "mcp__claude_ai_Gmail__authenticate",
-                     "mcp__claude_ai_Gmail__complete_authentication"):
+                     "mcp__gmail__modify_labels"):
             with self.subTest(tool=tool):
                 code, err, _ = self.run_tool(tool)
                 self.assertEqual(code, 2, err)
                 self.assertIn("mail-guard:", err)
                 self.assertIn("Pro main session", err)
 
+    def test_connector_writes_and_connecting_warn(self):
+        # The Pro Desktop session loads these hooks and uses the claude.ai connector: never block it.
+        for tool in ("mcp__claude_ai_Gmail__send_email", "mcp__claude_ai_Gmail__create_draft",
+                     "mcp__claude_ai_Gmail__modify_labels", "mcp__claude_ai_Gmail__authenticate",
+                     "mcp__claude_ai_Gmail__complete_authentication"):
+            with self.subTest(tool=tool):
+                code, err, out = self.run_tool(tool)
+                self.assertEqual(code, 0, err)
+                self.assertIn("mail-guard:", err)
+                self.assertIn("Pro Desktop session with Nghiep's approval; never from the Team-seat CLI", err)
+                data = json.loads(out)
+                self.assertIn("Team-seat CLI", data["systemMessage"])
+                self.assertNotIn("permissionDecision", data.get("hookSpecificOutput", {}))
+
     def test_reads_and_other_tools_pass(self):
         for tool in ("mcp__claude_ai_Gmail__search_threads", "mcp__claude_ai_Gmail__get_thread",
                      "mcp__claude_ai_Gmail__list_labels", "mcp__gmail__list_drafts", "mcp__notion-ecosys__notion-search",
                      "mcp__claude_ai_Google_Calendar__create_event"):
             with self.subTest(tool=tool):
-                code, err, _ = self.run_tool(tool)
-                self.assertEqual(code, 0, err)
+                code, err, out = self.run_tool(tool)
+                self.assertEqual((code, out.strip()), (0, ""), err)
 
 
 class SessionStartCheckTest(unittest.TestCase):

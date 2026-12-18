@@ -30,9 +30,7 @@
               "mcp__gmail__update_label",
               "mcp__gmail__create_filter",
               "mcp__gmail__apply_sensitive_message_label",
-              "mcp__gmail__apply_sensitive_thread_label",
-              "mcp__claude_ai_Gmail__authenticate",
-              "mcp__claude_ai_Gmail__complete_authentication"]
+              "mcp__gmail__apply_sensitive_thread_label"]
   },
   "enabledMcpjsonServers": ["notion-ecosys"],
   "hooks": {

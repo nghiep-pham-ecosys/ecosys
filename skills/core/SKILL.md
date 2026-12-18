@@ -40,7 +40,7 @@ Each rule names what enforces it. A rule without a guard is a ritual step with a
 | 14 | Gate cleanup on the merge verdict; keep the main session's shell out of lane worktrees; run git and gh without `GH_TOKEN`; no `pgrep -f`, nested `flock`, untimed background watchers or stdlib-named scratch files. | hook `shell-guard` (+ a main-session hint in `ship-guard`) |
 | 15 | Write done-line times from the clock, never estimated. | hook `clock-guard` |
 | 16 | No claude.ai links in commits, PRs or issues of public repos; public commits carry only `Co-Authored-By`. | hook `claude-link-guard` |
-| 17 | Personal mail stays in the Pro main session; no session sends or changes mail. | hook `mail-guard` + settings deny; settings `ask` for `Workflow` |
+| 17 | Personal mail stays in the Pro main session; the claude.ai Gmail connector writes only there, with Nghiep's yes. | hook `mail-guard` (blocks the Gmail MCP server's writes, warns on the connector) + settings deny; settings `ask` for `Workflow` |
 
 A lesson that keeps coming back becomes a guard (P7, `lessons` §4), then this table gets one line for it.
 

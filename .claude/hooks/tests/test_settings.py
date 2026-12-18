@@ -63,12 +63,13 @@ class SettingsTest(unittest.TestCase):
         self.assertTrue(entry["hooks"][0]["command"].endswith("/.claude/hooks/session-start-check.py\"\"") or
                         entry["hooks"][0]["command"].endswith("session-start-check.py"))
 
-    def test_workflow_asks_and_gmail_connecting_is_denied(self):
+    def test_workflow_asks_and_gmail_server_writes_are_denied(self):
         self.assertIn("Workflow", self.settings["permissions"]["ask"])
         deny = self.settings["permissions"]["deny"]
-        self.assertIn("mcp__claude_ai_Gmail__authenticate", deny)
-        self.assertIn("mcp__claude_ai_Gmail__complete_authentication", deny)
         self.assertIn("mcp__gmail__send_message", deny)
+        # The Pro Desktop session loads these settings and uses the claude.ai Gmail connector:
+        # mail-guard only warns on it, and nothing denies it here.
+        self.assertFalse([d for d in deny if d.startswith("mcp__claude_ai_Gmail")])
 
     def test_mcp_merge_is_denied(self):
         deny = self.settings["permissions"]["deny"]
