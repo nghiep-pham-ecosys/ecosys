@@ -19,8 +19,9 @@ How a project repo enters the workspace. Two cases: a new repo, or an existing r
    - `project.yaml` `[P1]`: name, area, status (`active|paused|done`), stack, highlights, links, visibility.
    - CI: gitleaks and `pr-title`, plus the project's own tests, with one aggregate `ci-result` job. Pin actions by full SHA. Only allowed actions run (ADR 0002).
    - `justfile` with a `ci` recipe.
-3. Private repo: install the pre-push hook (gitleaks) before the first push:
-   `git -C projects/<repo> config core.hooksPath .githooks`
+3. Install the shared pre-push hook before the first push (every repo, public or private): add the `repos.yaml`
+   line first (Register, step 1), then run `just ws-sync --only <repo>`. `just ws-status --strict --no-gh` must not
+   report "pre-push hook missing" for it.
 4. Public repo: turn on secret scanning, push protection and Dependabot alerts; add the `main` ruleset (runbook `org-setup.md`, items 7 and 8). The required checks must exist in that repo: a repo without `ci-result`/`pr-title` requires its own CI check instead (lab-to-prod requires `validate`).
 5. Write the repo's Actions permission once, even though the org policy already allows it, then open or reopen a PR and confirm a run appears (lesson "A recreated repository may not start Actions…"):
    `gh api -X PUT repos/nghiep-pham-ecosys/<repo>/actions/permissions -F enabled=true -f allowed_actions=selected`
@@ -50,5 +51,6 @@ How a project repo enters the workspace. Two cases: a new repo, or an existing r
 2. Add a folder entry to `nghiep-pham-ecosys.code-workspace`.
 3. Add the topic `project` on GitHub.
 4. Add a row to the repos table in `CONTEXT.md`.
-5. Run `just ws-status`: the repo shows clean on `main`.
+5. Run `just ws-status --strict`: the repo shows clean on `main`, with its CI jobs, the hook, a noreply `user.email`
+   and Actions enabled.
 6. Add a board item for the first piece of work, within the area's WIP limit.

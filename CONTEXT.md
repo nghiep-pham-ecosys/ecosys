@@ -49,7 +49,7 @@ Not part of this workspace: other folders under `~/projects`, forks of third-par
 | Claude cloud routines | at most two repo routines, one small PR per run, never merge (ADR 0006 §3) | Nghiep's personal claude.ai account; each task is listed in `private/ops/automations.md` |
 | GitHub Actions in `ops` (private) | deterministic jobs: capacity check `[P1]`; a scheduled deadline and 30-day scan is a 2027-Q1 option after a yes | private-repo minutes *(verify)*; at most daily |
 | GitHub Actions in public repos | CI, lab-to-prod validate, render, publish | logs are public: no private data |
-| `just` + `tools/` locally | `ws-sync`, `ws-status`, `ci`, `jobs-check` | no LLM |
+| `just` + `tools/` locally | `ws-sync` (installs the shared pre-push hook), `ws-status`, `ws-clean`, `ci`, `jobs-check` | no LLM |
 
 There is no daily digest (ADR 0006): session start runs the checks and Claude Chat reports to Nghiep. LLM work runs
 inside Claude subscriptions only (no paid API).

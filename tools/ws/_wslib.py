@@ -6,9 +6,9 @@ job-related coding exercise) live in a private overlay with the same schema,
 private/ops/repos.private.yaml; when that file exists it is merged in, and its
 rows are marked "private-manifest" in the output.
 `sync` clones missing repos and fast-forwards clean ones on their default
-branch; it also points core.hooksPath at a repo's .githooks/ folder when the
-repo has one. `status` prints one line per repo. Neither tool ever merges,
-rebases, resets or stashes.
+branch; it also installs the shared pre-push hook (_hooklib.py) in every repo.
+`status` prints one line per repo. Neither tool ever merges, rebases, resets or
+stashes. `clean` (_auditlib.py) removes merged worktrees and branches only.
 
 Stdlib + PyYAML only.
 """
@@ -351,26 +351,11 @@ def hooks_path(path: Path) -> str | None:
     return res.out if res.code == 0 and res.out else None
 
 
-def ensure_hooks(path: Path, *, dry_run: bool = False) -> tuple[str, bool]:
-    """Point core.hooksPath at .githooks/ when the repo has that folder and the
-    setting is unset. Only .git/config is written; the work tree is not touched.
+def ensure_hooks(path: Path, visibility: str = "public", *, dry_run: bool = False) -> tuple[str, bool]:
+    """Install or refresh the shared pre-push hook (see _hooklib). Returns (note, failed)."""
+    import _hooklib  # local import: _hooklib imports this module
 
-    Returns (note, failed). The note is "" when there is nothing to report.
-    A hooksPath already set to another value is reported, never overwritten.
-    """
-    if not (path / HOOKS_DIR).is_dir():
-        return "", False
-    current = hooks_path(path)
-    if current == HOOKS_DIR:
-        return "", False
-    if current is not None:
-        return f"hooks: core.hooksPath is {current}, not {HOOKS_DIR}; left as is", False
-    if dry_run:
-        return f"hooks: would set core.hooksPath={HOOKS_DIR}", False
-    res = git(path, "config", "--local", "core.hooksPath", HOOKS_DIR)
-    if res.code != 0:
-        return f"hooks: could not set core.hooksPath: {first_line(res.err)}", True
-    return f"hooks: set core.hooksPath={HOOKS_DIR}", False
+    return _hooklib.install_prepush(path, visibility, dry_run=dry_run)
 
 
 # --------------------------------------------------------------------------
@@ -412,7 +397,7 @@ def sync_repo(
         res = git(path.parent, "clone", "--quiet", url, str(path), timeout=600)
         if res.code != 0:
             return SyncResult(repo, "error", f"clone failed: {first_line(res.err)}")
-        return _with_hooks(SyncResult(repo, "cloned", f"cloned {url}"), path, dry_run=False)
+        return _with_hooks(SyncResult(repo, "cloned", f"cloned {url}"), path, repo, dry_run=False)
 
     # Existing clone ----------------------------------------------------------
     actual = origin_url(path)
@@ -422,12 +407,12 @@ def sync_repo(
         return SyncResult(repo, "skipped", f"skipped: origin is {actual}, expected {url}")
 
     # Hooks are checked after the fetch and fast-forward, which may bring .githooks/ in.
-    return _with_hooks(_sync_existing(path, repo, dry_run=dry_run), path, dry_run=dry_run)
+    return _with_hooks(_sync_existing(path, repo, dry_run=dry_run), path, repo, dry_run=dry_run)
 
 
-def _with_hooks(result: SyncResult, path: Path, *, dry_run: bool) -> SyncResult:
-    """Run ensure_hooks and append its note; a failed config write is an error."""
-    note, failed = ensure_hooks(path, dry_run=dry_run)
+def _with_hooks(result: SyncResult, path: Path, repo: Repo, *, dry_run: bool) -> SyncResult:
+    """Install the shared pre-push hook and append its note; a failed write is an error."""
+    note, failed = ensure_hooks(path, repo.visibility, dry_run=dry_run)
     if not note:
         return result
     action = "error" if failed else result.action
@@ -503,6 +488,9 @@ class RepoStatus:
     has_commits: bool = True
     has_origin: bool = True
     upstream_gone: bool = False
+    hook: str = "-"  # shared pre-push: ok | missing | stale
+    stale: list = field(default_factory=list)  # _auditlib.Branch
+    worktrees: list = field(default_factory=list)  # _auditlib.LeftoverWorktree
 
     @property
     def off_default(self) -> bool:
@@ -530,10 +518,16 @@ class RepoStatus:
         return out
 
 
-def repo_status(root: Path, repo: Repo) -> RepoStatus:
+def repo_status(root: Path, repo: Repo, *, gh_heads=None) -> RepoStatus:
+    """Status of one repo. `gh_heads`: merged PR tips (set or callable) for the stale-branch check."""
+    import _auditlib  # local imports: both modules import this one
+    import _hooklib
+
     path = repo_dir(root, repo)
     if not is_git_worktree(path):
         return RepoStatus(repo, present=False)
+    stale = _auditlib.stale_branches(path, repo.default_branch, gh_heads=gh_heads)
+    merged = {b.name for b in stale if b.state == "merged"}
     return RepoStatus(
         repo,
         present=True,
@@ -543,6 +537,9 @@ def repo_status(root: Path, repo: Repo) -> RepoStatus:
         has_commits=has_commits(path),
         has_origin=origin_url(path) is not None,
         upstream_gone=upstream_gone(path),
+        hook=_hooklib.hook_state(path, repo.visibility),
+        stale=stale,
+        worktrees=_auditlib.leftover_worktrees(root, repo, path, merged),
     )
 
 
@@ -566,7 +563,12 @@ def open_pr_count(org: str, name: str, *, timeout: int = 30) -> str:
 
 
 def collect_status(root: Path, manifest: Manifest, *, use_gh: bool = True) -> list[RepoStatus]:
-    statuses = [repo_status(root, r) for r in manifest.repos]
+    import _auditlib
+
+    def heads_for(repo: Repo):
+        return (lambda: _auditlib.merged_pr_heads(manifest.org, repo.name, repo.default_branch)) if use_gh else None
+
+    statuses = [repo_status(root, r, gh_heads=heads_for(r)) for r in manifest.repos]
     if use_gh:
         with ThreadPoolExecutor(max_workers=8) as pool:
             counts = list(pool.map(lambda r: open_pr_count(manifest.org, r.name), manifest.repos))
@@ -579,6 +581,56 @@ def format_ahead_behind(ab: tuple[int, int] | None) -> str:
     if ab is None:
         return "-"
     return f"+{ab[0]}/-{ab[1]}"
+
+
+def hygiene_notes(st: RepoStatus) -> list[str]:
+    """NOTE flags for the shared hook, stale branches and leftover worktrees."""
+    out = []
+    if st.hook == "missing":
+        out.append("no pre-push hook")
+    elif st.hook == "stale":
+        out.append("pre-push hook stale")
+    merged = sum(1 for b in st.stale if b.state == "merged")
+    gone = sum(1 for b in st.stale if b.state == "gone")
+    if merged:
+        out.append(f"{merged} merged branch{'es' if merged != 1 else ''}")
+    if gone:
+        out.append(f"{gone} gone branch{'es' if gone != 1 else ''}")
+    if st.worktrees:
+        out.append(f"{len(st.worktrees)} worktree{'s' if len(st.worktrees) != 1 else ''}")
+    return out
+
+
+def format_hygiene_details(statuses: list[RepoStatus], unregistered: list[Path] | None = None,
+                           root: Path | None = None) -> str:
+    """One line per stale branch and leftover worktree; "" when there is none."""
+    lines = []
+
+    def show(p: Path) -> str:
+        if root is not None:
+            try:
+                return str(p.resolve().relative_to(root.resolve()))
+            except ValueError:
+                pass
+        return str(p)
+
+    for st in statuses:
+        for b in st.stale:
+            lines.append(f"  {st.repo.name}: branch {b.name}: {b.state} ({b.reason})")
+        for wt in st.worktrees:
+            if wt.prunable:
+                state = "folder gone (prune)"
+            else:
+                state = ", ".join([
+                    "merged" if wt.merged else "not merged",
+                    "clean" if wt.dirty == 0 else f"dirty ({wt.dirty})",
+                ] + (["locked"] if wt.locked else []))
+            lines.append(f"  {st.repo.name}: worktree {show(wt.path)} [{wt.branch or 'detached'}]: {state}")
+    for p in unregistered or []:
+        lines.append(f"  worktree folder {show(p)}: not registered in any repo")
+    if not lines:
+        return ""
+    return "Stale branches and leftover worktrees (`just ws-clean` removes the merged, clean ones):\n" + "\n".join(lines)
 
 
 def format_status_table(statuses: list[RepoStatus]) -> str:
@@ -600,6 +652,7 @@ def format_status_table(statuses: list[RepoStatus]) -> str:
             note.append("no origin")
         if st.upstream_gone:
             note.append("upstream gone")
+        note += hygiene_notes(st)
         rows.append(
             (
                 st.repo.name,

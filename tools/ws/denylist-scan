@@ -10,6 +10,11 @@ masked as "***".
 Default input: `git ls-files -z` of the current repo, read from the work tree.
 --staged reads the staged (index) content instead. Explicit paths scan just
 those files.
+--rev REV (repeatable) reads the content at commit REV instead: the files that
+commit added or changed against its first parent (or the explicit paths), plus
+its commit message. Hits are printed as "<short sha>:path:line" and
+"<short sha>:(commit message):line". The shared pre-push hook
+(tools/ws/hooks/pre-push) calls it this way for every pushed commit.
 
 Exit code: 0 clean or skipped, 1 hits found, 2 usage or git error.
 When the denylist file is missing: silent exit 0 in CI (CI=true), a warning
@@ -65,6 +70,40 @@ def read_staged(path: str) -> bytes | None:
     return proc.stdout if proc.returncode == 0 else None
 
 
+def rev_reader(rev: str):
+    def read(path: str) -> bytes | None:
+        proc = subprocess.run(["git", "cat-file", "blob", f"{rev}:{path}"], capture_output=True)
+        if proc.returncode != 0 or len(proc.stdout) > MAX_BYTES:
+            return None  # submodule entry, missing path or too large
+        return proc.stdout
+    return read
+
+
+def scan_revs(revs: list[str], paths: list[str], terms: list[str]) -> tuple[list[str], int]:
+    """Scan the files changed in each commit (or `paths`) at that commit, plus its message.
+
+    Returns (hits, files scanned). Raises RuntimeError on a git error.
+    """
+    hits: list[str] = []
+    count = 0
+    for rev in revs:
+        short = git_lines(["rev-parse", "--short", "--verify", "-q", f"{rev}^{{commit}}"])
+        if not short:
+            raise RuntimeError(f"not a commit: {rev}")
+        sha = short[0].strip()
+        changed = paths or git_lines(
+            ["diff-tree", "-r", "--root", "-m", "--first-parent", "--no-commit-id",
+             "--name-only", "-z", "--diff-filter=ACMR", rev]
+        )
+        count += len(changed)
+        hits += [f"{sha}:{h}" for h in scan(changed, terms, rev_reader(rev))]
+        message = subprocess.run(["git", "log", "-1", "--format=%B", rev], capture_output=True)
+        if message.returncode != 0:
+            raise RuntimeError(f"cannot read the message of {rev}")
+        hits += [f"{sha}:{h}" for h in scan(["(commit message)"], terms, lambda _p: message.stdout)]
+    return hits, count
+
+
 def mask(text: str, terms: list[str]) -> str:
     for term in terms:
         text = re.sub(re.escape(term), "***", text, flags=re.IGNORECASE)
@@ -94,7 +133,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("paths", nargs="*", help="files to scan (default: every tracked file)")
     parser.add_argument("--denylist", type=Path, default=DEFAULT_DENYLIST, help="denylist file (default: the local one)")
     parser.add_argument("--staged", action="store_true", help="scan staged content of staged files")
+    parser.add_argument("--rev", action="append", default=[], metavar="REV",
+                        help="scan the files changed in commit REV, read at REV, and its message (repeatable)")
     args = parser.parse_args(argv)
+    if args.rev and args.staged:
+        parser.error("--rev and --staged cannot be combined")
 
     if not args.denylist.is_file():
         if not in_ci():
@@ -109,6 +152,14 @@ def main(argv: list[str] | None = None) -> int:
         print("denylist-scan: denylist is empty; scan skipped", file=sys.stderr)
         return 0
 
+    if args.rev:
+        try:
+            hits, count = scan_revs(args.rev, args.paths, terms)
+        except (RuntimeError, OSError) as exc:
+            print(f"denylist-scan: {exc}", file=sys.stderr)
+            return 2
+        return report(hits, f"{count} file(s) in {len(args.rev)} commit(s)")
+
     try:
         if args.paths:
             paths = args.paths
@@ -121,14 +172,17 @@ def main(argv: list[str] | None = None) -> int:
         return 2
 
     reader = read_staged if args.staged else read_worktree
-    hits = scan(paths, terms, reader)
+    return report(scan(paths, terms, reader), f"{len(paths)} file(s)")
+
+
+def report(hits: list[str], scanned: str) -> int:
     for hit in hits:
         print(hit)
     files = len({h.rsplit(":", 1)[0] for h in hits})
     if hits:
         print(f"denylist-scan: {len(hits)} hit(s) in {files} file(s)", file=sys.stderr)
         return 1
-    print(f"denylist-scan: clean ({len(paths)} file(s))", file=sys.stderr)
+    print(f"denylist-scan: clean ({scanned})", file=sys.stderr)
     return 0
 
 

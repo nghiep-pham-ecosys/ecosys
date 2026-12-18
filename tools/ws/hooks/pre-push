@@ -1,0 +1,20 @@
+#!/usr/bin/env python3
+"""Shared pre-push scan for every workspace repo (installed by `just ws-sync`).
+
+Run by the shim that ws-sync writes into <git common dir>/ws-hooks/pre-push:
+    pre-push --visibility public|private <remote> <url>   (pushed refs on stdin)
+Checks noreply e-mails, runs gitleaks on the pushed range and, for public repos,
+the denylist scan. Logic: tools/ws/_prepush.py.
+"""
+
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+import _prepush  # noqa: E402
+
+if __name__ == "__main__":
+    sys.exit(_prepush.main(sys.argv[1:], sys.stdin.read()))

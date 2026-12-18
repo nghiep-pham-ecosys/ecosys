@@ -91,10 +91,11 @@ Claude Code reads skills through `.claude/skills -> ../skills`. Kiro reads steer
 
 | Command | Does |
 |---|---|
-| `just ws-sync` | Clone missing repos from `repos.yaml`; fast-forward clean repos on their default branch. Reports dirty or off-branch repos and leaves them alone. |
-| `just ws-status` | One line per repo: branch, dirty count, ahead/behind, open PRs. |
+| `just ws-sync` | Clone missing repos from `repos.yaml`; fast-forward clean repos on their default branch; install the shared pre-push hook. Reports dirty or off-branch repos and leaves them alone. |
+| `just ws-status` | One line per repo: branch, dirty count, ahead/behind, open PRs; flags a missing pre-push hook, stale branches and leftover worktrees. `--strict` also audits fetch age, CI jobs, noreply `user.email` and the Actions permission. |
+| `just ws-clean` | Dry run: list clean merged worktrees and merged local branches. `--fetch --yes` removes them; unmerged or dirty work is kept. |
 | `just ws-workspace` | Write the gitignored `nghiep-pham-ecosys.local.code-workspace`: public folders plus the private-manifest repos. |
-| `just ci` | Run the local checks: hook and tool tests, tracked-children, actionlint, gitleaks, denylist scan. |
+| `just ci` | Run the local checks: hook and tool tests, tracked-children, actionlint, gitleaks, denylist scan. Refuses to run outside the root repo or its worktrees. |
 | `just cv <variant>` | Build a CV PDF from the vault profile facts into `private/vault/out/` (`just cv-check` lists every number with its fact id). |
 | `just jobs-check` | Run `tools/jobs/check` on `private/ops/jobs/applications.yaml`. |
 | `just review` `[P1]` | Build the weekly review draft. |

@@ -20,9 +20,13 @@ default:
 ws-sync *args:
     @{{python}} tools/ws/sync "$@"
 
-# One line per repo: branch, dirty, ahead/behind, open PRs (args: --no-gh, --strict)
+# One line per repo: branch, dirty, ahead/behind, open PRs, hook, stale branches, worktrees (args: --no-gh, --strict)
 ws-status *args:
     @{{python}} tools/ws/status "$@"
+
+# Remove clean merged worktrees and merged local branches; dry run unless --yes (args: --yes, --fetch, --no-gh, --only NAME)
+ws-clean *args:
+    @{{python}} tools/ws/clean "$@"
 
 # Write the gitignored local VS Code workspace: public folders plus the private-manifest repos
 ws-workspace *args:
@@ -53,7 +57,7 @@ review:
     @echo "[P1] not built yet"
 
 # Unit tests of hooks and tools (a missing test folder fails, as in CI)
-test: _tempdir
+test: _at-root _tempdir
     #!/usr/bin/env bash
     set -uo pipefail
     failed=()
@@ -96,8 +100,14 @@ precommit-scan:
     gitleaks git --pre-commit --staged --redact --no-banner .
     @{{python}} tools/ws/denylist-scan --staged
 
-# Everything CI runs
-ci: test tracked-children actionlint gitleaks denylist
+# Everything CI runs (refuses to run from a child repo: just would find this justfile and check the root instead)
+ci: _at-root test tracked-children actionlint gitleaks denylist
+
+# Refuse when the shell is not in this repo (the workspace root or one of its worktrees). A child repo
+# without its own justfile would otherwise run the root recipe on the root (plain recipe: needs no temp file)
+[private]
+_at-root:
+    @top="$(git -C "{{invocation_directory()}}" rev-parse --show-toplevel 2>/dev/null || true)"; here="$(cd "{{justfile_directory()}}" && pwd -P)"; if [ -z "$top" ] || [ "$(cd "$top" && pwd -P)" != "$here" ]; then echo "just: run this from the workspace root or one of its worktrees ($here), not from {{invocation_directory()}}. A child repo runs its own checks with its own justfile." >&2; exit 1; fi
 
 # Create the folder named by `set tempdir` (plain recipe: needs no temp file)
 [private]
