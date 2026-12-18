@@ -8,11 +8,19 @@ Read-only: it does not fetch, so ahead/behind is as of the last fetch
 Repos come from repos.yaml plus, when it exists, the private overlay
 private/ops/repos.private.yaml (same schema); the NOTE column marks the
 overlay rows "private-manifest". The NOTE column also flags: detached, not <default branch>, no commits, no origin,
-upstream gone (the branch tracks a remote branch that no longer exists).
+upstream gone (the branch tracks a remote branch that no longer exists), no pre-push hook / pre-push hook stale
+(the shared hook ws-sync installs), merged and gone local branches, and leftover worktrees under .tmp-session/wt/ or
+.claude/worktrees/. Those branches and worktrees are listed under the table; `just ws-clean` removes the merged,
+clean ones.
 
-Exit code: 0 normally. With --strict, 1 when any repo is missing, dirty, not
-on its default branch, has no commits, has no origin remote or has lost its
-upstream (the Phase 0 "Done when" check). 2 on a bad manifest.
+--strict also audits each repo's setup: fetch age (warning past 24 h), CI jobs ci-result and pr-title (or the
+repo's required_checks) when the repo has workflows (no workflow is a warning), user.email is a GitHub noreply
+address, the shared pre-push hook is installed, and GitHub Actions is enabled for the repo (gh api; skipped with a
+note without gh or with --no-gh).
+
+Exit code: 0 normally. With --strict, 1 on any failure: a repo missing, dirty, not on its default branch, without
+commits, without origin, with its upstream gone, or failing the setup audit. Warnings do not fail. 2 on a bad
+manifest.
 """
 
 from __future__ import annotations
@@ -23,13 +31,15 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import _auditlib as audit  # noqa: E402
 import _wslib as ws  # noqa: E402
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="ws-status", description=__doc__.splitlines()[0])
-    parser.add_argument("--no-gh", action="store_true", help="do not call gh for open PR counts")
-    parser.add_argument("--strict", action="store_true", help="exit 1 if any repo is missing, dirty, off its default branch, without commits, without origin or with its upstream gone")
+    parser.add_argument("--no-gh", action="store_true", help="do not call gh (open PRs, merged PRs, Actions permission)")
+    parser.add_argument("--strict", action="store_true",
+                        help="audit the setup of every repo too; exit 1 on any failure")
     ws.add_manifest_args(parser)
     args = parser.parse_args(argv)
 
@@ -43,14 +53,35 @@ def main(argv: list[str] | None = None) -> int:
     statuses = ws.collect_status(root, manifest, use_gh=not args.no_gh)
     print(ws.format_status_table(statuses), flush=True)
 
-    if args.strict:
-        bad = [(st.repo.name, st.problems) for st in statuses if st.problems]
-        if bad:
-            print("", file=sys.stderr)
-            for name, problems in bad:
-                print(f"strict: {name}: {', '.join(problems)}", file=sys.stderr)
-            return 1
-        print("strict: every repo is clean on its default branch", file=sys.stderr)
+    registered: set[Path] = set()
+    for st in statuses:
+        if st.present:
+            registered |= {wt.path.resolve() for wt in audit.worktrees(ws.repo_dir(root, st.repo))}
+    details = ws.format_hygiene_details(statuses, audit.unregistered_dirs(root, registered), root)
+    if details:
+        print("\n" + details, flush=True)
+
+    if not args.strict:
+        return 0
+    failed = False
+    print("", file=sys.stderr)
+    for st in statuses:
+        problems = list(st.problems)
+        warnings: list[str] = []
+        if st.present:
+            result = audit.audit_repo(root, manifest.org, st.repo, hook_state=st.hook, use_gh=not args.no_gh)
+            problems += result.failures
+            warnings += result.warnings
+            if st.stale or st.worktrees:
+                warnings.append("leftover worktrees or stale branches, listed above (just ws-clean)")
+        for w in warnings:
+            print(f"strict-warn: {st.repo.name}: {w}", file=sys.stderr)
+        if problems:
+            failed = True
+            print(f"strict: {st.repo.name}: {', '.join(problems)}", file=sys.stderr)
+    if failed:
+        return 1
+    print("strict: every repo is clean on its default branch and passes the setup audit", file=sys.stderr)
     return 0
 
 

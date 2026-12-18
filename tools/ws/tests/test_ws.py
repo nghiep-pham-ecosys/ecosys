@@ -477,20 +477,26 @@ class SyncTests(GitSandbox):
         self.assertEqual(result.action, "skipped")
         self.assertIn("upstream of main is gone", result.message)
 
-    def test_clone_sets_hooks_path_when_repo_has_githooks(self):
+    def ws_hooks(self, clone: Path) -> str:
+        return str((clone / ".git" / "ws-hooks").resolve())
+
+    def test_clone_installs_shared_hook_chaining_githooks(self):
         self.make_remote("alpha")
         self.push_remote_hooks("alpha")
         result = self.sync(self.repo("alpha"))
         self.assertEqual(result.action, "cloned", result.message)
-        self.assertIn("hooks: set core.hooksPath=.githooks", result.message)
-        self.assertEqual(git(self.root / "projects/alpha", "config", "--get", "core.hooksPath"), ".githooks")
+        self.assertIn("hooks: installed the shared pre-push (chains .githooks)", result.message)
+        clone = self.root / "projects/alpha"
+        self.assertEqual(git(clone, "config", "--get", "core.hooksPath"), self.ws_hooks(clone))
+        self.assertIn("WS_CHAIN=.githooks", (clone / ".git/ws-hooks/pre-push").read_text())
+        self.assertEqual(git(clone, "status", "--porcelain"), "")  # the work tree is not touched
 
-    def test_clone_without_githooks_leaves_hooks_path_unset(self):
+    def test_clone_without_githooks_chains_the_git_dir_hooks(self):
         self.make_remote("alpha")
         result = self.sync(self.repo("alpha"))
-        self.assertNotIn("hooks", result.message)
-        proc = run(["git", "config", "--get", "core.hooksPath"], cwd=self.root / "projects/alpha", check=False)
-        self.assertNotEqual(proc.returncode, 0)
+        self.assertIn("hooks: installed the shared pre-push (chains <git dir>/hooks)", result.message)
+        clone = self.root / "projects/alpha"
+        self.assertEqual(git(clone, "config", "--get", "core.hooksPath"), self.ws_hooks(clone))
 
     def test_ensure_hooks_on_existing_clone(self):
         self.make_remote("alpha")
@@ -498,15 +504,15 @@ class SyncTests(GitSandbox):
         clone = self.clone_into_ws("alpha")  # plain clone: hooksPath unset
 
         result = self.sync(self.repo("alpha"), dry_run=True)
-        self.assertIn("hooks: would set core.hooksPath=.githooks", result.message)
+        self.assertIn("hooks: would install the shared pre-push (chains .githooks)", result.message)
         self.assertNotEqual(run(["git", "config", "--get", "core.hooksPath"], cwd=clone, check=False).returncode, 0)
 
         result = self.sync(self.repo("alpha"))
         self.assertEqual(result.action, "up-to-date", result.message)
-        self.assertIn("hooks: set core.hooksPath=.githooks", result.message)
-        self.assertEqual(git(clone, "config", "--get", "core.hooksPath"), ".githooks")
+        self.assertIn("hooks: installed", result.message)
+        self.assertEqual(git(clone, "config", "--get", "core.hooksPath"), self.ws_hooks(clone))
 
-        result = self.sync(self.repo("alpha"))  # already set: nothing to report
+        result = self.sync(self.repo("alpha"))  # already installed: nothing to report
         self.assertNotIn("hooks", result.message)
 
     def test_ensure_hooks_after_fast_forward_brings_githooks(self):
@@ -515,8 +521,7 @@ class SyncTests(GitSandbox):
         self.push_remote_hooks("alpha")
         result = self.sync(self.repo("alpha"))
         self.assertEqual(result.action, "fast-forwarded", result.message)
-        self.assertIn("hooks: set core.hooksPath=.githooks", result.message)
-        self.assertEqual(git(clone, "config", "--get", "core.hooksPath"), ".githooks")
+        self.assertIn("(chains .githooks)", result.message)
 
     def test_ensure_hooks_runs_even_when_ff_is_skipped(self):
         self.make_remote("alpha")
@@ -525,17 +530,19 @@ class SyncTests(GitSandbox):
         (clone / "scratch.txt").write_text("x\n")
         result = self.sync(self.repo("alpha"))
         self.assertEqual(result.action, "skipped")
-        self.assertIn("hooks: set core.hooksPath=.githooks", result.message)
+        self.assertIn("hooks: installed", result.message)
         self.assertEqual((clone / "scratch.txt").read_text(), "x\n")
 
-    def test_ensure_hooks_keeps_other_hooks_path(self):
+    def test_ensure_hooks_chains_another_hooks_path(self):
         self.make_remote("alpha")
         self.push_remote_hooks("alpha")
         clone = self.clone_into_ws("alpha")
         git(clone, "config", "core.hooksPath", "custom-hooks")
         result = self.sync(self.repo("alpha"))
-        self.assertIn("core.hooksPath is custom-hooks", result.message)
-        self.assertEqual(git(clone, "config", "--get", "core.hooksPath"), "custom-hooks")
+        self.assertIn("(chains custom-hooks)", result.message)
+        self.assertEqual(git(clone, "config", "--get", "core.hooksPath"), self.ws_hooks(clone))
+        result = self.sync(self.repo("alpha"))  # the chain is read back from the shim: stable
+        self.assertNotIn("hooks", result.message)
 
     def test_cli_dry_run_and_exit_code(self):
         self.make_remote("alpha")
@@ -664,7 +671,9 @@ class StatusTests(GitSandbox):
 
     def test_strict_passes_when_clean_on_main(self):
         self.make_remote("alpha")
-        self.clone_into_ws("alpha")
+        clone = self.clone_into_ws("alpha")
+        ws.ensure_hooks(clone, "public")
+        git(clone, "config", "user.email", "12345+example-user@users.noreply.github.com")
         proc = self.status_cli([self.repo("alpha")], "--strict")
         self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
         self.assertIn("alpha", proc.stdout)
@@ -828,6 +837,30 @@ class DenylistScanTests(GitSandbox):
         proc = self.scan(denylist=self.tmp / "absent.txt")
         self.assertEqual(proc.returncode, 0)
         self.assertEqual(proc.stdout + proc.stderr, "")
+
+    def test_rev_reads_the_commit_not_the_work_tree(self):
+        self.add("a.txt", "Example Co\n")
+        git(self.repo_dir, "commit", "-q", "-m", "one")
+        sha = git(self.repo_dir, "rev-parse", "--short", "HEAD")
+        (self.repo_dir / "a.txt").write_text("clean now\n")
+        self.assertEqual(self.scan().returncode, 0)
+        proc = self.scan("--rev", "HEAD")
+        self.assertEqual(proc.returncode, 1)
+        self.assertEqual(proc.stdout.strip(), f"{sha}:a.txt:1")
+        self.assertNotIn("example co", (proc.stdout + proc.stderr).lower())
+
+    def test_rev_scans_only_files_the_commit_changed_and_its_message(self):
+        self.add("old.txt", "Example Co\n")
+        git(self.repo_dir, "commit", "-q", "-m", "old")
+        self.add("new.txt", "clean\n")
+        git(self.repo_dir, "commit", "-q", "-m", "mentions acme-internal")
+        proc = self.scan("--rev", "HEAD")
+        self.assertEqual(proc.returncode, 1)
+        self.assertTrue(proc.stdout.strip().endswith(":(commit message):1"), proc.stdout)
+        self.assertNotIn("old.txt", proc.stdout)
+
+    def test_rev_and_staged_cannot_be_combined(self):
+        self.assertEqual(self.scan("--rev", "HEAD", "--staged").returncode, 2)
 
     def test_missing_denylist_warns_locally(self):
         proc = self.scan(denylist=self.tmp / "absent.txt")

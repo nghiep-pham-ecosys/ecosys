@@ -45,7 +45,8 @@ Chat with Nghiep in Vietnamese. Files in public repos stay in English.
    - The board view "This week" and every item `In progress`.
    - `.tmp-session/lessons-pending.md` and `.tmp-session/VIEC-HOM-NAY.md` if a previous session left them.
 2. **Check reality (read-only).** Every status line you report comes from this step, with the command.
-   - `just ws-status`: branch, dirty count, ahead/behind, open PRs per repo.
+   - `just ws-status`: branch, dirty count, ahead/behind, open PRs per repo, plus a missing pre-push hook, stale
+     branches and leftover worktrees. Weekly, or after a new repo: `just ws-status --strict`.
    - Red runs: `gh run list -R <org>/<repo> --status failure --limit 5` for repos with recent activity.
    - Jobs, every session: `just jobs-check` (30-day closure proposals, follow-ups, interview prep). A closure needs
      Nghiep's yes (ADR 0003); propose it, never apply it.
@@ -148,8 +149,9 @@ message with the facts only it can see (Chrome, Gmail). CC Team does all the res
    - one score line (`daily-start` §3);
    - the memory block, at most 5 lines ([`references/log-and-memory.md`](references/log-and-memory.md));
    - the board snapshot (`just board-export`), because Claude Chat cannot read GitHub Projects.
-5. **Clean.** Every repo on a clean default branch. Remove merged worktrees under `.tmp-session/wt/` and
-   `.claude/worktrees/` with their local branches (never the running session's). Delete the day's `.tmp-session` files
+5. **Clean.** Every repo on a clean default branch. `just ws-clean --fetch` lists the merged worktrees under
+   `.tmp-session/wt/` and `.claude/worktrees/` and the merged local branches; `just ws-clean --fetch --yes` removes
+   them (never the running session's worktree, never unmerged or dirty work). Delete the day's `.tmp-session` files
    after their content is in the log, except what the next day needs.
 6. **Notion: one inbox line**, through `notion-ecosys`, only after `notion-get-self` names the personal workspace (Start
    step 0): `<YYYY-MM-DD> · CC · S<n> · Xong: ... / Dở: ... / Cần anh: ...`, with links. Totals only for jobs, never company

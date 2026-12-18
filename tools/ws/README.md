@@ -1,0 +1,73 @@
+# Workspace tools (`tools/ws`)
+
+Python 3.12, stdlib + PyYAML. Every tool reads `repos.yaml` plus the private overlay
+`private/ops/repos.private.yaml` when it exists. Tests: `tools/ws/tests` (synthetic git repos in temp dirs).
+
+| Recipe | Tool | Does |
+|---|---|---|
+| `just ws-sync` | `sync` | Clone missing repos, fast-forward clean ones, install the shared pre-push hook |
+| `just ws-status` | `status` | One line per repo, then the stale branches and leftover worktrees; `--strict` audits the setup |
+| `just ws-clean` | `clean` | Remove clean merged worktrees and merged local branches (dry run unless `--yes`) |
+| `just ws-workspace` | `workspace` | Write the local VS Code workspace with the private-manifest repos |
+| `just denylist` | `denylist-scan` | Denylist scan of tracked files (locations only, never the terms) |
+
+## Shared pre-push hook
+
+`ws-sync` installs it in every repo it manages. Run `ws-sync` from the root checkout, not from a lane worktree: the
+shims point at the tools of the checkout that installs them.
+
+- Where: `<git common dir>/ws-hooks/`, with `core.hooksPath` set to that absolute path. Every worktree of the repo
+  uses it. The work tree is not touched.
+- Chain: the hooks that were active before keep running. That is `core.hooksPath` if it was set, else a tracked
+  `.githooks/` folder, else `.git/hooks`. An existing `pre-push` runs after the shared scan with the same arguments and
+  input. Other hooks of the chain get pass-through shims. Run `ws-sync` again after a repo adds a new hook.
+- On each push, for the commits the push adds to the remote (`tools/ws/hooks/pre-push`, logic in `_prepush.py`):
+  1. every author and committer e-mail is a GitHub noreply address (or `noreply@github.com`). The address is not
+     printed;
+  2. gitleaks on the pushed range. When gitleaks is not installed or does not run, the scan is skipped with an install
+     hint (`~/.local/bin/mise install` in the root) and the other checks still run;
+  3. public repos only: `denylist-scan --rev <sha>` on the files each commit changed, read at that commit, and on its
+     message. A term added and removed inside the push is still caught. The scanner reads the denylist itself and
+     prints `sha:path:line` only.
+- Any failure refuses the push. A missing shared scan (the root moved) refuses too: run `just ws-sync`.
+- `ws-status` notes `no pre-push hook` or `pre-push hook stale` (the visibility, the root or the chain changed).
+
+## Stale branches and worktrees
+
+`ws-status` lists, per repo:
+
+- **merged** local branches: pushed and already in `origin/<default>`, squash-merged (the branch's whole diff equals a
+  commit on `origin/<default>`), or the tip of a merged PR (gh);
+- **gone** local branches: the upstream was deleted but no merge is proven. They are reported, never deleted;
+- worktrees under `.tmp-session/wt/` and `.claude/worktrees/` (merged or not, clean or dirty), and folders there that
+  no repo lists as a worktree.
+
+A branch made from `origin/<default>` with no commits of its own (a fresh lane) is not stale. Branches that match
+`git config --get-all ws.keepBranch` (glob, set per repo, for example `publish-*`) are skipped.
+
+`ws-clean`:
+
+```
+just ws-clean --fetch          # dry run: what would go, and what is kept and why
+just ws-clean --fetch --yes    # remove it
+```
+
+It removes a worktree only when it is clean, not locked, not the one the shell runs in, and its branch is merged. It
+deletes a branch only when it is merged, is not checked out in a worktree that stays, and its tip has not moved since
+the check. It prunes worktrees whose folder is gone. `--fetch` runs `git fetch --prune origin` first, so deleted
+remote branches show as gone. `--no-gh` skips the merged-PR lookup.
+
+## `ws-status --strict`
+
+Failures (exit 1): a repo missing, dirty, off its default branch, without commits or origin, upstream gone; CI
+workflows without a `ci-result` or `pr-title` job (or the repo's `required_checks`); `user.email` not a GitHub noreply
+address; the shared pre-push hook missing or stale; GitHub Actions disabled for the repo (`gh api
+repos/<org>/<repo>/actions/permissions`).
+
+Warnings (exit 0): last fetch more than 24 h ago, no CI workflow at all, the Actions check skipped (`--no-gh` or no
+gh) or unknown, leftover worktrees or stale branches.
+
+## `just ci` at the root only
+
+`just ci` and `just test` refuse to run unless the shell is inside the root repo or one of its worktrees. In a child
+repo without its own justfile, `just` would otherwise find the root justfile and check the root instead.

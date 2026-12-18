@@ -15,10 +15,14 @@ Overlay rows are marked "[private-manifest]". When the overlay is absent at the
 start (a fresh machine) but appears once the ops repo is cloned, its repos are
 synced in the same run.
 
-Hooks: when a cloned or existing repo has a .githooks/ folder and
-core.hooksPath is unset, it runs `git config core.hooksPath .githooks` and
-reports it ("hooks: ..."). A hooksPath set to another value is reported, not
-changed. With --dry-run it only says what it would set.
+Hooks: in every cloned or existing repo it installs the shared pre-push scan
+(tools/ws/hooks/pre-push: noreply e-mails, gitleaks, and the denylist for
+public repos). It writes shims into <git common dir>/ws-hooks/ and points
+core.hooksPath there; the hooks that were active before (core.hooksPath, a
+tracked .githooks/ folder, or .git/hooks) keep running behind the shims, an
+existing pre-push included. It reports what it did ("hooks: ..."). With
+--dry-run it only says what it would install. Run it from the workspace root
+checkout: the shims point at the tools of the checkout that installs them.
 
 It never merges, rebases, resets, stashes or checks out a branch, and never
 prunes remote-tracking refs.

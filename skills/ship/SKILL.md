@@ -138,8 +138,9 @@ force push, no deletion.
 
 **Private repos** (`ops`, `vault`, private projects) cannot have rulesets on the Free plan *(verify)*. They rely on:
 
-- the committed pre-push hook (`.githooks/pre-push`, enabled with `git config core.hooksPath .githooks`) that runs
-  gitleaks. Check `git -C <repo> config core.hooksPath` prints `.githooks` before the first push. No hook → no push.
+- the shared pre-push hook that `just ws-sync` installs in every repo (gitleaks on the pushed range and the noreply
+  check; the denylist scan runs in public repos only). It chains the repo's committed `.githooks/pre-push`. Check
+  that `just ws-status` shows no "no pre-push hook" flag for the repo before the first push. No hook → no push.
   A cloud routine follows the exception in ADR 0006 §4 instead (CI gitleaks, or hook and gitleaks inside the run).
 - a CI workflow with jobs `ci-result` and `pr-title` (copy `ops/.github/workflows`). The merge tool refuses a PR
   with no checks at all.

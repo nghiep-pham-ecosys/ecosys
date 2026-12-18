@@ -1,0 +1,103 @@
+#!/usr/bin/env python3
+"""Remove merged worktrees and merged local branches in every workspace repo (dry run by default).
+
+For each repo in repos.yaml (plus the private overlay):
+  - a worktree under .tmp-session/wt/ or .claude/worktrees/ is removed when it is clean and its branch is merged
+    (or its detached HEAD is in origin/<default>); never the one the current shell runs in, never a locked one;
+  - a local branch is deleted when it is merged into origin/<default>: by ancestry, by an equal squash patch, or
+    (with gh) because a merged PR has the same tip. It must not be checked out in a worktree that stays;
+  - worktrees whose folder is gone are pruned.
+A branch whose upstream is gone but whose merge cannot be proven is reported and kept, as is anything dirty.
+Branches matching `git config --get-all ws.keepBranch` (glob) in a repo are never touched.
+
+Without --yes it only prints the plan. --fetch runs `git fetch --prune origin` in each repo first, so gone branches
+and merges show up (this changes only remote-tracking refs).
+Exit code: 0 when every action succeeded (or a dry run), 1 when any action failed, 2 on a bad manifest.
+"""
+
+from __future__ import annotations
+
+import argparse
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import _auditlib as audit  # noqa: E402
+import _wslib as ws  # noqa: E402
+
+VERBS = {
+    "remove-worktree": ("would remove worktree", "removed worktree"),
+    "delete-branch": ("would delete branch", "deleted branch"),
+    "prune": ("would prune", "pruned"),
+}
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="ws-clean", description=__doc__.splitlines()[0])
+    parser.add_argument("--yes", action="store_true", help="do it (default: dry run)")
+    parser.add_argument("--fetch", action="store_true", help="git fetch --prune origin in each repo first")
+    parser.add_argument("--no-gh", action="store_true", help="do not ask gh for merged PRs")
+    parser.add_argument("--only", action="append", default=[], metavar="NAME", help="only this repo (repeatable)")
+    ws.add_manifest_args(parser)
+    args = parser.parse_args(argv)
+
+    root, manifest_path, private_path = ws.manifest_paths(args)
+    try:
+        manifest, _ = ws.load_workspace_manifest(manifest_path, private_path)
+    except ws.ManifestError as exc:
+        print(f"ws-clean: {exc}", file=sys.stderr)
+        return 2
+    repos = manifest.repos
+    if args.only:
+        unknown = sorted(set(args.only) - {r.name for r in repos})
+        if unknown:
+            print(f"ws-clean: unknown repo(s): {', '.join(unknown)}", file=sys.stderr)
+            return 2
+        repos = [r for r in repos if r.name in args.only]
+
+    def show(target: str) -> str:
+        try:
+            return str(Path(target).relative_to(root))
+        except ValueError:
+            return target
+
+    errors = 0
+    planned = 0
+    for repo in repos:
+        path = ws.repo_dir(root, repo)
+        if not ws.is_git_worktree(path):
+            continue
+        if args.fetch:
+            res = ws.git(path, "fetch", "--quiet", "--prune", "origin", timeout=600)
+            if res.code != 0:
+                print(f"{repo.name}: fetch failed: {ws.first_line(res.err)}")
+                errors += 1
+        heads = None if args.no_gh else (lambda r=repo: audit.merged_pr_heads(manifest.org, r.name))
+        actions = audit.plan_clean(root, repo, path, gh_heads=heads)
+        if args.yes:
+            audit.apply_clean(path, actions)
+        for a in actions:
+            if a.kind == "keep":
+                print(f"{repo.name}: keep {show(a.target)}: {a.detail}")
+                continue
+            planned += 1
+            would, did = VERBS[a.kind]
+            detail = f" ({a.detail})" if a.detail else ""
+            target = show(a.target)
+            if not args.yes:
+                print(f"{repo.name}: {would} {target}{detail}")
+            elif a.done:
+                print(f"{repo.name}: {did} {target}{detail}")
+            else:
+                errors += 1
+                print(f"{repo.name}: error: {a.kind} {target}: {a.error}")
+    if not planned:
+        print("ws-clean: nothing to remove")
+    elif not args.yes:
+        print("(dry run: nothing was changed; run with --yes to do it)")
+    return 1 if errors else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
