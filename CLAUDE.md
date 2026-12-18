@@ -47,6 +47,7 @@ Each rule names what enforces it.
 | Lanes work in worktrees under `.tmp-session/wt/` only. | hook `worktree-guard` |
 | Never touch other folders under `~/projects`; they are not part of this workspace. | hook `workspace-boundary-guard` |
 | Subagents never push, merge, open PRs or run workflows. | hook `ship-guard` |
+| Repeated shell and session slips are blocked: a lost merge verdict, a lane `cd`, `GH_TOKEN`, zsh splits, `pkill -f`, a future clock time, claude.ai links in public repos, Gmail MCP writes. | hooks `shell-guard`, `clock-guard`, `claude-link-guard`, `mail-guard`, `session-start-check` (`.claude/hooks/README.md`) |
 | Merge only through `tools/ship/merge`. Raw `gh pr merge` is blocked. | hook `ship-guard` + deny list |
 | Never read `.env*`, keys, sops files, `~/.config/sops/**` or the local denylist. | hook `secret-path-guard` |
 | No paid API or paid service without an explicit yes, with the monthly cost stated first (P5). | ADR 0003 |
@@ -54,6 +55,7 @@ Each rule names what enforces it.
 | Personal data lives only in `private/ops` or `private/vault`. Everything else is public-safe. | denylist + pre-push hook + hook `public-safe-guard` |
 | Nothing from the day job or clients except ways of working (spec §10.3). | denylist + reviewer-privacy |
 | Never state live status from memory. Check it, or label it *unverified*. | ritual |
+| A lesson seen twice gets a hook, CI check, test or tool, or a listed known gap (P7). | `tools/lessons/check` in CI |
 
 Stop points that always need Nghiep are listed in `docs/adr/0003-approvals.md`.
 
@@ -95,7 +97,7 @@ Claude Code reads skills through `.claude/skills -> ../skills`. Kiro reads steer
 | `just ws-status` | One line per repo: branch, dirty count, ahead/behind, open PRs; flags a missing pre-push hook, stale branches and leftover worktrees. `--strict` also audits fetch age, CI jobs, noreply `user.email` and the Actions permission. |
 | `just ws-clean` | Dry run: list clean merged worktrees and merged local branches. `--fetch --yes` removes them; unmerged or dirty work is kept. |
 | `just ws-workspace` | Write the gitignored `nghiep-pham-ecosys.local.code-workspace`: public folders plus the private-manifest repos. |
-| `just ci` | Run the local checks: hook and tool tests, tracked-children, actionlint, gitleaks, denylist scan. Refuses to run outside the root repo or its worktrees. |
+| `just ci` | Run the local checks: hook and tool tests, tracked-children, actionlint, gitleaks, denylist scan, lesson lint. Refuses to run outside the root repo or its worktrees. |
 | `just cv <variant>` | Build a CV PDF from the vault profile facts into `private/vault/out/` (`just cv-check` lists every number with its fact id). |
 | `just jobs-check` | Run `tools/jobs/check` on `private/ops/jobs/applications.yaml`. |
 | `just review` `[P1]` | Build the weekly review draft. |

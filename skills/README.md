@@ -29,6 +29,7 @@ Until a P1 skill exists, use the spec section it will cover (§5.3 learn, §5.4 
 skills/<name>/SKILL.md          ← ≤ ~150 lines: what to do, in order
 skills/<name>/references/*.md   ← details, loaded only when the SKILL.md points to them
 skills/lessons/lessons.md       ← public-safe lesson log
+skills/lessons/guards.md        ← lessons a merged guard now blocks, and retired ones
 ```
 
 ## Rules for writing a skill

@@ -213,7 +213,8 @@ know as text (for example `notify-send ~/projects/x`) is read as a path and bloc
 
 ## Working-rule hooks
 
-These hooks turn repeated lessons from `skills/lessons/lessons.md` into checks (P7, ecosys#143). They share
+These hooks turn repeated lessons into checks (P7, ecosys#143); the lessons they block now live in
+`skills/lessons/guards.md`. They share
 `_guardlib.run_open_guard`: bad input blocks, an internal error allows the call with a note on stderr. A warning
 allows the call and answers with JSON (`systemMessage` for the user, `additionalContext` for the model) and gives
 no permission decision, so normal prompts stay. Relative words are judged in their own command's folder
@@ -235,7 +236,6 @@ common orchestrator commands (`git -C projects/<child>`, `/mnt/d` paths with spa
 | A new `<stdlib module>.py` in the scratchpad, `/tmp`, `.tmp-session/` (not a lane worktree) or the call's own folder (Write or a Bash write). | block | Name scratch scripts after their job |
 | `rm -r` of `.tmp-session`, `.tmp-session/wt`, a folder above them, everything in them, or a session scratchpad. | block | Read a scratch file before deleting it |
 | `rm` of `lessons-pending.md`, `VIEC-HOM-NAY*.md`, `checklist*.md` or `drafts.md` in `.tmp-session/`. | warn (archiving after reading is normal) | Read a scratch file before deleting it |
-| Plain `gh issue view` without `--json`. | warn (gh 2.103.3 reads it again, checked 2026-12-18) | Read issues with `gh issue view --json` |
 
 ship-guard adds a hint when it blocks the main session only because of its folder: run a lone `cd <root>`, then push
 from the main clone.

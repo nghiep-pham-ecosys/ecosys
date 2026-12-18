@@ -10,7 +10,7 @@ set tempdir := ".tmp-session/just"
 # python3 on PATH that can import yaml, then fall back to the system one.
 python := `for p in python3 /usr/bin/python3; do if command -v "$p" >/dev/null 2>&1 && "$p" -c 'import yaml' 2>/dev/null; then command -v "$p"; exit 0; fi; done; echo python3`
 
-test_dirs := ".claude/hooks/tests tools/ws/tests tools/ship/tests tools/jobs/tests tools/skills/tests tools/board/tests tools/cv/tests"
+test_dirs := ".claude/hooks/tests tools/ws/tests tools/ship/tests tools/jobs/tests tools/skills/tests tools/board/tests tools/cv/tests tools/lessons/tests"
 
 # List the recipes
 default:
@@ -100,8 +100,12 @@ precommit-scan:
     gitleaks git --pre-commit --staged --redact --no-banner .
     @{{python}} tools/ws/denylist-scan --staged
 
+# Lint the lesson logs: a lesson seen twice needs a machine guard (args: --quiet)
+lessons-check *args:
+    @{{python}} tools/lessons/check "$@"
+
 # Everything CI runs (refuses to run from a child repo: just would find this justfile and check the root instead)
-ci: _at-root test tracked-children actionlint gitleaks denylist
+ci: _at-root test tracked-children actionlint gitleaks denylist (lessons-check "--quiet")
 
 # Refuse when the shell is not in this repo (the workspace root or one of its worktrees). A child repo
 # without its own justfile would otherwise run the root recipe on the root (plain recipe: needs no temp file)
