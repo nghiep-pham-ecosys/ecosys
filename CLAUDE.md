@@ -45,6 +45,7 @@ Each rule names what enforces it.
 | Start sessions at the workspace root. Read `CONTEXT.md`, then the target repo's `CLAUDE.md`. | ritual (skill `session`) |
 | Plan within the `capacity.yaml` budgets and WIP limits. | skill `weekly-review` |
 | Lanes work in worktrees under `.tmp-session/wt/` only. | hook `worktree-guard` |
+| Never touch other folders under `~/projects`; they are not part of this workspace. | hook `workspace-boundary-guard` |
 | Subagents never push, merge, open PRs or run workflows. | hook `ship-guard` |
 | Merge only through `tools/ship/merge`. Raw `gh pr merge` is blocked. | hook `ship-guard` + deny list |
 | Never read `.env*`, keys, sops files, `~/.config/sops/**` or the local denylist. | hook `secret-path-guard` |

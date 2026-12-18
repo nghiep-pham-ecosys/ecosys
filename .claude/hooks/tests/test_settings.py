@@ -38,6 +38,14 @@ class SettingsTest(unittest.TestCase):
     def test_public_safe_guard_sees_writes_and_bash(self):
         self.assertEqual(self.hook_matchers("public-safe-guard.py"), ["Write|Edit|MultiEdit|NotebookEdit|Bash"])
 
+    def test_workspace_boundary_guard_sees_file_tools_and_bash(self):
+        (matcher,) = self.hook_matchers("workspace-boundary-guard.py")
+        self.assertEqual(set(matcher.split("|")),
+                         {"Read", "Grep", "Glob", "Edit", "Write", "MultiEdit", "NotebookEdit", "Bash"})
+        # It runs after the older guards, which keep their order.
+        scripts = [h["command"].rsplit("/", 1)[-1] for e in self.settings["hooks"]["PreToolUse"] for h in e["hooks"]]
+        self.assertEqual(scripts[-1], "workspace-boundary-guard.py")
+
     def test_mcp_merge_is_denied(self):
         deny = self.settings["permissions"]["deny"]
         self.assertIn("mcp__plugin_github_github__merge_pull_request", deny)
@@ -65,7 +73,8 @@ class SettingsTest(unittest.TestCase):
         self.assertEqual(set(self.settings.get("enabledMcpjsonServers", [])), set(servers))
 
     def test_hook_scripts_exist(self):
-        for script in ("ship-guard.py", "worktree-guard.py", "secret-path-guard.py", "public-safe-guard.py"):
+        for script in ("ship-guard.py", "worktree-guard.py", "secret-path-guard.py", "public-safe-guard.py",
+                       "workspace-boundary-guard.py"):
             self.assertTrue(os.path.isfile(os.path.join(HOOKS_DIR, script)), script)
 
 

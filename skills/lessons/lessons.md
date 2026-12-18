@@ -1190,3 +1190,12 @@ _No entries yet._
   guarantee, run the job in `unshare -U -r -m` with `/dev/null` bound over `/dev/dxg`.
 - Seen: S36, 2026-12-17 (two runs stopped by the device check)
 - Guard: nghiep-motion-studio#118; the run gate checks `/dev/dxg` by device number
+
+## Session S37 (2026-12-18)
+
+### Keep every read and search inside the workspace root
+- Why: a tool call reached another project folder under `~/projects` (a search rooted too wide, or a path outside the
+  root) → the rule "workspace tools never touch them" was only text in `machine-notes.md`, and nothing blocked it.
+- How: search from `.` or a child folder of the workspace; work on another project in a session opened in that folder.
+- Seen: ecosys#140, 2026-12-18
+- Guard: hook .claude/hooks/workspace-boundary-guard.py

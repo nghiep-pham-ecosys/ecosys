@@ -36,6 +36,7 @@ Each rule names what enforces it. A rule without a guard is a ritual step with a
 | 10 | Never state live status from memory. Check it live in the same turn, or label it *unverified*. | ritual: `session` start step 2 |
 | 11 | Never read secrets: `.env*`, keys, sops decryption, the denylist file. | hook `secret-path-guard` + settings deny |
 | 12 | Repo transfer, delete, archive, visibility change, new token or OAuth app: only with Nghiep's yes for that item. | settings `ask`/`deny`; ritual |
+| 13 | Never touch other folders under `~/projects`; they are not part of this workspace. | hook `workspace-boundary-guard` |
 
 A lesson that keeps coming back becomes a guard (P7, `lessons` §4), then this table gets one line for it.
 
