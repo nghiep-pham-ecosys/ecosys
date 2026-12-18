@@ -177,11 +177,19 @@ workspace, and workspace tools never touch them. It runs for everyone, main sess
   is blocked when it lies below `~/projects/` but outside the root. Words are expanded (`~`, `$HOME`,
   `$CLAUDE_PROJECT_DIR`, `$PWD`), made absolute against the cwd and every literal `cd` earlier on the line, and checked
   as written and as their real path, so a symlink inside the workspace that points at another project folder counts.
-  `-v a:/b`, `--opt=path` and `a,b` are split into their pieces. A glob counts when it can match a folder next to the
-  workspace (`~/projects/*/README.md`). Code given to an interpreter is scanned for path-like text with `projects`.
+  The raw word is also joined to the real cwd and resolved the way the kernel does, so a symlink followed by `..`
+  (`~/link/../../x`) is judged from the link's target. A relative word is judged only in the folder its own command
+  runs in (the cwd moved by each literal `cd` before it), so `cd projects && ls && cd .. && git status` passes. A
+  command word without `/` (found on PATH) and option words are skipped; the value of `--opt=value` counts.
+  `-v a:/b` and `a,b` are split into their pieces. A glob counts when it can match a folder next to the workspace
+  (`~/projects/*/README.md`); it is matched against the disk only when it starts in the workspace or in `$HOME`
+  outside `~/projects`. Code given to an interpreter is scanned for path-like text with `projects`.
 - **Wide searches.** `find`, `fd`, `rg`, `grep -r`, `du` and `tree` started at `/`, `/home`, `/home/<user>`, `~` or
   `~/projects` itself, the Grep tool with such a path, a `**` glob rooted there, and `locate` (it searches the index of
-  the whole disk). A search with no start path is checked as `.` in the cwd.
+  the whole disk). A search with no start path is checked as `.` in the cwd. `rg --files` and `rg --type-list` take
+  no pattern, so every positional word is a start path.
+- **Errors.** Bad input (not JSON, not an object) blocks, as in the other hooks. An unexpected error inside this hook
+  fails open with a note on stderr: it guards a working rule, not a secret, so a bug must never stop all work.
 - **Allowed.** Everything inside the root (child repos under `projects/`, `private/`, `meta/`, and `.tmp-session/`), and
   every path outside `~/projects` (`~/.cache`, `~/.local`, `~/.config`, `/tmp`, `/mnt`, `/usr`, `/opt`).
   secret-path-guard still covers the secret paths. `ls ~/projects` (folder names only) is allowed.
@@ -190,7 +198,8 @@ workspace, and workspace tools never touch them. It runs for everyone, main sess
   secret-path-guard, the arguments of `ls`, `stat` and `test` count, because a folder listing already shows another
   project's content.
 
-Limits: a path computed by the shell (`cat "$D/x"`) or built by a program at run time is not seen. A Bash call whose cwd
+Limits: a path computed by the shell (`cat "$D/x"`) or built by a program at run time is not seen. A subshell
+`(cd x); cat ../y` is judged as if the `cd` still held. A Bash call whose cwd
 is already inside another project folder is caught only when it names a path. A word in a position the parser does not
 know as text (for example `notify-send ~/projects/x`) is read as a path and blocked.
 

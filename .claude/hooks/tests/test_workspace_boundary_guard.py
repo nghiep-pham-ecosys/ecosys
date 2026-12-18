@@ -37,6 +37,9 @@ class WorkspaceBoundaryGuardTest(unittest.TestCase):
         os.symlink(cls.other, os.path.join(cls.ws, "link-out"))
         # A link outside ~/projects that leads back into the workspace is fine.
         os.symlink(os.path.join(cls.ws, "projects", "child"), os.path.join(cls.home, "child-ws"))
+        # A link in $HOME to a child repo three levels deep: `..` after it climbs from the target.
+        os.makedirs(os.path.join(cls.ws, "projects", "robot"), exist_ok=True)
+        os.symlink(os.path.join(cls.ws, "projects", "robot"), os.path.join(cls.home, "robot-link"))
 
     @classmethod
     def tearDownClass(cls):
@@ -116,7 +119,6 @@ class WorkspaceBoundaryGuardTest(unittest.TestCase):
                     "cat ~/projects/acme-app/src/main.py",
                     "cat $HOME/projects/acme-app/src/main.py",
                     "cat ../acme-app/src/main.py",
-                    "cd ~/projects && cat acme-app/src/main.py",
                     "cd ~/projects/acme-app && git status",
                     "ls ~/projects/*",
                     "echo hi > ~/projects/acme-app/x",
@@ -125,6 +127,63 @@ class WorkspaceBoundaryGuardTest(unittest.TestCase):
                     f"git -C {self.other} log"):
             with self.subTest(cmd=cmd):
                 self.assertBlocked(self.bash(cmd))
+
+    def test_cd_into_projects_then_sibling_names_it(self):
+        err = self.assertBlocked(self.bash("cd ~/projects && cat acme-app/src/main.py"))
+        self.assertIn(os.path.join(self.other, "src", "main.py"), err)
+
+    def test_symlink_then_dotdot_escape_blocks(self):
+        # robot-link -> <ws>/projects/robot; three `..` from there reach ~/projects.
+        target = "~/robot-link/../../../acme-app/src/main.py"
+        self.assertBlocked(self.run_guard("Read", {"file_path": target}))
+        self.assertBlocked(self.run_guard("Read", {"file_path": os.path.join(self.home, target[2:])}))
+        self.assertBlocked(self.bash("cd ~/robot-link && cat ../../../acme-app/src/main.py"))
+        self.assertBlocked(self.bash("cat ~/robot-link/../../../acme-app/src/main.py"))
+        # One `..` stays in the workspace.
+        self.assertAllowed(self.run_guard("Read", {"file_path": "~/robot-link/../child/x.py"}))
+        self.assertAllowed(self.bash("cd ~/robot-link && cat ../child/x.py"))
+
+    def test_cd_chains_pass(self):
+        for cmd in ("cd projects && ls && cd .. && git status",
+                    "cd projects/child && git pull --ff-only && cd .. && ls",
+                    "cd projects/child && git pull --ff-only && cd ../.. && git status",
+                    "cd ~/projects && true",
+                    "cd ~/projects && ls",
+                    "cd /tmp && ls && cd - && git status",
+                    "cd projects/child && cat ../robot/x.py",
+                    "cd projects/child && cat ../../README.md"):
+            with self.subTest(cmd=cmd):
+                self.assertAllowed(self.bash(cmd))
+
+    def test_options_are_not_paths_but_their_values_are(self):
+        self.assertAllowed(self.bash("git log --stat -n 3"))
+        self.assertBlocked(self.bash("tool --input=~/projects/acme-app/x"))
+
+    def test_rg_files_has_no_pattern(self):
+        self.assertBlocked(self.bash("rg --files ~"), "would search")
+        self.assertBlocked(self.bash("rg --files ~/projects/acme-app"))
+        self.assertBlocked(self.bash("rg --files -g '*.py' ~/projects"), "would search")
+        self.assertAllowed(self.bash("rg --files projects/child"))
+        self.assertAllowed(self.bash("rg --files"))
+
+    def test_glob_walk_skips_slow_roots(self):
+        # A deep glob under /usr is judged by its pattern alone, so it passes quickly.
+        self.assertAllowed(self.bash("ls /usr/*/*/*/*/*.zz"))
+        self.assertAllowed(self.run_guard("Glob", {"pattern": "/proc/*/status"}))
+
+    def test_bad_input_blocks_and_hook_bug_fails_open(self):
+        env = {"HOME": self.home, "CLAUDE_PROJECT_DIR": self.ws}
+        code, err = run_raw(HOOK, "not json", env_extra=env)
+        self.assertEqual(code, 2)
+        self.assertIn("not valid JSON", err)
+        code, err = run_raw(HOOK, "[1, 2]", env_extra=env)
+        self.assertEqual(code, 2)
+        # tool_input of the wrong type makes check() raise: the hook allows the call and says so.
+        payload = {"tool_name": "Bash", "tool_input": ["cat", "x"], "cwd": self.ws}
+        code, err = run_raw(HOOK, json.dumps(payload), env_extra=env)
+        self.assertEqual(code, 0, err)
+        self.assertIn("guard error", err)
+        self.assertIn("allowing the call", err)
 
     def test_bash_normal_orchestrator_commands_pass(self):
         for cmd in ("git status",
