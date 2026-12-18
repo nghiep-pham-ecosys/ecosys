@@ -436,6 +436,22 @@ class StackInProcessTest(unittest.TestCase):
         self.assertEqual(code, lib.EXIT_OK)
         self.assertEqual(seen, [(41, REPO, ["build"], 7, False)])
 
+    def test_required_checks_come_from_the_manifest_by_default(self):
+        seen = []
+
+        def merge_runner(number, repo, required, wait, dry_run, out):
+            seen.append(list(required))
+            return lib.EXIT_OK
+
+        lookup = lambda repo: _shiplib._provenance.RequiredChecks(("validate",), "required_checks in repos.yaml")
+        out = io.StringIO()
+        runner = FakeRunner({41: [make_pr(41, "main")]})
+        code = lib.stack_merge([41], repo=REPO, runner=runner, merge_runner=merge_runner,
+                               out=out, required_lookup=lookup)
+        self.assertEqual(code, lib.EXIT_OK)
+        self.assertEqual(seen, [["validate"]])
+        self.assertIn("required checks: validate (from required_checks in repos.yaml)", out.getvalue())
+
     def test_gh_error_after_a_merge_reports_it_as_merged(self):
         calls = {"n": 0}
         base = FakeRunner({41: [make_pr(41, "main")], 42: [make_pr(42, "feat/41-step")]})

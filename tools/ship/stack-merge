@@ -42,9 +42,10 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     parser.add_argument("--base", default=_stacklib.DEFAULT_BASE,
                         help="the branch the stack lands on (default: %(default)s)")
     parser.add_argument(
-        "--require", default=",".join(_shiplib.DEFAULT_REQUIRED),
+        "--require", default=None,
         help="comma-separated checks that must exist and succeed, passed to "
-             "tools/ship/merge (default: %(default)s; pass '' for none)",
+             "tools/ship/merge (default: the repo's required_checks in repos.yaml, else "
+             f"{','.join(_shiplib.DEFAULT_REQUIRED)}; pass '' for none)",
     )
     parser.add_argument(
         "--wait-seconds", type=float, default=_shiplib.DEFAULT_WAIT_SECONDS,
@@ -80,7 +81,9 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
 
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(sys.argv[1:] if argv is None else argv)
-    required = [name.strip() for name in args.require.split(",") if name.strip()]
+    required = None
+    if args.require is not None:
+        required = [name.strip() for name in args.require.split(",") if name.strip()]
     return _stacklib.stack_merge(
         numbers=args.numbers,
         repo=args.repo,

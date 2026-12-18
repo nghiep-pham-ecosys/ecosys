@@ -88,11 +88,25 @@ Only through `tools/ship/merge` (raw `gh pr merge` is denied in settings and blo
 
 - refuses drafts, conflicts, and any red, pending or missing check;
 - in a public repo, refuses a PR body without exactly one valid `Provenance:` line (§1), on both reads;
+- in a public repo, refuses a claude.ai link in the PR title or body, and in a commit message when the repo builds
+  the squash message from the commits (`squash_merge_commit_message` is `COMMIT_MESSAGES`); with `PR_BODY` it only
+  prints a note. Fix a title or body with `gh pr edit`; a commit needs a reword and a force-push, which Nghiep names;
 - reads the checks twice, about 20 s apart, so a run that starts late is not missed;
 - merges with `--squash --match-head-commit <sha>`, so a push that lands during the check is never merged unchecked.
 
 Run `tools/ship/merge --help` for its arguments. If it refuses, fix the cause; never work around it.
-A repo whose checks are not named `ci-result` and `pr-title` needs `--require <its check names>`.
+
+- **Required checks** come from `--require`, else from the repo's `required_checks` in `repos.yaml`, else
+  `ci-result,pr-title`. The tool prints which list it used. A repo with other check names gets a `required_checks`
+  list in `repos.yaml` (or the private overlay), not a `--require` flag on each merge.
+- **`--wait`** (with `--timeout`, default 1800 s, and `--poll-seconds`, default 30 s): right after a push, run
+  `tools/ship/merge <n> --repo <org>/<repo> --wait`. While the only blockers are pending checks, missing checks or
+  mergeability not yet computed, it looks again instead of refusing; anything else (red, draft, conflict,
+  provenance, a link) refuses at once. A check that appears between the two reads sends it back to waiting.
+- **Stale check:** when a check stays pending but its workflow run has completed, the refusal prints
+  `hint: ... gh run rerun <id> --repo <org>/<repo>`. If the check still shows pending 2 min later, run that command
+  and merge again.
+- Read the `VERDICT:` line or the exit code; never pipe the tool into `tail` or `head` before a cleanup step.
 
 **A PR stack** (each PR based on the branch of the one before it) is merged with
 `tools/ship/stack-merge --repo <org>/<repo> <bottom pr> ... <top pr>`, never PR by PR by hand. A plain merge deletes
@@ -100,7 +114,8 @@ the base branch of the next PR, and GitHub then closes that PR. For each PR in o
 
 - checks that the list is a stack: the first PR is based on `main`, each next one on `main` or the branch before it;
 - retargets the next PR to `main` (`gh api -X PATCH .../pulls/<n> -f base=main`);
-- runs `tools/ship/merge` on the PR with the same `--require` and `--wait-seconds`;
+- runs `tools/ship/merge` on the PR with the same `--require` (default: the repo's `required_checks`, as above) and
+  `--wait-seconds`;
 - updates the next PR's branch on GitHub (`PUT .../pulls/<n>/update-branch`), so nothing is pushed locally;
 - waits for the next PR's new head to get green checks (`--poll-seconds`, `--check-timeout`).
 

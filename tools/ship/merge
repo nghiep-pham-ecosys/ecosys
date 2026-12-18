@@ -2,11 +2,16 @@
 """Merge a PR only when it is open, ready and green on two reads.
 
 A PR into a public repo (repos.yaml; unlisted repos count as public) must also
-carry exactly one valid `Provenance:` line in its body (skills/ship/SKILL.md §1).
+carry exactly one valid `Provenance:` line in its body (skills/ship/SKILL.md §1)
+and no claude.ai link in its title or body.
+
+Required checks: --require, else `required_checks` of the repo in repos.yaml,
+else ci-result and pr-title.
 
 Usage:
   tools/ship/merge <pr-number> [--repo owner/name] [--wait-seconds 20]
-                   [--require ci-result,pr-title] [--dry-run]
+                   [--require ci-result,pr-title] [--wait [--timeout 1800]
+                   [--poll-seconds 30]] [--dry-run]
 
 Exit codes: 0 merged (or dry run passed), 1 refused, 2 usage or gh read
 error, 3 the merge command failed or could not be confirmed.
@@ -30,7 +35,8 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
             "Squash-merge a PR after two reads, some seconds apart, both show it "
             "open, not a draft, free of conflicts and fully green. The merge pins "
             "the head commit with --match-head-commit. A PR into a public repo also "
-            "needs exactly one valid 'Provenance:' line in its body."
+            "needs exactly one valid 'Provenance:' line in its body and no "
+            "claude.ai link in its title or body."
         ),
     )
     parser.add_argument("number", type=int, help="PR number")
@@ -42,9 +48,23 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
         help="seconds between the two reads (default: %(default)g)",
     )
     parser.add_argument(
-        "--require", default=",".join(_shiplib.DEFAULT_REQUIRED),
-        help="comma-separated checks that must exist and succeed "
-             "(default: %(default)s; pass '' for none)",
+        "--require", default=None,
+        help="comma-separated checks that must exist and succeed (default: the "
+             "repo's required_checks in repos.yaml, else "
+             f"{','.join(_shiplib.DEFAULT_REQUIRED)}; pass '' for none)",
+    )
+    parser.add_argument(
+        "--wait", action="store_true",
+        help="while the only blockers are pending or missing checks, look again "
+             "every --poll-seconds instead of refusing, up to --timeout",
+    )
+    parser.add_argument(
+        "--timeout", type=float, default=_shiplib.DEFAULT_WAIT_TIMEOUT,
+        help="with --wait: seconds to wait before refusing (default: %(default)g)",
+    )
+    parser.add_argument(
+        "--poll-seconds", type=float, default=_shiplib.DEFAULT_POLL_SECONDS,
+        help="with --wait: seconds between reads (default: %(default)g)",
     )
     parser.add_argument(
         "--dry-run", action="store_true",
@@ -55,18 +75,27 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
         parser.error("pr-number must be positive")
     if args.wait_seconds < 0:
         parser.error("--wait-seconds must be 0 or more")
+    if args.timeout < 0:
+        parser.error("--timeout must be 0 or more")
+    if args.poll_seconds <= 0:
+        parser.error("--poll-seconds must be more than 0")
     return args
 
 
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(sys.argv[1:] if argv is None else argv)
-    required = [name.strip() for name in args.require.split(",") if name.strip()]
+    required = None
+    if args.require is not None:
+        required = [name.strip() for name in args.require.split(",") if name.strip()]
     return _shiplib.merge(
         number=args.number,
         repo=args.repo,
         wait_seconds=args.wait_seconds,
         required=required,
         dry_run=args.dry_run,
+        wait=args.wait,
+        timeout=args.timeout,
+        poll_seconds=args.poll_seconds,
     )
 
 

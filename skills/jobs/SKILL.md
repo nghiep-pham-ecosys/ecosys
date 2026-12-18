@@ -39,6 +39,17 @@ Record shape (synthetic example):
 
 Ids are integers, unique, never reused.
 
+Interview and delivery fields (optional, checked by `tools/jobs/check`):
+
+- `level`: the level of the role as read in the job post, one of `mid`, `senior-confirmed-mid`, `senior`. A booked
+  interview (an open record with `interview_on` today or later) without it is an error; `senior` warns.
+- `prep`: the prep file, relative to the folder of `applications.yaml`. Without it the check looks for
+  `interview-<id>-*.md` there. A booked interview without a prep file is an error: write it in the same turn the
+  interview is booked. A record at stage `interview` with no `interview_on` or `level` gets a warning.
+- `delivery`: `unconfirmed`, `delivered` or `bounced`, for an application sent by e-mail (the `channel` says e-mail
+  or mail). Required for e-mail applications from 2026-12-19 on. Set `unconfirmed` when sending, then check for a
+  bounce 5–10 min later; open records still `unconfirmed` or `bounced` are listed under DELIVERY TO CONFIRM.
+
 Optional fields include `hold_close`: a short reason (text) that keeps the record out of the 30-day closure
 proposals, for example when the wait is on Nghiep's side. `tools/jobs/check` lists such a record as `held` with its
 reason instead of proposing it. Remove the field when the reason no longer applies. The old name `hold_14d` is still
@@ -78,8 +89,16 @@ Deterministic, no LLM. Run it with `just jobs-check` (or `tools/jobs/check --hel
 
 - Validates the file: schema, known stages, legal transitions, duplicate ids. Any error → non-zero exit; CI in `ops`
   fails.
-- Prints: today's 30-day closure proposals (`--close-after-days N` to change); follow-ups due this week; interview prep due within 48 h; the next
+- Prints: today's 30-day closure proposals (`--close-after-days N` to change); follow-ups due this week; interview
+  prep due within 48 h (with level and prep file); e-mail applications whose delivery is not confirmed; the next
   actions.
+- Each section header gives its row count, and the report ends with an `END jobs check` line. Quote a section whole:
+  `just jobs-check --section closures` (keys: `closures`, `followups`, `prep`, `delivery`, `next`, `stages`) prints
+  one section. Never cut the output with `head`, `tail` or `grep`; a copy without the END line, or with fewer rows
+  than its header, is incomplete.
+- Before proposing a company or platform: `just jobs-check --lookup <name>` searches applications, `skipped.yaml` and
+  `rules.md`; `just jobs-check --dropped` lists every withdrawn, declined or skipped record and the skipped postings.
+  Paste that output into a research brief.
 - Session start runs it every session (ADR 0006); its output is also the input for the weekly review funnel.
 
 ## 5. Per-application flow

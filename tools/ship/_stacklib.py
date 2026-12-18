@@ -201,7 +201,7 @@ def stack_merge(
     numbers: Sequence[int],
     repo: str | None = None,
     base: str = DEFAULT_BASE,
-    required: Sequence[str] = _shiplib.DEFAULT_REQUIRED,
+    required: Sequence[str] | None = None,
     wait_seconds: float = _shiplib.DEFAULT_WAIT_SECONDS,
     poll_seconds: float = DEFAULT_POLL_SECONDS,
     check_timeout: float = DEFAULT_CHECK_TIMEOUT,
@@ -211,8 +211,12 @@ def stack_merge(
     sleep: Sleeper = time.sleep,
     clock: Clock = time.monotonic,
     out: TextIO | None = None,
+    required_lookup: _shiplib.RequiredLookup = _shiplib._provenance.repo_required_checks,
 ) -> int:
-    """Merge the stack bottom-up. Return an exit code."""
+    """Merge the stack bottom-up. Return an exit code.
+
+    required=None: the repo's required_checks in repos.yaml, else the default.
+    """
     stream = out or sys.stdout
     numbers = list(numbers)
     retargeted: set[int] = set()
@@ -247,6 +251,8 @@ def stack_merge(
         elif not _shiplib.REPO_RE.match(repo):
             verdict("ERROR", f"--repo must look like owner/name, got {repo!r}")
             return EXIT_ERROR
+        required, source = _shiplib.resolve_required(repo, required, required_lookup)
+        say(f"required checks: {', '.join(required) or '(none)'} (from {source})")
         prs = [view(runner, n, repo) for n in numbers]
     except _shiplib.GhError as exc:
         verdict("ERROR", str(exc))

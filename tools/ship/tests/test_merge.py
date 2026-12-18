@@ -73,12 +73,14 @@ class FakeGh:
     the next PR payload (the last one repeats)."""
 
     def __init__(self, views, merge_rc=0, after_state="MERGED", repo=REPO,
-                 view_rc=0):
+                 view_rc=0, runs=None, squash="PR_BODY"):
         self.views = list(views)
         self.merge_rc = merge_rc
         self.after_state = after_state
         self.repo = repo
         self.view_rc = view_rc
+        self.runs = runs or {}  # run id -> {"status": ..., "conclusion": ...}; missing = gh error
+        self.squash = squash
         self.calls = []
 
     def __call__(self, args):
@@ -97,6 +99,12 @@ class FakeGh:
         if args[:2] == ["pr", "merge"]:
             return subprocess.CompletedProcess(
                 args, self.merge_rc, "", "" if self.merge_rc == 0 else "head mismatch")
+        if args[:2] == ["run", "view"]:
+            if args[2] not in self.runs:
+                return subprocess.CompletedProcess(args, 1, "", "HTTP 404: Not Found")
+            return self._ok(self.runs[args[2]])
+        if args[:1] == ["api"] and args[1] == f"repos/{self.repo}":
+            return self._ok({"full_name": self.repo, "squash_merge_commit_message": self.squash})
         raise AssertionError(f"unexpected gh call: {args}")
 
     @staticmethod
@@ -350,6 +358,320 @@ class MergeTest(unittest.TestCase):
         self.assertEqual(gh.calls, [])
 
 
+
+# Synthetic session link, built in parts so a plain text scan of this file does
+# not see a full URL.
+LINK = "https://claude" + ".ai/code/session_0123abc"
+
+
+def commit(oid, headline, body=""):
+    return {"oid": oid, "messageHeadline": headline, "messageBody": body}
+
+
+class FakeClock:
+    """A monotonic clock that only moves when the code under test sleeps."""
+
+    def __init__(self):
+        self.now = 1000.0
+        self.sleeps = []
+
+    def __call__(self):
+        return self.now
+
+    def sleep(self, seconds):
+        self.sleeps.append(seconds)
+        self.now += seconds
+
+
+def pending_run(name, run_id="123", workflow="ci"):
+    entry = run(name, status="IN_PROGRESS", workflow=workflow)
+    entry["detailsUrl"] = f"https://github.com/acme/demo/actions/runs/{run_id}/job/9"
+    return entry
+
+
+class GuardTest(unittest.TestCase):
+    """ecosys#142: required checks per repo, --wait, stale-check hints, claude.ai links."""
+
+    def go(self, views, gh=None, clock=None, **kw):
+        gh = gh or FakeGh(views)
+        clock = clock or FakeClock()
+        out = io.StringIO()
+        kw.setdefault("repo", REPO)
+        kw.setdefault("visibility", lambda repo: prov.Visibility(prov.PUBLIC, "public in a test"))
+        kw.setdefault("required_lookup", lambda repo: prov.RequiredChecks(None, "no required_checks in a test"))
+        code = lib.merge(7, runner=gh, sleep=clock.sleep, clock=clock, out=out, **kw)
+        return code, gh, clock, out.getvalue()
+
+    def private(self, repo):
+        return prov.Visibility(prov.PRIVATE, "private in a test")
+
+    # --- required checks per repo (L64, L147) ------------------------------
+
+    def test_required_checks_come_from_the_manifest(self):
+        lookup = lambda repo: prov.RequiredChecks(("validate",), "required_checks in repos.yaml")
+        code, gh, _, text = self.go([pr(statusCheckRollup=[run("validate")])], required_lookup=lookup)
+        self.assertEqual(code, lib.EXIT_OK, text)
+        self.assertIn("required checks: validate (from required_checks in repos.yaml)", text)
+
+    def test_manifest_checks_are_enforced(self):
+        lookup = lambda repo: prov.RequiredChecks(("ci-result", "validate"), "required_checks in repos.yaml")
+        code, gh, _, text = self.go([pr()], required_lookup=lookup)
+        self.assertEqual(code, lib.EXIT_REFUSED, text)
+        self.assertIn("required check 'validate' is missing", text)
+        self.assertEqual(gh.merge_calls, [])
+
+    def test_require_flag_wins_over_the_manifest(self):
+        lookup = lambda repo: prov.RequiredChecks(("validate",), "required_checks in repos.yaml")
+        code, _, _, text = self.go([pr()], required=["ci-result"], required_lookup=lookup)
+        self.assertEqual(code, lib.EXIT_OK, text)
+        self.assertIn("required checks: ci-result (from --require)", text)
+
+    def test_default_when_the_manifest_is_silent(self):
+        code, _, _, text = self.go([pr(statusCheckRollup=[run("ci-result")])])
+        self.assertEqual(code, lib.EXIT_REFUSED, text)
+        self.assertIn("required checks: ci-result, pr-title (from default", text)
+        self.assertIn("required check 'pr-title' is missing", text)
+
+    def test_empty_require_means_none(self):
+        code, _, _, text = self.go([pr(statusCheckRollup=[run("build")])], required=[])
+        self.assertEqual(code, lib.EXIT_OK, text)
+        self.assertIn("required checks: (none) (from --require)", text)
+
+    def test_lookup_gets_the_resolved_repo(self):
+        seen = []
+
+        def lookup(repo):
+            seen.append(repo)
+            return prov.RequiredChecks(None, "none")
+
+        self.go([pr()], repo=None, required_lookup=lookup)
+        self.assertEqual(seen, [REPO])
+
+    # --- stale check hint (L18, L98) -------------------------------------
+
+    def test_stale_pending_check_gets_a_rerun_hint(self):
+        checks = green() + [pending_run("gitleaks")]
+        gh = FakeGh([pr(statusCheckRollup=checks)],
+                    runs={"123": {"status": "completed", "conclusion": "success"}})
+        code, gh, _, text = self.go([], gh=gh)
+        self.assertEqual(code, lib.EXIT_REFUSED, text)
+        self.assertIn("gh run rerun 123 --repo acme/demo", text)
+        self.assertIn("its run 123 completed (success)", text)
+        self.assertIn("see the rerun hint above", text)
+        self.assertEqual(gh.merge_calls, [])
+
+    def test_running_check_gets_no_hint(self):
+        checks = green() + [pending_run("gitleaks")]
+        gh = FakeGh([pr(statusCheckRollup=checks)],
+                    runs={"123": {"status": "in_progress", "conclusion": ""}})
+        code, _, _, text = self.go([], gh=gh)
+        self.assertEqual(code, lib.EXIT_REFUSED, text)
+        self.assertNotIn("gh run rerun", text)
+
+    def test_failed_run_lookup_still_refuses_without_hint(self):
+        checks = green() + [pending_run("gitleaks", run_id="999")]
+        code, _, _, text = self.go([pr(statusCheckRollup=checks)])
+        self.assertEqual(code, lib.EXIT_REFUSED, text)
+        self.assertIn("pending checks: ci / gitleaks", text)
+        self.assertNotIn("gh run rerun", text)
+
+    def test_one_lookup_per_run(self):
+        checks = green() + [pending_run("lint"), pending_run("test")]
+        gh = FakeGh([pr(statusCheckRollup=checks)],
+                    runs={"123": {"status": "completed", "conclusion": "success"}})
+        _, gh, _, text = self.go([], gh=gh)
+        self.assertEqual(len([c for c in gh.calls if c[:2] == ["run", "view"]]), 1)
+
+    def test_run_id_from_details_url(self):
+        check = lib.classify(pending_run("x", run_id="4567"))
+        self.assertEqual(check.run_id, "4567")
+        self.assertEqual(lib.classify(run("y")).run_id, "")
+
+    # --- --wait (L132) ---------------------------------------------------
+
+    def test_wait_polls_until_checks_are_green(self):
+        busy = green()[:2] + [run("pr-title", status="IN_PROGRESS", workflow="pr-title")]
+        views = [pr(statusCheckRollup=busy), pr(statusCheckRollup=busy), pr(), pr()]
+        code, gh, clock, text = self.go(views, wait=True, poll_seconds=30)
+        self.assertEqual(code, lib.EXIT_OK, text)
+        self.assertEqual(clock.sleeps, [30, 30, 20.0])
+        self.assertEqual(text.count("waiting: "), 1, "same reasons are printed once")
+        self.assertEqual(len(gh.merge_calls), 1)
+
+    def test_wait_covers_checks_not_created_yet(self):
+        views = [pr(statusCheckRollup=[]), pr(statusCheckRollup=[run("ci-result")]), pr(), pr()]
+        code, _, clock, text = self.go(views, wait=True, poll_seconds=10)
+        self.assertEqual(code, lib.EXIT_OK, text)
+        self.assertIn("waiting: PR has no checks at all", text)
+        self.assertIn("required check 'pr-title' is missing", text)
+        self.assertEqual(clock.sleeps, [10, 10, 20.0])
+
+    def test_wait_gives_up_at_the_timeout(self):
+        busy = green() + [run("slow", status="QUEUED")]
+        code, gh, clock, text = self.go([pr(statusCheckRollup=busy)], wait=True,
+                                        timeout=100, poll_seconds=30)
+        self.assertEqual(code, lib.EXIT_REFUSED, text)
+        self.assertIn("gave up after 100 s of waiting: pending checks: ci / slow (QUEUED)", text)
+        self.assertEqual(clock.sleeps, [30, 30, 30, 30])
+        self.assertEqual(gh.merge_calls, [])
+
+    def test_wait_does_not_wait_on_a_red_check(self):
+        checks = green() + [run("gitleaks", "FAILURE"), run("slow", status="QUEUED")]
+        code, _, clock, text = self.go([pr(statusCheckRollup=checks)], wait=True)
+        self.assertEqual(code, lib.EXIT_REFUSED, text)
+        self.assertEqual(clock.sleeps, [])
+        self.assertNotIn("gave up", text)
+
+    def test_wait_does_not_wait_on_a_draft(self):
+        checks = green() + [run("slow", status="QUEUED")]
+        code, _, clock, _ = self.go([pr(statusCheckRollup=checks, isDraft=True)], wait=True)
+        self.assertEqual(code, lib.EXIT_REFUSED)
+        self.assertEqual(clock.sleeps, [])
+
+    def test_wait_reads_again_when_a_check_appears_between_reads(self):
+        later = green() + [run("late-check", status="QUEUED")]
+        views = [pr(), pr(statusCheckRollup=later), pr(statusCheckRollup=green() + [run("late-check")]),
+                 pr(statusCheckRollup=green() + [run("late-check")])]
+        code, gh, clock, text = self.go(views, wait=True, poll_seconds=15)
+        self.assertEqual(code, lib.EXIT_OK, text)
+        self.assertEqual(clock.sleeps, [20.0, 15, 20.0])
+        self.assertEqual(len(gh.merge_calls), 1)
+
+    def test_wait_still_refuses_a_head_change(self):
+        code, _, _, text = self.go([pr(), pr(headRefOid=SHA2)], wait=True)
+        self.assertEqual(code, lib.EXIT_REFUSED)
+        self.assertIn("head moved between reads", text)
+
+    def test_without_wait_pending_refuses_at_once(self):
+        busy = green() + [run("slow", status="QUEUED")]
+        code, _, clock, text = self.go([pr(statusCheckRollup=busy)])
+        self.assertEqual(code, lib.EXIT_REFUSED)
+        self.assertEqual(clock.sleeps, [])
+        self.assertNotIn("gave up", text)
+
+    def test_wait_timeout_shows_the_stale_hint(self):
+        checks = green() + [pending_run("yaml", run_id="77")]
+        gh = FakeGh([pr(statusCheckRollup=checks)],
+                    runs={"77": {"status": "completed", "conclusion": "success"}})
+        code, _, _, text = self.go([], gh=gh, wait=True, timeout=60, poll_seconds=30)
+        self.assertEqual(code, lib.EXIT_REFUSED)
+        self.assertIn("gave up after 60 s", text)
+        self.assertIn("gh run rerun 77 --repo acme/demo", text)
+
+    # --- claude.ai links (L30, L57, L109) --------------------------------
+
+    def test_public_pr_body_with_link_is_refused(self):
+        body = f"What and why.\n\nProvenance: own work\n\nSession: {LINK}"
+        code, gh, _, text = self.go([pr(body=body)])
+        self.assertEqual(code, lib.EXIT_REFUSED, text)
+        self.assertIn("PR body holds a claude.ai link", text)
+        self.assertEqual(gh.merge_calls, [])
+
+    def test_public_pr_title_with_link_is_refused(self):
+        code, _, _, text = self.go([pr(title=f"docs: notes from {LINK.upper()}")])
+        self.assertEqual(code, lib.EXIT_REFUSED, text)
+        self.assertIn("PR title holds a claude.ai link", text)
+
+    def test_link_is_not_waited_on(self):
+        busy = green() + [run("slow", status="QUEUED")]
+        code, _, clock, _ = self.go([pr(statusCheckRollup=busy, body=f"Provenance: own work\n{LINK}")],
+                                    wait=True)
+        self.assertEqual(code, lib.EXIT_REFUSED)
+        self.assertEqual(clock.sleeps, [])
+
+    def test_private_repo_allows_a_link(self):
+        code, _, _, text = self.go([pr(body=f"Notes {LINK}")], visibility=self.private)
+        self.assertEqual(code, lib.EXIT_OK, text)
+
+    def test_plain_domain_mention_is_allowed(self):
+        code, _, _, text = self.go([pr(body="Provenance: own work\nNo links to claude.ai here.")])
+        self.assertEqual(code, lib.EXIT_OK, text)
+
+    def test_commit_link_refused_when_squash_uses_commit_messages(self):
+        commits = [commit("d" * 40, "docs: example"), commit("e" * 40, "fix: typo", f"Session: {LINK}")]
+        gh = FakeGh([pr(commits=commits)], squash="COMMIT_MESSAGES")
+        code, gh, _, text = self.go([], gh=gh)
+        self.assertEqual(code, lib.EXIT_REFUSED, text)
+        self.assertIn("commit(s) eeeeeee hold a claude.ai link", text)
+        self.assertIn("COMMIT_MESSAGES", text)
+        self.assertEqual(gh.merge_calls, [])
+
+    def test_commit_link_noted_when_squash_uses_the_pr_body(self):
+        commits = [commit("e" * 40, "fix: typo", f"Session: {LINK}")]
+        gh = FakeGh([pr(commits=commits)], squash="PR_BODY")
+        code, gh, _, text = self.go([], gh=gh)
+        self.assertEqual(code, lib.EXIT_OK, text)
+        self.assertIn("note: commit(s) eeeeeee hold a claude.ai link", text)
+        self.assertEqual(len([c for c in gh.calls if c[:1] == ["api"]]), 1, "setting read once")
+
+    def test_private_repo_skips_the_commit_check(self):
+        commits = [commit("e" * 40, "fix: typo", f"Session: {LINK}")]
+        gh = FakeGh([pr(commits=commits, body="")], squash="COMMIT_MESSAGES")
+        code, gh, _, text = self.go([], gh=gh, visibility=self.private)
+        self.assertEqual(code, lib.EXIT_OK, text)
+        self.assertEqual([c for c in gh.calls if c[:1] == ["api"]], [])
+
+    def test_clean_commits_need_no_setting_lookup(self):
+        gh = FakeGh([pr(commits=[commit("d" * 40, "docs: example")])])
+        code, gh, _, text = self.go([], gh=gh)
+        self.assertEqual(code, lib.EXIT_OK, text)
+        self.assertEqual([c for c in gh.calls if c[:1] == ["api"]], [])
+
+    def test_pr_fields_include_commits(self):
+        self.assertIn("commits", lib.PR_FIELDS.split(","))
+
+
+class RequiredChecksManifestTest(unittest.TestCase):
+    """required_checks in repos.yaml (tools/ws/_wslib.py) and its lookup."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = os.path.join(self.tmp.name, "ws")
+        os.mkdir(self.root)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def manifest(self, extra):
+        with open(os.path.join(self.root, "repos.yaml"), "w", encoding="utf-8") as fh:
+            fh.write(textwrap.dedent("""\
+                org: example-org
+                repos:
+                  - { name: acme-site, path: projects/acme-site, visibility: public, area: lab, default_branch: main }
+            """) + extra)
+
+    def test_lookup_reads_required_checks(self):
+        self.manifest("  - { name: acme-blog, path: projects/acme-blog, visibility: public, area: content, "
+                      "default_branch: main, required_checks: [ci-result, validate] }\n")
+        found = prov.repo_required_checks("example-org/acme-blog", self.root)
+        self.assertEqual(found.names, ("ci-result", "validate"))
+        self.assertEqual(found.source, "required_checks in repos.yaml")
+        self.assertIsNone(prov.repo_required_checks("example-org/acme-site", self.root).names)
+        self.assertIsNone(prov.repo_required_checks("example-org/acme-new", self.root).names)
+
+    def test_bad_required_checks_make_the_manifest_unreadable(self):
+        for bad in ("ci-result", "[ci-result, '']", "[ci-result, ci-result]", "['a,b']", "[1]"):
+            with self.subTest(bad=bad):
+                self.manifest("  - { name: acme-blog, path: projects/acme-blog, visibility: public, "
+                              f"area: content, default_branch: main, required_checks: {bad} }}\n")
+                found = prov.repo_required_checks("example-org/acme-blog", self.root)
+                self.assertIsNone(found.names)
+                self.assertIn("could not be read", found.source)
+                vis = prov.repo_visibility("example-org/acme-site", self.root)
+                self.assertIn("treated as public", vis.source)
+
+    def test_real_manifest_parses(self):
+        found = prov.repo_required_checks("nghiep-pham-ecosys/ecosys")
+        self.assertNotIn("could not be read", found.source)
+
+    def test_resolve_required_order(self):
+        lookup = lambda repo: prov.RequiredChecks(("validate",), "required_checks in repos.yaml")
+        silent = lambda repo: prov.RequiredChecks(None, "no required_checks in repos.yaml")
+        self.assertEqual(lib.resolve_required(REPO, ["x"], lookup), (["x"], "--require"))
+        self.assertEqual(lib.resolve_required(REPO, None, lookup)[0], ["validate"])
+        self.assertEqual(lib.resolve_required(REPO, None, silent)[0], list(lib.DEFAULT_REQUIRED))
+
+
 STUB = textwrap.dedent("""\
     #!/usr/bin/env python3
     import json, os, sys
@@ -439,6 +761,24 @@ class CliTest(unittest.TestCase):
         )
         self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
         self.assertIn("private in repos.yaml; provenance check skipped", proc.stdout)
+
+    def test_cli_rejects_bad_wait_values(self):
+        for extra in (["--poll-seconds", "0"], ["--timeout", "-1"]):
+            with self.subTest(extra=extra):
+                proc = subprocess.run([sys.executable, MERGE, "7", "--wait", *extra],
+                                      capture_output=True, text=True)
+                self.assertEqual(proc.returncode, 2)
+
+    def test_cli_refuses_public_pr_with_link_in_body(self):
+        proc, calls = self.cli(pr(body=f"Provenance: own work\n{LINK}"))
+        self.assertEqual(proc.returncode, 1, proc.stdout + proc.stderr)
+        self.assertIn("PR body holds a claude.ai link", proc.stdout)
+        self.assertFalse([c for c in calls if c[:2] == ["pr", "merge"]])
+
+    def test_cli_wait_merges_a_green_pr(self):
+        proc, calls = self.cli(pr(), "--wait", "--timeout", "5", "--poll-seconds", "1")
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertIn("VERDICT: MERGED", proc.stdout)
 
     def test_cli_rejects_bad_number(self):
         proc = subprocess.run([sys.executable, MERGE, "0"], capture_output=True, text=True)

@@ -82,13 +82,32 @@ def overlay_path(root: Path) -> Path:
     return candidate
 
 
-def repo_visibility(repo: str, root: Path | None = None) -> Visibility:
-    """Visibility of owner/name from the workspace manifest; unknown = public."""
+@dataclass(frozen=True)
+class RequiredChecks:
+    names: tuple[str, ...] | None  # None: the manifest does not set them
+    source: str  # where the answer came from, for the merge log
+
+
+def _manifest_entry(repo: str, root: Path | None):
+    """(entry or None, org or None, error) for owner/name in the workspace manifest."""
     root = workspace_root() if root is None else Path(root)
     owner, _, name = repo.partition("/")
     try:
         manifest, _ = ws.load_workspace_manifest(root / "repos.yaml", overlay_path(root))
     except ws.ManifestError:
+        return None, None, True
+    if owner.lower() != manifest.org.lower():
+        return None, manifest.org, False
+    for entry in manifest.repos:
+        if entry.name.lower() == name.lower():
+            return entry, manifest.org, False
+    return None, manifest.org, False
+
+
+def repo_visibility(repo: str, root: Path | None = None) -> Visibility:
+    """Visibility of owner/name from the workspace manifest; unknown = public."""
+    entry, org, broken = _manifest_entry(repo, root)
+    if broken:
         # No parser text here: the overlay holds private names (lesson "A parse
         # check in a repo with personal data prints the location").
         return Visibility(
@@ -96,13 +115,23 @@ def repo_visibility(repo: str, root: Path | None = None) -> Visibility:
             "repos.yaml or the private overlay could not be read (tools/ws/status "
             "shows why); treated as public",
         )
-    if owner.lower() != manifest.org.lower():
-        return Visibility(PUBLIC, f"not in the workspace org {manifest.org}; treated as public")
-    for entry in manifest.repos:
-        if entry.name.lower() == name.lower():
-            where = "the private overlay" if entry.private_manifest else "repos.yaml"
-            return Visibility(entry.visibility, f"{entry.visibility} in {where}")
+    if entry is None and org is not None and repo.partition("/")[0].lower() != org.lower():
+        return Visibility(PUBLIC, f"not in the workspace org {org}; treated as public")
+    if entry is not None:
+        where = "the private overlay" if entry.private_manifest else "repos.yaml"
+        return Visibility(entry.visibility, f"{entry.visibility} in {where}")
     return Visibility(PUBLIC, "not listed in repos.yaml or the private overlay; treated as public")
+
+
+def repo_required_checks(repo: str, root: Path | None = None) -> RequiredChecks:
+    """The required_checks of owner/name in the workspace manifest, if it sets them."""
+    entry, _, broken = _manifest_entry(repo, root)
+    if broken:
+        return RequiredChecks(None, "repos.yaml could not be read")
+    if entry is None or entry.required_checks is None:
+        return RequiredChecks(None, "no required_checks in repos.yaml")
+    where = "the private overlay" if entry.private_manifest else "repos.yaml"
+    return RequiredChecks(entry.required_checks, f"required_checks in {where}")
 
 
 def _clean(text: str) -> str:

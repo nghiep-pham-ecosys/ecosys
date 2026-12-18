@@ -199,6 +199,8 @@ repos:
   # one line per transferred project repo
 ```
 
+An optional last key per repo, `required_checks: [<check name>, ...]`, lists the checks `tools/ship/merge` requires for that repo (default `ci-result` and `pr-title`; `--require` overrides it for one run).
+
 `just ws-sync` clones missing repos and fast-forwards clean ones. It never touches a dirty repo or a repo on another branch, and it reports them instead. `just ws-status` prints one line per repo: branch, dirty count, ahead/behind, open PRs.
 
 **Private overlay (added 2026-11-12).** Private repos whose names must not appear in public files (job-related exercises, for example) are listed only in `private/ops/repos.private.yaml`, with the same schema (`org` must match, every repo `private`). The `ws` tools merge it when it exists; a name or path that collides with `repos.yaml` is an error. Overlay rows are marked `private-manifest` in the output. `just ws-workspace` writes `nghiep-pham-ecosys.local.code-workspace` (gitignored by `*.local.code-workspace`): the public workspace plus the overlay repos.
