@@ -2218,7 +2218,9 @@ def ends_in_background(command: str) -> bool:
 def warn(name: str, message: str, event: str = "PreToolUse") -> None:
     """Allow the call with a note: stderr for the log, and a JSON answer so Claude Code
     shows the note to the user (systemMessage) and passes it to the model
-    (additionalContext). No permission decision is given, so the normal prompts stay."""
+    (hookSpecificOutput.additionalContext, a documented PreToolUse and SessionStart
+    field; checked against code.claude.com/docs/en/hooks on 2026-12-18). No permission
+    decision is given, so the normal permission flow stays."""
     text = f"{name}: {message}".rstrip()
     sys.stderr.write(text + "\n")
     sys.stdout.write(json.dumps({"systemMessage": text,

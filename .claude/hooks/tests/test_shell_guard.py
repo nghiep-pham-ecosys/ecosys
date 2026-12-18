@@ -75,6 +75,13 @@ class MergeVerdictTest(ShellGuardBase):
         self.assertBlocked(self.bash("tools/ship/merge 3\ngit worktree remove x"), "refuses")
         self.assertBlocked(self.bash("tools/ship/merge 3 || true; git branch -D x"), "refuses")
 
+    def test_tee_then_wrong_gate_still_blocks(self):
+        # After a tee the verdict is in the file, but only a MERGED grep at the end gates the cleanup.
+        self.assertBlocked(self.bash("tools/ship/merge 3 | tee m.log | grep -q REFUSED && git worktree remove x"),
+                           "exit status")
+        self.assertBlocked(self.bash("tools/ship/merge 3 | tee m.log | tail -0 && git worktree remove x"),
+                           "exit status")
+
     def test_verdict_dropped_blocks(self):
         for cmd in ("tools/ship/merge 3 | tail -0", "tools/ship/merge 3 | tail -n 0", "tools/ship/merge 3 | grep -v VERDICT",
                     "tools/ship/merge 3 | grep -q 'VERDICT: MERGED' && git worktree remove x",
@@ -96,7 +103,9 @@ class MergeVerdictTest(ShellGuardBase):
                     "tools/ship/merge 3 && tools/ship/merge 4", "tools/ship/merge 3; tools/ship/merge 4",
                     "if tools/ship/merge 3; then git worktree remove x; fi",
                     "tools/ship/merge 3; gh pr view 3 --json state",
-                    "cat tools/ship/merge | tail -1 && echo ok"):
+                    "cat tools/ship/merge | tail -1 && echo ok",
+                    "tools/ship/merge 3 | tee m.log | grep -q 'VERDICT: MERGED' && git worktree remove x",
+                    "tools/ship/merge 3 --dry-run | grep -E 'VERDICT: [A-Z-]+'"):
             with self.subTest(cmd=cmd):
                 self.assertAllowed(self.bash(cmd))
 
@@ -108,10 +117,16 @@ class LaneCdTest(ShellGuardBase):
         self.assertIn("( cd", err)
         self.assertBlocked(self.bash("cd .tmp-session/wt/s1-lane-a && just ci"), "ship-guard")
         self.assertBlocked(self.bash(f"pushd {lane}"), "lane worktree")
+        self.assertBlocked(self.bash(f"cd {lane} && cd - && cd -"), "lane worktree")
+        self.assertBlocked(self.bash(f"pushd {lane} && pushd /tmp && popd"), "lane worktree")
+        err = self.assertBlocked(self.bash(f"cd {lane} && git status"), "lane worktree")
+        self.assertIn(f"; cd {self.ws}`", err)
 
     def test_subshell_and_return_pass(self):
         lane = self.w["lane"]
         for cmd in (f"( cd {lane} && just ci )", f"cd {lane} && just ci; cd {self.ws}", f"git -C {lane} status",
+                    f"cd {lane} && git status && cd -", f"pushd {lane} && just ci && popd",
+                    f"pushd {lane}; git status; popd",
                     "cd projects/acme-pub && git status", f"ls {lane}"):
             with self.subTest(cmd=cmd):
                 self.assertAllowed(self.bash(cmd))
@@ -129,6 +144,7 @@ class GhTokenTest(ShellGuardBase):
     def test_push_and_gh_without_unset_block(self):
         for cmd in ("git push -u origin feat/1-x", "git fetch origin", "git -C projects/acme-pub pull",
                     "gh pr view 3", "gh issue list -R example-org/ops", "gh api repos/example-org/ops/pulls",
+                    "gh api graphql -f query='query { viewer { login } }'",
                     "tools/ship/merge 3", HEREDOC_PR, "bash -c 'git push'"):
             with self.subTest(cmd=cmd):
                 err = self.assertBlocked(self.bash(cmd, env=self.TOKEN), "env -u GH_TOKEN")
@@ -150,7 +166,8 @@ class GhTokenTest(ShellGuardBase):
                 self.assertAllowed(self.bash(cmd, env=self.TOKEN))
 
     def test_other_targets_pass(self):
-        for cmd in ("git status", "git commit -m x", "gh auth status", "gh --version",
+        for cmd in ("git status", "git commit -m x", "gh auth status", "gh --version", "gh api user",
+                    "gh api rate_limit", "gh search repos topic:example", "gh status",
                     "gh repo view other-org/thing", "gh api repos/other-org/thing/pulls",
                     "git push https://github.com/other-org/thing.git main"):
             with self.subTest(cmd=cmd):

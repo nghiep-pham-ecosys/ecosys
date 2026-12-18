@@ -65,7 +65,7 @@ NAME = "shell-guard"
 
 MERGE_NAMES = {"merge", "stack-merge"}
 VERDICT_SAMPLES = [f"VERDICT: {w} example-org/acme#1: detail" for w in
-                   ("MERGED", "REFUSED", "FAILED", "ERROR", "UNCONFIRMED")]
+                   ("MERGED", "REFUSED", "FAILED", "ERROR", "UNCONFIRMED", "DRY-RUN")]
 GREP_PROGS = {"grep", "egrep", "fgrep", "rg"}
 GREP_LOSS_SHORT = set("vcqlLo")
 GREP_LOSS_LONG = {"--invert-match", "--count", "--quiet", "--silent", "--files-with-matches",
@@ -268,13 +268,21 @@ def merge_verdict_reason(items, command):
             return f"the merge tool's output goes to /dev/null, so its VERDICT line is lost; {MERGE_FIX}"
         k = m + 1
         piped = False
+        saved = False  # a `tee <file>` earlier in the pipe keeps the verdict in the file
+        last_gate = False
         while k < len(items) and items[k]["op"] == "pipe":
-            loss = _consumer_loss(items[k])
-            if loss:
-                return f"this command {loss} (the merge tool's output); {MERGE_FIX}"
+            core = items[k]["core"]
+            last_gate = saved and _is_merged_gate(core)
+            if not saved:
+                loss = _consumer_loss(items[k])
+                if loss:
+                    return f"this command {loss} (the merge tool's output); {MERGE_FIX}"
+            if g.prog_name(core) == "tee" and _positionals(core):
+                saved = True
             piped = True
             k += 1
-        gated = not piped or _pipefail_before(items, m)
+        # The pipe's status is its last command's: a final `grep -q 'VERDICT: MERGED'` after a tee is the gate.
+        gated = not piped or last_gate or _pipefail_before(items, m)
         for it in items[k:]:
             op = it["op"]
             first = str(it["raw"][0]) if it["raw"] else ""
@@ -303,27 +311,42 @@ def lane_cd_reason(payload, items, project, home):
     root = g.workspace_root(project)
     wt = g.wt_root(root)
     current = g.payload_cwd(payload)
-    stack: list = []
+    previous = current  # $OLDPWD for `cd -`
+    dirs: list = []  # the pushd/popd stack
+    stack: list = []  # subshell depth
     moved = None
     for it in items:
         while it["depth"] > len(stack):
-            stack.append(current)
+            stack.append((current, previous, list(dirs)))
         while it["depth"] < len(stack):
-            current = stack.pop()
-        target = g.cd_target(it["core"], home)
+            current, previous, dirs = stack.pop()
+        core = it["core"]
+        prog = os.path.basename(str(core[0])) if core else ""
+        args = [str(a) for a in g._plain_args(core)] if core else []
+        if prog == "cd" and args[:1] == ["-"]:
+            current, previous = previous, current
+            continue
+        if prog == "popd":
+            if dirs:
+                current, previous = dirs.pop(), current
+            continue
+        target = g.cd_target(core, home)
         if target is None:
             continue
-        current = g.expand_path(target, current, project, home)
+        if prog == "pushd":
+            dirs.append(current)
+        current, previous = g.expand_path(target, current, project, home), current
         if not stack and g.is_under(current, wt):
             moved = (target, current)
-    while stack:
-        current = stack.pop()
+    if stack:
+        current = stack[0][0]
     if moved and g.is_under(current, wt):
         target, path = moved
         return (f"`cd {target}` leaves the main session's shell in a lane worktree ({path}); the shell keeps that "
                 "folder for every later Bash call, and ship-guard then treats the main session as a lane and blocks "
-                f"pushes and merges. Work there with absolute paths or `git -C {path}`, or in a subshell: "
-                f"`( cd {path} && <command> )` (lesson: Keep the main session out of lane worktrees)")
+                f"pushes and merges. Work there with absolute paths or `git -C {path}`, in a subshell "
+                f"`( cd {path} && <command> )`, or end the line back at the root: `cd {path} && <command>; cd {root}` "
+                "(lesson: Keep the main session out of lane worktrees)")
     return None
 
 
@@ -332,6 +355,7 @@ def lane_cd_reason(payload, items, project, home):
 TOKEN_VARS = ("GH_TOKEN", "GITHUB_TOKEN")
 GIT_NET = {"push", "fetch", "pull", "ls-remote", "clone"}
 GH_EXEMPT = {"", "auth", "help", "version", "completion", "config", "alias", "extension", "--version", "--help", "-h"}
+GH_NO_OWNER = {"search", "status", "gist", "browse", "codespace", "org"}
 OWNER_ENDPOINT_RE = re.compile(r"^(?:repos|orgs|users)/([^/]+)")
 
 
@@ -418,10 +442,14 @@ def _targets_org(core, own, root, org, project, home):
         group = str(gh[0])
         if group in GH_EXEMPT:
             return None
+        if group in GH_NO_OWNER:
+            return None  # `gh search ...`, `gh status`: no repo or owner of the org
         owner = _gh_owner(core, gh[2])
         if owner is None and group == "api":
             endpoint = g.normalize_endpoint(str(g.gh_api_request(list(gh[2]))["endpoint"] or ""))
             m = OWNER_ENDPOINT_RE.match(endpoint)
+            if not m and endpoint != "graphql":
+                return None  # `gh api user`, `gh api rate_limit`: no owner named
             owner = m.group(1) if m else None
         if owner is None and group == "repo":
             pos = [str(a) for a in gh[2] if re.fullmatch(r"[\w.-]+/[\w.-]+", str(a))]

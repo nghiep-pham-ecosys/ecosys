@@ -9,8 +9,9 @@ Blocks a done-line time (`✅ hh:mm` or `[x] hh:mm`) later than the current
 local time (Asia/Ho_Chi_Minh) by more than 2 minutes, written to the day's
 list (`VIEC-HOM-NAY*.md`) or a checklist in `.tmp-session/` (`checklist*.md`):
 
-- Write: the whole new content; Edit and MultiEdit: the lines of new_string
-  that old_string does not already hold.
+- Write: the lines of the new content that the file on disk does not
+  already hold (a morning rewrite keeps yesterday's evening lines); Edit and
+  MultiEdit: the lines of new_string that old_string does not already hold.
 - Bash: any command whose text names `VIEC-HOM-NAY` (heredocs, `>>`, python
   writing the file); every done-line time in the text is checked.
 
@@ -40,6 +41,7 @@ AHEAD_MAX_MIN = 12 * 60
 DONE_RE = re.compile(r"(?:✅|\[[xX]\])\s*([0-9]{1,2}):([0-9]{2})(?![0-9A-Za-z])")
 LIST_RE = re.compile(r"^VIEC-HOM-NAY.*\.md$")
 CHECKLIST_RE = re.compile(r"^checklist.*\.md$")
+MAX_FILE = 4 << 20
 
 
 def now_minutes() -> tuple[int, str]:
@@ -82,6 +84,17 @@ def message(found) -> str:
             f"as {t[:-1]}x is fine (lesson: Read the clock before writing a time)")
 
 
+def read_existing(path: str) -> str:
+    """The file on disk, so a rewrite that keeps yesterday's evening lines checks only the new ones."""
+    try:
+        if os.path.getsize(path) > MAX_FILE:
+            return ""
+        with open(path, encoding="utf-8", errors="replace") as fh:
+            return fh.read()
+    except OSError:
+        return ""
+
+
 def new_lines(old: str, new: str) -> str:
     seen = set(old.splitlines())
     return "\n".join(line for line in new.splitlines() if line not in seen)
@@ -102,7 +115,8 @@ def check(payload):
     if not isinstance(path, str) or not is_list_file(path):
         return None, []
     if tool == "Write":
-        text = ti.get("content") or ""
+        text = new_lines(read_existing(g.expand_path(path, g.payload_cwd(payload), g.project_dir(payload))),
+                         ti.get("content") or "")
     elif tool == "Edit":
         text = new_lines(ti.get("old_string") or "", ti.get("new_string") or "")
     else:

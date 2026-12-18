@@ -63,6 +63,18 @@ class ClockGuardTest(unittest.TestCase):
         line = "- ✅ 18:05 a"
         self.assertAllowed(run("Edit", {"file_path": LIST, "old_string": line, "new_string": line + "\n- 🔄 b"}))
 
+    def test_write_checks_only_lines_not_on_disk(self):
+        # A morning rewrite of the day's list keeps yesterday's evening done-lines.
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, ".tmp-session", "VIEC-HOM-NAY.md")
+            os.makedirs(os.path.dirname(path))
+            with open(path, "w", encoding="utf-8") as fh:
+                fh.write("# 17/12\n- ✅ 19:40 evening merge\n")
+            kept = "# 18/12\n- ✅ 19:40 evening merge\n- 🔄 morning report\n"
+            self.assertAllowed(run("Write", {"file_path": path, "content": kept}, now="08:00"))
+            self.assertBlocked(run("Write", {"file_path": path, "content": kept + "- ✅ 09:30 lane a\n"}, now="08:00"))
+
     def test_other_files_pass(self):
         self.assertAllowed(run("Write", {"file_path": WS + "/docs/notes.md", "content": "- ✅ 23:00 x"}))
         self.assertAllowed(run("Bash", {"command": "echo '- ✅ 23:00 x' >> notes.md"}))
