@@ -4,7 +4,7 @@
               "Bash(git commit *)", "Bash(gh pr view*)", "Bash(gh pr checks*)", "Bash(gh repo list*)",
               "Bash(tools/ship/merge *)", "Bash(/usr/bin/python3 tools/ship/merge *)",
               "Bash(/home/nghiep/projects/nghiep-pham-ecosys/tools/ship/merge *)", "Bash(git push *)"],
-    "ask":   ["Bash(gh workflow run*)", "Bash(gh api -X POST*)", "Bash(gh repo create*)"],
+    "ask":   ["Bash(gh workflow run*)", "Bash(gh api -X POST*)", "Bash(gh repo create*)", "Workflow"],
     "deny":  ["Read(./.env)", "Read(./.env.*)", "Read(**/*.pem)", "Read(**/*.key)", "Read(~/.config/sops/**)",
               "Bash(gh pr merge*)", "Bash(sops -d*)", "Bash(age -d*)", "Bash(gh repo delete*)",
               "mcp__plugin_github_github__merge_pull_request",
@@ -30,7 +30,9 @@
               "mcp__gmail__update_label",
               "mcp__gmail__create_filter",
               "mcp__gmail__apply_sensitive_message_label",
-              "mcp__gmail__apply_sensitive_thread_label"]
+              "mcp__gmail__apply_sensitive_thread_label",
+              "mcp__claude_ai_Gmail__authenticate",
+              "mcp__claude_ai_Gmail__complete_authentication"]
   },
   "enabledMcpjsonServers": ["notion-ecosys"],
   "hooks": {
@@ -45,7 +47,19 @@
       { "matcher": "Write|Edit|MultiEdit|NotebookEdit|Bash", "hooks": [
         { "type": "command", "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/public-safe-guard.py" } ] },
       { "matcher": "Read|Grep|Glob|Edit|Write|MultiEdit|NotebookEdit|Bash", "hooks": [
-        { "type": "command", "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/workspace-boundary-guard.py" } ] }
+        { "type": "command", "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/workspace-boundary-guard.py" } ] },
+      { "matcher": "Bash|Write", "hooks": [
+        { "type": "command", "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/shell-guard.py" } ] },
+      { "matcher": "Write|Edit|MultiEdit|Bash", "hooks": [
+        { "type": "command", "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/clock-guard.py" } ] },
+      { "matcher": "Bash|mcp__plugin_github_github__.*", "hooks": [
+        { "type": "command", "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/claude-link-guard.py" } ] },
+      { "matcher": "mcp__claude_ai_Gmail__.*|mcp__gmail__.*", "hooks": [
+        { "type": "command", "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/mail-guard.py" } ] }
+    ],
+    "SessionStart": [
+      { "matcher": "startup|resume", "hooks": [
+        { "type": "command", "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/session-start-check.py" } ] }
     ]
   }
 }

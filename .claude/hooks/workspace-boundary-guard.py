@@ -461,19 +461,6 @@ def _search_reason(cmd, folders, own, b, project, home, links):
     return None
 
 
-def _own_cwds(infos, cwd, project, home):
-    """For each command, the one folder it runs in when the line is a plain chain:
-    the payload cwd, moved by each literal cd/pushd before it."""
-    current = cwd
-    out = []
-    for info in infos:
-        out.append(current)
-        target = g.cd_target(info["core"], home)
-        if target is not None:
-            current = g.expand_path(target, current, project, home)
-    return out
-
-
 def _check_bash(payload, b, project, home):
     command = (payload.get("tool_input") or {}).get("command") or ""
     if not command.strip():
@@ -482,7 +469,7 @@ def _check_bash(payload, b, project, home):
     infos = g.command_infos(command)
     cwds = g.track_cwds(infos, cwd, project, home)
     links = g.line_symlinks(infos, cwds, project, home)
-    owns = _own_cwds(infos, cwd, project, home)
+    owns = g.own_cwds(infos, cwd, project, home)
     for info, folders, own in zip(infos, cwds, owns):
         cmd = info["core"]
         if cmd:

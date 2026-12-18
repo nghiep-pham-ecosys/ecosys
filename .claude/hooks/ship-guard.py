@@ -644,6 +644,29 @@ def check(payload):
         return None
     infos = g.command_infos(command)
     lane = g.is_lane(payload, infos, cwd, project)
+    reason = _check_bash(command, infos, lane, project, cwd)
+    if reason and lane and reason.startswith("lanes may not"):
+        reason += _main_session_hint(payload, infos, cwd, project)
+    return reason
+
+
+def _main_session_hint(payload, infos, cwd, project):
+    """For the main session counted as a lane only by its folder: say how to get out
+    (lessons: Leave a lane worktree before shipping from the main session; Keep the
+    main session out of lane worktrees)."""
+    if g.is_subagent(payload):
+        return ""
+    root = g.workspace_root(project)
+    if g.is_under(cwd, g.wt_root(project)):
+        return (f". Main session: the shell sits in {cwd}, a lane worktree, so every call counts as a lane call. "
+                f"Run a lone `cd {root}` in its own Bash call first, then push from the main clone "
+                "(`git -C <repo clone> push -u origin <branch>`) or run the merge tool")
+    return (". Main session: this command moves into a lane worktree (`cd` or `git -C` into .tmp-session/wt/), "
+            "so it counts as a lane call. Push from the main clone (`git -C <repo clone> push -u origin <branch>`) "
+            "and run worktree commands in a separate call")
+
+
+def _check_bash(command, infos, lane, project, cwd):
     cwds = g.track_cwds(infos, cwd, project)
     links = g.line_symlinks(infos, cwds, project)
     for info, folders in zip(infos, cwds):

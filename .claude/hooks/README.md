@@ -1,7 +1,10 @@
 # Guard hooks
 
 PreToolUse hooks from spec §9.7. Each reads one JSON payload on stdin, exits 2 with a reason
-on stderr to block, and exits 0 to allow. They fail closed on bad input or a crash.
+on stderr to block, and exits 0 to allow. The five guards in the first rows fail closed on bad input
+or a crash (workspace-boundary-guard fails open on a crash). The working-rule hooks below them
+(see [Working-rule hooks](#working-rule-hooks)) block bad input but fail open on a crash, with a note
+on stderr, because they guard habits from the lesson log, not secrets.
 
 These hooks are **guardrails against agent mistakes, not a sandbox**. They read the command
 text before the shell runs it; they never run it. See [Limits](#limits) for what that cannot
@@ -14,6 +17,11 @@ see and which controls catch it instead.
 | `secret-path-guard.py` | file tools, Bash | `.env*` (not `.env.example` or `*.sops.*`), `*.pem`/`*.key` and globs that can match them, `~/.config/sops/`, the local denylist, recursive readers started above those two folders, decryption (also behind a computed command name or in a command-valued environment variable), `xargs cat` of secret names |
 | `public-safe-guard.py` | Write, Edit, MultiEdit, NotebookEdit, Bash | a term from the local denylist going into a public repo (see [public-safe-guard](#public-safe-guard)) |
 | `workspace-boundary-guard.py` | file tools, Bash | paths in another project folder under `~/projects` (also through a symlink or a glob), and wide searches that would reach them (see [workspace-boundary-guard](#workspace-boundary-guard)) |
+| `shell-guard.py` | Bash, Write | a merge tool call whose VERDICT line or exit status is lost; a main-session `cd` that leaves the shell in a lane worktree; git and gh against the org while `GH_TOKEN` is set; zsh word-split slips; `pgrep -f`/`pkill -f`; nested `flock`; background watchers without `timeout`; scratch files named after a standard module; `rm -r` of `.tmp-session` or a scratchpad (see [shell-guard](#shell-guard)) |
+| `clock-guard.py` | Write, Edit, MultiEdit, Bash | a done-line time (`✅ hh:mm`) in the day's list later than the clock |
+| `claude-link-guard.py` | Bash, GitHub MCP tools | a claude.ai link in a commit, PR, issue or release text of a public repo |
+| `mail-guard.py` | Gmail MCP tools | Gmail write tools and connecting a Gmail account, in every session |
+| `session-start-check.py` | SessionStart | never blocks; warns when a session starts inside a worktree |
 
 Shared parsing lives in `_guardlib.py`. Tests: `python3 -m unittest discover -s tests -p 'test_*.py'`.
 
@@ -202,6 +210,62 @@ Limits: a path computed by the shell (`cat "$D/x"`) or built by a program at run
 `(cd x); cat ../y` is judged as if the `cd` still held. A Bash call whose cwd
 is already inside another project folder is caught only when it names a path. A word in a position the parser does not
 know as text (for example `notify-send ~/projects/x`) is read as a path and blocked.
+
+## Working-rule hooks
+
+These hooks turn repeated lessons from `skills/lessons/lessons.md` into checks (P7, ecosys#143). They share
+`_guardlib.run_open_guard`: bad input blocks, an internal error allows the call with a note on stderr. A warning
+allows the call and answers with JSON (`systemMessage` for the user, `additionalContext` for the model) and gives
+no permission decision, so normal prompts stay. Relative words are judged in their own command's folder
+(`_guardlib.own_cwds`), the command word and option words are skipped, and the review lesson of ecosys#141 holds:
+common orchestrator commands (`git -C projects/<child>`, `/mnt/d` paths with spaces, `docker run -v`,
+`mise exec`, `gh pr create --body` with a here-document, `env -u GH_TOKEN git push`) are pass cases in the tests.
+
+### shell-guard
+
+| Rule | Action | Lessons |
+|---|---|---|
+| `tools/ship/merge` or `stack-merge` with stdout to `/dev/null`, piped into a command that drops the VERDICT line (`tail -0`, `head`, `grep -v VERDICT`, `grep -q`, `wc`, any program not known to pass it), or followed by a command that runs when the merge is refused (after `;`, a newline or `\|\|`, or after `&&` behind a pipe without `set -o pipefail`). Read-only commands may follow; a `grep` for `MERGED` gates what it joins with `&&`. | block | Gate cleanup on the merge verdict (twice); Write "merged" only after the merge tool says so; A pipe hides the exit code of the merge tool; Validate YAML ... chain merge and cleanup with `&&` |
+| Main session (no `agent_id`): a `cd`/`pushd` outside `( ... )` that leaves the shell in `.tmp-session/wt/`. | block | Leave a lane worktree before shipping (9 dates); Keep the main session out of lane worktrees; Leave a worktree directory before pushing |
+| `git push/fetch/pull/ls-remote/clone`, `gh ...` (not `auth`, `help`, `version`, `config`, ...) or the merge tools against the workspace org while `GH_TOKEN` or `GITHUB_TOKEN` is set, without `env -u`, `unset` or `VAR=` first. "Set" means the hook's environment or the Bash tool's shell (`$SHELL -c` is probed for the names only, because `~/.zshenv` sets it for every command). | block, with the fixed command | A session GH_TOKEN can override the gh login (3 times) |
+| zsh only: `for x in $VAR` and `set -- $VAR` with an unquoted lone variable; `$VAR:<modifier letter>`. | block | zsh does not split a variable into words; Split loop pairs explicitly in zsh |
+| `pgrep -f`, `pkill -f` (the bracket trick `[r]ender` passes). | block | Kill a test process by PID (3 times); Wait on a detached render with a marker file |
+| Nested `flock` (`flock A flock B`, `flock A sh -c 'flock B ...'`). | block | Never nest two flock calls |
+| A `while`/`until` loop with `sleep` run in the background (`run_in_background` or a trailing `&`) without `timeout`. Foreground loops end with the tool's own timeout. | block | Background watchers need a timeout |
+| A new `<stdlib module>.py` in the scratchpad, `/tmp`, `.tmp-session/` (not a lane worktree) or the call's own folder (Write or a Bash write). | block | Name scratch scripts after their job |
+| `rm -r` of `.tmp-session`, `.tmp-session/wt`, a folder above them, everything in them, or a session scratchpad. | block | Read a scratch file before deleting it |
+| `rm` of `lessons-pending.md`, `VIEC-HOM-NAY*.md`, `checklist*.md` or `drafts.md` in `.tmp-session/`. | warn (archiving after reading is normal) | Read a scratch file before deleting it |
+| Plain `gh issue view` without `--json`. | warn (gh 2.103.3 reads it again, checked 2026-12-18) | Read issues with `gh issue view --json` |
+
+ship-guard adds a hint when it blocks the main session only because of its folder: run a lone `cd <root>`, then push
+from the main clone.
+
+### clock-guard, claude-link-guard, mail-guard, session-start-check
+
+- **clock-guard**: `✅ hh:mm` or `[x] hh:mm` later than the clock (Asia/Ho_Chi_Minh) by more than 2 minutes, in
+  `VIEC-HOM-NAY*.md` or `.tmp-session/checklist*.md` (Write content, the new lines of Edit/MultiEdit) or in a Bash
+  command that names `VIEC-HOM-NAY`. Placeholders (`08:2x`) pass; more than 12 h ahead counts as yesterday.
+  `CLOCK_GUARD_NOW=HH:MM` sets the clock for tests. Lesson: Read the clock before writing a time (3 times).
+- **claude-link-guard**: a claude.ai link in `git commit/commit-tree/tag/notes/merge` text or `-F` file, in
+  `gh pr/issue/release` text or `--body-file`, in a write `gh api repos/<o>/<r>` call, or in a GitHub MCP write tool,
+  when the repo is public. Visibility follows `tools/ship/_provenance.repo_visibility` (repos.yaml plus the private
+  overlay; another org or an unknown repo is public), read without PyYAML by `_guardlib.workspace_repos` because the
+  hook-tests CI job has none. Lessons: Strip claude.ai session links from routine PRs; Leave claude.ai links out of
+  commits to public repos; Public-repo commits carry only Co-Authored-By.
+- **mail-guard**: Gmail write tools (`mcp__gmail__*`, `mcp__claude_ai_Gmail__*`: send, reply, drafts, labels, trash,
+  ...) and `mcp__claude_ai_Gmail__authenticate`/`complete_authentication`, in every session. Reads pass. No hook input
+  tells the Team-seat CLI from the Pro Desktop session (both can run in WSL with these settings, and
+  `CLAUDE_CODE_ENTRYPOINT` is `cli` in a Desktop-started CLI too), so it cannot block reads only in the Team seat.
+  Connect Gmail for the Pro session in claude.ai Settings → Connectors. settings.json denies the same two connector
+  tools and the known write tools.
+- **session-start-check** (SessionStart, `startup|resume`): a session whose folder is inside `.tmp-session/wt/<lane>`
+  or `.claude/worktrees/<name>` gets a note to start at the workspace root. It never blocks.
+- **settings.json** also asks before the `Workflow` tool (lanes are plain subagents).
+
+Limits: these hooks read text, like the others. A merge run through a script, `bash -c`, `$(...)` capture or
+`cd tools/ship && ./merge` is not checked for its verdict; a `cd` through a variable is not followed; `just`
+recipes that call gh are not seen by the GH_TOKEN rule (`env -u GH_TOKEN just ...`); a time written by a program
+that does not name the file in the command is not seen.
 
 ## Limits
 

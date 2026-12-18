@@ -2146,3 +2146,248 @@ def text_word_indexes(cmd, name_only: bool = True) -> set:
     if not explicit and first_pos is not None:
         out.add(first_pos)
     return out
+
+
+# ---------------------------------------------------------------- helpers for the working-rule hooks
+#
+# The guards above protect secrets and the ship path and fail closed. The hooks
+# below them (shell-guard, clock-guard, claude-link-guard, mail-guard) guard
+# working rules taken from the lesson log. They fail open on a bug (a note on
+# stderr), so a mistake in one of them never stops all work.
+
+
+def own_cwds(infos, cwd: str, project: str, home: str | None = None) -> list:
+    """For each command, the one folder it runs in when the line is a plain chain:
+    the payload cwd, moved by each literal cd/pushd before it."""
+    home = home or home_dir()
+    current = cwd
+    out = []
+    for info in infos:
+        out.append(current)
+        cmd = info["core"] if isinstance(info, dict) else info
+        target = cd_target(cmd, home)
+        if target is not None:
+            current = expand_path(target, current, project, home)
+    return out
+
+
+def _op_kind(ops) -> str:
+    """How a command is joined to the one before it: and, or, pipe, seq, bg or ''."""
+    text = "".join(str(o) for o in ops).replace("(", "").replace(")", "")
+    if "&&" in text:
+        return "and"
+    if "||" in text:
+        return "or"
+    if "|" in text:
+        return "pipe"
+    if ";" in text:
+        return "seq"
+    if "&" in text:
+        return "bg"
+    return ""
+
+
+def top_items(command: str) -> list:
+    """The simple commands of the text itself, in order, without walking nested shells.
+
+    Each item: raw (tokens), core (wrappers stripped), wrappers, nested (shell text the
+    wrappers or `bash -c` run), op (how it joins the command before it: and, or, pipe,
+    seq, bg or ''), depth (subshell depth from parentheses). Newlines count as `;`.
+    """
+    out = []
+    depth = 0
+    for seg, ops in _split_with_ops(_tokenize_text(_prepass(command))):
+        joined = "".join(str(o) for o in ops)
+        depth = max(0, depth + joined.count("(") - joined.count(")"))
+        core, nested, wrappers = _unwrap(seg)
+        if core and os.path.basename(str(core[0])) in SHELLS:
+            script = _shell_c_value(core)
+            if script:
+                nested = list(nested) + [script]
+        out.append({"raw": seg, "core": core, "wrappers": wrappers, "nested": nested,
+                    "op": _op_kind(ops), "depth": depth})
+    return out
+
+
+def ends_in_background(command: str) -> bool:
+    """True when the text ends with a lone `&` (the last command runs in the background)."""
+    text = _prepass(command).rstrip()
+    return text.endswith("&") and not text.endswith("&&")
+
+
+def warn(name: str, message: str, event: str = "PreToolUse") -> None:
+    """Allow the call with a note: stderr for the log, and a JSON answer so Claude Code
+    shows the note to the user (systemMessage) and passes it to the model
+    (additionalContext). No permission decision is given, so the normal prompts stay."""
+    text = f"{name}: {message}".rstrip()
+    sys.stderr.write(text + "\n")
+    sys.stdout.write(json.dumps({"systemMessage": text,
+                                 "hookSpecificOutput": {"hookEventName": event, "additionalContext": text}}))
+    sys.stdout.write("\n")
+    sys.exit(0)
+
+
+def run_open_guard(name: str, check) -> None:
+    """Run check(payload) -> (block reason or None, [warnings]).
+
+    Bad input blocks, as in the other hooks. An unexpected error allows the call
+    with a note on stderr: these hooks guard working rules, not secrets."""
+    payload = read_payload()
+    try:
+        reason, notes = check(payload)
+    except Exception as exc:  # noqa: BLE001 - fail open on a hook bug
+        sys.stderr.write(f"{name}: guard error ({type(exc).__name__}: {exc}); allowing the call, fix the hook\n")
+        sys.exit(0)
+    if reason:
+        block(f"{name}: {reason}")
+    if notes:
+        warn(name, " | ".join(notes))
+    sys.exit(0)
+
+
+# ---------------------------------------------------------------- workspace repos (no PyYAML)
+
+MANIFEST_ENTRY_RE = re.compile(r"^\s*-\s*\{(.*)\}\s*(?:#.*)?$")
+MANIFEST_ORG_RE = re.compile(r"^org:\s*['\"]?([A-Za-z0-9._-]+)['\"]?\s*(?:#.*)?$")
+PRIVATE_OVERLAY = os.path.join("private", "ops", "repos.private.yaml")
+DEFAULT_ORG = "nghiep-pham-ecosys"
+
+
+def workspace_root(project: str) -> str:
+    """The workspace root: `project` without a `.tmp-session/wt/<lane>` tail."""
+    root = os.path.normpath(project)
+    marker = os.sep + WT_REL
+    idx = root.find(marker + os.sep)
+    if idx < 0 and root.endswith(marker):
+        idx = len(root) - len(marker)
+    return root[:idx] if idx > 0 else root
+
+
+def _manifest_lines(path: str):
+    try:
+        with open(path, encoding="utf-8") as fh:
+            return fh.read().splitlines()
+    except OSError:
+        return None
+
+
+def workspace_repos(project: str):
+    """(org, [(name, real path, visibility)]) from repos.yaml plus the private overlay.
+
+    The same rule as tools/ship/_provenance.repo_visibility, read without PyYAML
+    (the hook-tests CI job has none): one flow mapping per line. Returns
+    (DEFAULT_ORG, None) when repos.yaml cannot be read, so callers treat every
+    repo as public.
+    """
+    root = workspace_root(project)
+    lines = _manifest_lines(os.path.join(root, "repos.yaml"))
+    if lines is None:
+        return DEFAULT_ORG, None
+    org = DEFAULT_ORG
+    out = []
+    overlay = _manifest_lines(os.path.join(root, PRIVATE_OVERLAY)) or []
+    for line in lines + overlay:
+        m = MANIFEST_ORG_RE.match(line)
+        if m:
+            org = org if out else m.group(1)
+            continue
+        m = MANIFEST_ENTRY_RE.match(line)
+        if not m:
+            continue
+        fields = {}
+        for part in m.group(1).split(","):
+            key, sep, val = part.partition(":")
+            if sep:
+                fields[key.strip()] = val.strip().strip("'\"")
+        if fields.get("name") and fields.get("path") and fields.get("visibility"):
+            real = os.path.realpath(os.path.join(root, fields["path"]))
+            out.append((fields["name"], real, fields["visibility"].lower()))
+    return org, out
+
+
+def git_repo_root(start: str):
+    """The nearest folder at or above `start` that holds .git (folder or file), else None."""
+    d = os.path.realpath(start)
+    while not os.path.isdir(d):
+        parent = os.path.dirname(d)
+        if parent == d:
+            return None
+        d = parent
+    while True:
+        if os.path.exists(os.path.join(d, ".git")):
+            return d
+        parent = os.path.dirname(d)
+        if parent == d:
+            return None
+        d = parent
+
+
+def git_main_root(root: str):
+    """For a linked worktree (.git is a file), the work tree of the repo it was made from."""
+    dotgit = os.path.join(root, ".git")
+    if not os.path.isfile(dotgit):
+        return None
+    try:
+        with open(dotgit, encoding="utf-8") as fh:
+            first = fh.readline().strip()
+    except OSError:
+        return None
+    if not first.startswith("gitdir:"):
+        return None
+    gitdir = first[len("gitdir:"):].strip()
+    if not os.path.isabs(gitdir):
+        gitdir = os.path.join(root, gitdir)
+    common = gitdir
+    try:
+        with open(os.path.join(gitdir, "commondir"), encoding="utf-8") as fh:
+            rel = fh.read().strip()
+        common = rel if os.path.isabs(rel) else os.path.join(gitdir, rel)
+    except OSError:
+        pass
+    common = os.path.realpath(common)
+    return os.path.dirname(common) if os.path.basename(common) == ".git" else None
+
+
+def visibility_of_folder(folder: str, project: str):
+    """(visibility, repo name or a note) of the git repo that holds `folder`.
+
+    A lane worktree counts as the repo it was made from. A repo that is not in
+    repos.yaml or the overlay, or an unreadable manifest, counts as public.
+    Returns (None, None) when the folder is in no git repo.
+    """
+    root = git_repo_root(folder)
+    if root is None:
+        return None, None
+    _org, repos = workspace_repos(project)
+    if repos is None:
+        return "public", "(repos.yaml unreadable, so treated as public)"
+    cands = {root}
+    main = git_main_root(root)
+    if main:
+        cands.add(main)
+    found = [(vis, name) for name, path, vis in repos if path in cands]
+    for vis, name in found:
+        if vis == "public":
+            return "public", name
+    if found:
+        return found[0]
+    return "public", f"{os.path.basename(root)} (not in repos.yaml, so treated as public)"
+
+
+def visibility_of_name(repo: str, project: str):
+    """(visibility, name) of `owner/name` or `name`; another org or an unknown repo is public."""
+    org, repos = workspace_repos(project)
+    owner, slash, name = repo.strip().rstrip("/").rpartition("/")
+    if not slash:
+        owner, name = org, repo.strip()
+    if name.endswith(".git"):
+        name = name[:-4]
+    owner = owner.rsplit("/", 1)[-1].rsplit(":", 1)[-1]
+    if repos is None:
+        return "public", name
+    if owner.lower() != org.lower():
+        return "public", f"{owner}/{name}"
+    for entry, _path, vis in repos:
+        if entry.lower() == name.lower():
+            return vis, entry
+    return "public", name
