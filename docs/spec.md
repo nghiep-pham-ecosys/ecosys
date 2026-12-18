@@ -391,6 +391,7 @@ Each skill: `SKILL.md` ≤ ~150 lines, a description that names its triggers and
 | `secret-path-guard` (PreToolUse Read/Edit/Write/Bash) | block `.env*`, `*.pem`, `*.key`, `*.sops.*` decryption, `~/.config/sops/**`, and the local denylist file |
 | `worktree-guard` | `git worktree add` only with an absolute path under `.tmp-session/wt/` |
 | `public-safe-guard` (PreToolUse Write/Edit/MultiEdit/NotebookEdit/Bash) | on files, commits, PR titles/bodies and issue text in **public** repos: block names in the local denylist (§10.2) |
+| `workspace-boundary-guard` (PreToolUse Read/Grep/Glob/Edit/Write/MultiEdit/NotebookEdit/Bash) | block paths in another project folder under `~/projects` (outside the workspace root) and searches started at `/`, `/home`, `~` or `~/projects` |
 
 Each hook has tests built from real payload fixtures (one block case, one near-miss pass case), run in `ecosys` CI.
 

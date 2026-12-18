@@ -2041,3 +2041,108 @@ def normalize_endpoint(endpoint: str) -> str:
         ep = posixpath.normpath("/" + ep)
     ep = ep.strip("/")
     return re.sub(r"^api/v3/", "", ep)
+
+
+# ---------------------------------------------------------------- text words (not file names)
+
+MESSAGE_OPTS = {"-m", "--message", "-b", "--body", "-t", "--title", "--subject", "--notes"}
+# Commands whose MESSAGE_OPTS values are text, never a file name.
+MESSAGE_GIT_SUBS = {"commit", "tag", "notes", "stash", "merge", "revert", "cherry-pick"}
+# grep-like programs: short options that take a value (the pattern is not a file name).
+PATTERN_PROGS = {
+    "grep": "ABCDdefm", "egrep": "ABCDdefm", "fgrep": "ABCDdefm", "rgrep": "ABCDdefm", "zgrep": "ABCDdefm",
+    "rg": "ABCEefgjMmrTt", "ag": "ABCGgm", "ack": "ABCgm", "git-grep": "ABCefm",
+    "sed": "efl", "awk": "fvF", "gawk": "fvF", "mawk": "fvF",
+}
+PATTERN_FILE_OPTS = {"-f", "--file", "--regexp-file"}
+# Programs that only look at names or metadata, never at file contents:
+# a .env or key name next to them is not a read (folders still count).
+NAME_ONLY = {"test", "[", "[[", "ls", "stat", "realpath", "readlink", "basename", "dirname"}
+NAME_ONLY_GIT = {"check-ignore", "ls-files"}
+
+
+def prog_name(cmd) -> str:
+    """Program name of a stripped command; `git grep` counts as git-grep."""
+    if not cmd:
+        return ""
+    base = os.path.basename(str(cmd[0]))
+    if base == "git":
+        parts = git_parts(cmd)
+        if parts and str(parts[0]) == "grep":
+            return "git-grep"
+    return base
+
+
+def text_word_indexes(cmd, name_only: bool = True) -> set:
+    """Indexes (in cmd) of words that are text, not file names: message
+    values of git commit/tag/... and gh, and the pattern or script of
+    grep-like programs, sed and awk. With name_only, every argument of a
+    program that only looks at names (ls, stat, test, ...) counts as text
+    too; pass False when listing a folder's names already matters."""
+    out = set()
+    if not cmd:
+        return out
+    base = os.path.basename(str(cmd[0]))
+    parts = git_parts(cmd) if base == "git" else None
+    if name_only and (base in NAME_ONLY or (parts and str(parts[0]) in NAME_ONLY_GIT)):
+        return set(range(1, len(cmd)))
+    if base == "gh" or (parts and str(parts[0]) in MESSAGE_GIT_SUBS):
+        for k in range(1, len(cmd)):
+            if str(cmd[k - 1]) in MESSAGE_OPTS:
+                out.add(k)
+    prog = prog_name(cmd)
+    value_short = PATTERN_PROGS.get(prog)
+    if value_short is None:
+        return out
+    start = 1
+    if prog == "git-grep":
+        start = next((k for k in range(1, len(cmd)) if str(cmd[k]) == "grep"), len(cmd) - 1) + 1
+    explicit = False
+    first_pos = None
+    k = start
+    while k < len(cmd):
+        t = str(cmd[k])
+        if t == "--":
+            if first_pos is None and k + 1 < len(cmd):
+                first_pos = k + 1
+            break
+        if t.startswith("--"):
+            name = t.split("=", 1)[0]
+            if name in ("--regexp", "--expression"):
+                explicit = True
+                if "=" not in t and k + 1 < len(cmd):
+                    out.add(k + 1)
+                    k += 1
+                else:
+                    out.add(k)
+            elif name in PATTERN_FILE_OPTS:
+                explicit = True
+                k += 0 if "=" in t else 1
+            k += 1
+            continue
+        if t.startswith("-") and len(t) > 1 and not is_redirect(t):
+            for j, ch in enumerate(t[1:], start=1):
+                if ch in value_short:
+                    attached = t[j + 1 :]
+                    if ch == "e" or (prog in ("awk", "gawk", "mawk") and ch == "v"):
+                        explicit = explicit or ch == "e"
+                        if attached:
+                            out.add(k)
+                        elif k + 1 < len(cmd):
+                            out.add(k + 1)
+                    elif ch == "f":
+                        explicit = True
+                    if not attached:
+                        k += 1
+                    break
+            k += 1
+            continue
+        if is_redirect(t):
+            k += 2
+            continue
+        if first_pos is None:
+            first_pos = k
+        k += 1
+    if not explicit and first_pos is not None:
+        out.add(first_pos)
+    return out

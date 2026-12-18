@@ -13,6 +13,7 @@ see and which controls catch it instead.
 | `worktree-guard.py` | Bash | `git worktree add/move` outside `.tmp-session/wt/` (also through a symlink, a same-line alias or `$PWD`) |
 | `secret-path-guard.py` | file tools, Bash | `.env*` (not `.env.example` or `*.sops.*`), `*.pem`/`*.key` and globs that can match them, `~/.config/sops/`, the local denylist, recursive readers started above those two folders, decryption (also behind a computed command name or in a command-valued environment variable), `xargs cat` of secret names |
 | `public-safe-guard.py` | Write, Edit, MultiEdit, NotebookEdit, Bash | a term from the local denylist going into a public repo (see [public-safe-guard](#public-safe-guard)) |
+| `workspace-boundary-guard.py` | file tools, Bash | paths in another project folder under `~/projects` (also through a symlink or a glob), and wide searches that would reach them (see [workspace-boundary-guard](#workspace-boundary-guard)) |
 
 Shared parsing lives in `_guardlib.py`. Tests: `python3 -m unittest discover -s tests -p 'test_*.py'`.
 
@@ -164,6 +165,43 @@ blocks the line (split it). Text the hook cannot see gets through: `cp` or `mv` 
 `git commit -F file` or an editor message, `gh ... --body-file`, a term built by the shell (`"Ac""me"`), files
 written by a program the hook does not model (`python3 -c`). The pre-push denylist scan and `just denylist` are the
 backstops for those.
+
+## workspace-boundary-guard
+
+`workspace-boundary-guard.py` enforces the machine-notes rule: other folders under `~/projects` are not part of this
+workspace, and workspace tools never touch them. It runs for everyone, main session and lanes.
+
+- **Root.** `$CLAUDE_PROJECT_DIR`, else the folder that holds the hook's `.claude/`. A `.tmp-session/wt/<lane>` tail is
+  cut off, so a lane worktree has the same root as the main session.
+- **Paths.** A file tool path (`file_path`, `notebook_path`, the Grep/Glob `path` and the Glob pattern) or a Bash word
+  is blocked when it lies below `~/projects/` but outside the root. Words are expanded (`~`, `$HOME`,
+  `$CLAUDE_PROJECT_DIR`, `$PWD`), made absolute against the cwd and every literal `cd` earlier on the line, and checked
+  as written and as their real path, so a symlink inside the workspace that points at another project folder counts.
+  The raw word is also joined to the real cwd and resolved the way the kernel does, so a symlink followed by `..`
+  (`~/link/../../x`) is judged from the link's target. A relative word is judged only in the folder its own command
+  runs in (the cwd moved by each literal `cd` before it), so `cd projects && ls && cd .. && git status` passes. A
+  command word without `/` (found on PATH) and option words are skipped; the value of `--opt=value` counts.
+  `-v a:/b` and `a,b` are split into their pieces. A glob counts when it can match a folder next to the workspace
+  (`~/projects/*/README.md`); it is matched against the disk only when it starts in the workspace or in `$HOME`
+  outside `~/projects`. Code given to an interpreter is scanned for path-like text with `projects`.
+- **Wide searches.** `find`, `fd`, `rg`, `grep -r`, `du` and `tree` started at `/`, `/home`, `/home/<user>`, `~` or
+  `~/projects` itself, the Grep tool with such a path, a `**` glob rooted there, and `locate` (it searches the index of
+  the whole disk). A search with no start path is checked as `.` in the cwd. `rg --files` and `rg --type-list` take
+  no pattern, so every positional word is a start path.
+- **Errors.** Bad input (not JSON, not an object) blocks, as in the other hooks. An unexpected error inside this hook
+  fails open with a note on stderr: it guards a working rule, not a secret, so a bug must never stop all work.
+- **Allowed.** Everything inside the root (child repos under `projects/`, `private/`, `meta/`, and `.tmp-session/`), and
+  every path outside `~/projects` (`~/.cache`, `~/.local`, `~/.config`, `/tmp`, `/mnt`, `/usr`, `/opt`).
+  secret-path-guard still covers the secret paths. `ls ~/projects` (folder names only) is allowed.
+- **Text words.** The arguments of `echo`/`printf`, git commit/tag messages, gh `--body`/`--title`, and the pattern or
+  script of grep, rg, sed and awk are not paths (`_guardlib.text_word_indexes`, shared with secret-path-guard). Unlike
+  secret-path-guard, the arguments of `ls`, `stat` and `test` count, because a folder listing already shows another
+  project's content.
+
+Limits: a path computed by the shell (`cat "$D/x"`) or built by a program at run time is not seen. A subshell
+`(cd x); cat ../y` is judged as if the `cd` still held. A Bash call whose cwd
+is already inside another project folder is caught only when it names a path. A word in a position the parser does not
+know as text (for example `notify-send ~/projects/x`) is read as a path and blocked.
 
 ## Limits
 

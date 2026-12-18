@@ -5,7 +5,8 @@
 - Windows with WSL2, distro Ubuntu. All work happens inside WSL.
 - Shell: zsh. Config: `~/.zshrc`.
 - Workspace root: `/home/nghiep/projects/nghiep-pham-ecosys` (`~/projects/nghiep-pham-ecosys`).
-- Other folders under `~/projects` are not part of this workspace. Workspace tools never touch them.
+- Other folders under `~/projects` are not part of this workspace. Workspace tools never touch them
+  (hook `workspace-boundary-guard`: paths there and searches started at `/`, `~` or `~/projects` are blocked).
 
 ## Toolchain
 
