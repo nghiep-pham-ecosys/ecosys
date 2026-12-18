@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import fnmatch
 import json
+import os
 import subprocess
 import time
 from dataclasses import dataclass, field
@@ -25,6 +26,9 @@ from pathlib import Path
 import _wslib as ws
 
 WORKTREE_DIRS = (".tmp-session/wt", ".claude/worktrees")
+# `git worktree remove` deletes ignored files of a clean worktree too (renders, venvs). ws-clean keeps a worktree
+# whose ignored files add up to more than this, and says so.
+IGNORED_LIMIT_BYTES = 50 * 1024 * 1024
 FETCH_WARN_HOURS = 24
 DEFAULT_CI_JOBS = ("ci-result", "pr-title")
 KEEP_KEY = "ws.keepBranch"  # git config, multi-valued glob: local branches ws-clean never touches
@@ -83,36 +87,52 @@ def base_ref(path: Path, default_branch: str) -> str | None:
     return ref if ws.git(path, "rev-parse", "--verify", "-q", ref).code == 0 else None
 
 
-def _patch_id(path: Path, diff: str) -> str | None:
-    if not diff.strip():
-        return None
-    proc = subprocess.run(["git", "patch-id", "--stable"], cwd=str(path), input=diff,
+def _patch_ids(path: Path, text: str) -> list[tuple[str, str]]:
+    """(patch id, commit id) pairs. --verbatim: whitespace counts, so a whitespace-only change is a different patch."""
+    if not text.strip():
+        return []
+    proc = subprocess.run(["git", "patch-id", "--verbatim"], cwd=str(path), input=text,
                           capture_output=True, text=True)
-    parts = proc.stdout.split()
-    return parts[0] if proc.returncode == 0 and parts else None
+    if proc.returncode != 0:
+        return []
+    return [(parts[0], parts[1] if len(parts) > 1 else "") for parts in
+            (line.split() for line in proc.stdout.splitlines()) if parts]
 
 
 def squash_merged(path: Path, tip: str, base: str) -> bool:
-    """True when the branch's whole change (merge-base..tip) equals one commit on base since the merge-base."""
+    """True when the branch's whole change (merge-base..tip) equals one commit on base since the merge-base.
+
+    Two checks: the verbatim patch id of the branch diff matches a commit C on base, and the files the branch
+    changed are byte-identical in C and at the tip (`git diff --quiet C tip -- <files>`).
+    """
     mb = ws.git(path, "merge-base", base, tip)
     if mb.code != 0 or not mb.out:
         return False
-    diff = subprocess.run(["git", "diff", "--no-color", mb.out, tip], cwd=str(path), capture_output=True, text=True)
-    want = _patch_id(path, diff.stdout) if diff.returncode == 0 else None
-    if want is None:
+    diff = subprocess.run(["git", "diff", "--no-color", "--no-ext-diff", mb.out, tip],
+                          cwd=str(path), capture_output=True, text=True)
+    mine = _patch_ids(path, diff.stdout) if diff.returncode == 0 else []
+    if not mine:
         return False
-    log = subprocess.run(["git", "log", "-p", "--no-color", "--no-merges", f"{mb.out}..{base}"],
+    want = mine[0][0]
+    log = subprocess.run(["git", "log", "-p", "--no-color", "--no-ext-diff", "--no-merges", f"{mb.out}..{base}"],
                          cwd=str(path), capture_output=True, text=True)
     if log.returncode != 0:
         return False
-    proc = subprocess.run(["git", "patch-id", "--stable"], cwd=str(path), input=log.stdout,
-                          capture_output=True, text=True)
-    return any(line.split()[0] == want for line in proc.stdout.splitlines() if line.split())
+    files = ws.git(path, "diff", "--name-only", "--no-renames", mb.out, tip)
+    if files.code != 0 or not files.out:
+        return False
+    names = files.out.splitlines()
+    for pid, commit in _patch_ids(path, log.stdout):
+        if pid != want or not commit:
+            continue
+        if ws.git(path, "diff", "--quiet", "--no-renames", commit, tip, "--", *names).code == 0:
+            return True
+    return False
 
 
-def merged_pr_heads(org: str, name: str, *, timeout: int = 30) -> set[str] | None:
-    """Head commits of merged PRs via gh, or None when gh is missing or fails."""
-    cmd = ["gh", "pr", "list", "--repo", f"{org}/{name}", "--state", "merged",
+def merged_pr_heads(org: str, name: str, base: str = "main", *, timeout: int = 30) -> set[str] | None:
+    """Head commits of PRs merged into `base` via gh, or None when gh is missing or fails."""
+    cmd = ["gh", "pr", "list", "--repo", f"{org}/{name}", "--state", "merged", "--base", base,
            "--json", "headRefOid", "--limit", "300"]
     try:
         proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
@@ -389,6 +409,34 @@ class CleanAction:
     error: str = ""
 
 
+def ignored_bytes(wt: Path, *, stop_after: int | None = None) -> int:
+    """Total size of the ignored files in a worktree (stops counting once past `stop_after`)."""
+    res = ws.git(wt, "ls-files", "--others", "--ignored", "--exclude-standard", "--directory", "-z")
+    if res.code != 0:
+        return 0
+    total = 0
+    for rel in [p for p in res.out.split("\0") if p]:
+        p = wt / rel
+        if p.is_symlink():
+            continue
+        if p.is_file():
+            total += p.stat().st_size
+        elif p.is_dir():
+            for dirpath, _dirs, names in os.walk(p):
+                for n in names:
+                    f = Path(dirpath) / n
+                    if not f.is_symlink():
+                        try:
+                            total += f.stat().st_size
+                        except OSError:
+                            pass
+                if stop_after is not None and total > stop_after:
+                    return total
+        if stop_after is not None and total > stop_after:
+            return total
+    return total
+
+
 def _inside(path: Path, cwd: Path) -> bool:
     try:
         p, c = path.resolve(), cwd.resolve()
@@ -420,6 +468,10 @@ def plan_clean(root: Path, repo: ws.Repo, path: Path, *, gh_heads=None,
             actions.append(CleanAction("keep", repo.name, label, f"dirty ({wt.dirty} change(s))"))
         elif not wt.merged:
             actions.append(CleanAction("keep", repo.name, label, f"branch {wt.branch or '(detached)'} not merged"))
+        elif (big := ignored_bytes(wt.path, stop_after=IGNORED_LIMIT_BYTES)) > IGNORED_LIMIT_BYTES:
+            actions.append(CleanAction("keep", repo.name, label,
+                                       f"holds ignored files over {IGNORED_LIMIT_BYTES // (1024 * 1024)} MB "
+                                       f"({big // (1024 * 1024)} MB counted); move or delete them, then rerun"))
         else:
             actions.append(CleanAction("remove-worktree", repo.name, label, wt.branch or "(detached)"))
             if wt.branch:

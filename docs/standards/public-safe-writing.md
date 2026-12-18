@@ -34,7 +34,7 @@ A public file must not list the names it is meant to block. Lesson from lab-to-p
 
 ## Checks before a push
 
-1. `gitleaks` on the staged change (pre-push hook and CI).
+1. `gitleaks` on the pushed commits (the shared pre-push hook) and on the whole history (CI).
 2. Denylist scan of the pushed commits and their messages (the shared pre-push hook `tools/ws/hooks/pre-push`, installed by `just ws-sync`). The hook `public-safe-guard` already blocks a denylisted term that an agent writes into a file, commit, PR or issue of a public repo.
 3. Read the diff once with the question "would this be fine on a stranger's screen?".
 4. A PR that touches `profile` text, posts or project READMEs gets a reviewer-privacy pass.

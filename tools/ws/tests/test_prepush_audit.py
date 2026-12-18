@@ -40,6 +40,7 @@ class NoreplyTests(unittest.TestCase):
         self.assertTrue(_prepush.is_noreply("example-user@users.noreply.github.com"))
         self.assertTrue(_prepush.is_noreply("49699333+dependabot[bot]@users.noreply.github.com"))
         self.assertTrue(_prepush.is_noreply("noreply@github.com"))
+        self.assertTrue(_prepush.is_noreply("noreply@anthropic.com"))
         self.assertFalse(_prepush.is_noreply("someone@example.com"))
         self.assertFalse(_prepush.is_noreply("x@users.noreply.github.com.example.com"))
         self.assertFalse(_prepush.is_noreply(""))
@@ -88,7 +89,7 @@ class PrePushTests(GitSandbox):
         self.assertEqual(proc.returncode, 0, proc.stderr)
         log = self.gitleaks_log.read_text()
         self.assertIn("git --redact --no-banner -v --log-opts", log)
-        self.assertIn("--not --remotes=origin", log)
+        self.assertIn("--not --remotes", log)
 
     def test_second_push_scans_only_the_new_range(self):
         self.install()
@@ -97,7 +98,7 @@ class PrePushTests(GitSandbox):
         old = git(self.clone, "rev-parse", "HEAD")
         new = self.commit("b.txt", "two\n")
         self.assertEqual(self.push().returncode, 0)
-        self.assertIn(f"{old}..{new}", self.gitleaks_log.read_text().splitlines()[-1])
+        self.assertIn(f"{new} --not {old} --remotes", self.gitleaks_log.read_text().splitlines()[-1])
 
     def test_refuses_a_non_noreply_author_without_printing_it(self):
         self.install()
@@ -205,15 +206,62 @@ class PrePushTests(GitSandbox):
         self.assertEqual(proc.returncode, 0, proc.stderr)
         self.assertFalse(self.gitleaks_log.exists())
 
+    def test_install_refuses_a_root_without_the_shared_scan(self):
+        empty_root = self.tmp / "empty-root"
+        empty_root.mkdir()
+        note, failed = _hooklib.install_prepush(self.clone, "public", root=empty_root)
+        self.assertTrue(failed)
+        self.assertIn("not installed", note)
+        self.assertEqual(_hooklib.hook_state(self.clone, "public"), "missing")
+
     def test_missing_shared_scan_refuses(self):
         fake_root = self.tmp / "moved-root"
-        fake_root.mkdir()
+        exe(fake_root / "tools" / "ws" / "hooks" / "pre-push", "exit 0")
         note, failed = _hooklib.install_prepush(self.clone, "public", root=fake_root)
         self.assertFalse(failed, note)
+        shutil.rmtree(fake_root)  # the root moved after the install
         self.commit("a.txt", "hello\n")
         proc = self.push()
         self.assertNotEqual(proc.returncode, 0)
         self.assertIn("shared scan not found", proc.stderr)
+
+    def test_routine_address_is_allowed(self):
+        self.install()
+        os.environ["GIT_AUTHOR_EMAIL"] = "noreply@anthropic.com"
+        os.environ["GIT_COMMITTER_EMAIL"] = "noreply@anthropic.com"
+        self.commit("a.txt", "hello\n")
+        proc = self.push()
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+
+    def test_history_already_on_another_remote_is_not_rechecked(self):
+        # make_remote's first commit has a non-noreply author and is on origin already.
+        mirror = self.remotes / "mirror.git"
+        run(["git", "init", "--bare", "-q", "-b", "main", str(mirror)])
+        git(self.clone, "remote", "add", "mirror", str(mirror))
+        self.install()
+        proc = run(["git", "push", "mirror", "main"], cwd=self.clone, check=False)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+
+    def test_chained_hook_gets_no_blank_line_when_stdin_is_empty(self):
+        log = self.tmp / "bytes.log"
+        exe(self.clone / ".git" / "hooks" / "pre-push", f'wc -c > "{log}"')
+        self.install()
+        shim = self.clone / ".git" / "ws-hooks" / "pre-push"
+        proc = subprocess.run([str(shim), "origin", "url"], cwd=self.clone, input="", capture_output=True, text=True)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertEqual(log.read_text().strip(), "0")
+
+    def test_chain_moves_to_a_githooks_folder_added_after_the_install(self):
+        self.install()
+        self.assertIn("WS_CHAIN=", (self.clone / ".git/ws-hooks/pre-push").read_text())
+        exe(self.clone / ".githooks" / "pre-push", "exit 0")
+        git(self.clone, "add", ".githooks")
+        git(self.clone, "commit", "-q", "-m", "add hooks")
+        self.assertEqual(_hooklib.hook_state(self.clone, "public"), "stale")
+        note = self.install()
+        self.assertIn("refreshed the shared pre-push (chains .githooks)", note)
+        self.assertIn("WS_CHAIN=.githooks", (self.clone / ".git/ws-hooks/pre-push").read_text())
+        self.assertEqual(_hooklib.hook_state(self.clone, "public"), "ok")
 
     def test_hook_works_from_a_worktree(self):
         self.install()
@@ -235,6 +283,26 @@ class PrePushTests(GitSandbox):
         self.assertEqual(_hooklib.hook_state(self.clone, "public"), "stale")  # edited by hand
         self.install()
         self.assertEqual(_hooklib.hook_state(self.clone, "public"), "ok")
+
+
+class HookRootTests(GitSandbox):
+    def test_linked_worktree_resolves_to_the_main_worktree(self):
+        main = self.tmp / "tools-root"
+        main.mkdir()
+        git(main, "init", "-q", "-b", "main")
+        exe(main / "tools" / "ws" / "hooks" / "pre-push", "exit 0")
+        git(main, "add", ".")
+        git(main, "commit", "-q", "-m", "tools")
+        lane = self.tmp / "lane"
+        git(main, "worktree", "add", "-q", "-b", "feat/x", str(lane))
+        self.assertEqual(_hooklib.resolve_hook_root(lane), main.resolve())
+        self.assertEqual(_hooklib.resolve_hook_root(main), main.resolve())
+
+    def test_default_root_never_points_at_a_linked_worktree(self):
+        os.environ.pop("WS_HOOK_ROOT", None)
+        root = _hooklib.tools_root()
+        git_dir = git(root, "rev-parse", "--absolute-git-dir")
+        self.assertEqual(Path(git_dir).resolve(), _hooklib.common_git_dir(root))
 
 
 class HygieneSandbox(GitSandbox):
@@ -301,6 +369,24 @@ class StaleBranchTests(HygieneSandbox):
         self.assertEqual(self.stale(), {})
         self.assertEqual(self.stale(gh_heads={sha})["feat/7-g"].reason, "its PR is merged")
         self.assertEqual(self.stale(gh_heads=lambda: {sha})["feat/7-g"].state, "merged")
+
+    def test_squash_merged_branch_with_a_later_whitespace_commit_is_not_merged(self):
+        self.feature("feat/9-ws", "w.txt")
+        self.squash_merge_on_remote("feat/9-ws")
+        git(self.clone, "checkout", "-q", "feat/9-ws")
+        (self.clone / "w.txt").write_text("feat/9-ws  \n")  # whitespace-only change, not pushed
+        git(self.clone, "commit", "-q", "-am", "trailing space")
+        git(self.clone, "checkout", "-q", "main")
+        b = self.stale()["feat/9-ws"]
+        self.assertEqual(b.state, "gone")  # reported, never deleted
+
+    def test_merged_pr_lookup_is_limited_to_the_default_branch(self):
+        log = self.tmp / "gh.log"
+        bindir = self.tmp / "ghbin"
+        exe(bindir / "gh", f'echo "$@" > "{log}"; echo "[]"')
+        os.environ["PATH"] = f"{bindir}{os.pathsep}{os.environ['PATH']}"
+        self.assertEqual(audit.merged_pr_heads(ORG, "alpha", "trunk"), set())
+        self.assertIn("--state merged --base trunk", log.read_text())
 
     def test_keep_branch_config_is_respected(self):
         self.feature("publish-state", "p.txt")
@@ -370,6 +456,34 @@ class CleanTests(HygieneSandbox):
         self.squash_merge_on_remote("feat/6-f")
         actions = audit.plan_clean(self.root, self.r, self.clone, cwd=wt)
         self.assertTrue(any(a.kind == "keep" and "current session" in a.detail for a in actions), actions)
+        self.assertNotIn("remove-worktree", {a.kind for a in actions})
+
+    def test_whitespace_commit_after_squash_merge_survives_clean(self):
+        wt = self.lane("feat/9-ws", "S1-ws", "w.txt")
+        self.squash_merge_on_remote("feat/9-ws")
+        (wt / "w.txt").write_text("lane \n")
+        git(wt, "commit", "-q", "-am", "whitespace")
+        proc = self.clean_cli("--yes")
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertTrue(wt.is_dir())
+        self.assertIn("feat/9-ws", git(self.clone, "branch"))
+
+    def test_worktree_with_large_ignored_files_is_kept(self):
+        wt = self.lane("feat/10-big", "S1-big", "b.txt")
+        self.squash_merge_on_remote("feat/10-big")
+        (wt / ".git-info-exclude-test").write_text("")
+        (wt / "out").mkdir()
+        (wt / "out" / "render.bin").write_bytes(b"x" * 4096)
+        git(self.clone, "config", "core.excludesFile", str(self.tmp / "excludes"))
+        (self.tmp / "excludes").write_text("out/\n.git-info-exclude-test\n")
+        old = audit.IGNORED_LIMIT_BYTES
+        audit.IGNORED_LIMIT_BYTES = 1024
+        try:
+            actions = audit.plan_clean(self.root, self.r, self.clone, cwd=self.tmp)
+        finally:
+            audit.IGNORED_LIMIT_BYTES = old
+        keep = [a for a in actions if a.kind == "keep" and "ignored files" in a.detail]
+        self.assertEqual(len(keep), 1, actions)
         self.assertNotIn("remove-worktree", {a.kind for a in actions})
 
     def test_prunes_a_worktree_whose_folder_is_gone(self):

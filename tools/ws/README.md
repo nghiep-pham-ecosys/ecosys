@@ -30,14 +30,23 @@ shims point at the tools of the checkout that installs them.
      message. A term added and removed inside the push is still caught. The scanner reads the denylist itself and
      prints `sha:path:line` only.
 - Any failure refuses the push. A missing shared scan (the root moved) refuses too: run `just ws-sync`.
+- Commits already on any remote-tracking ref are not checked again (they were checked when first pushed).
+- Allowed e-mails: `<id>+<login>@users.noreply.github.com`, `noreply@github.com` (commits made on github.com) and
+  `noreply@anthropic.com` (routine and agent commits).
+- Root: the shims point at the main worktree of the checkout that runs `ws-sync`, never at a lane worktree. The install
+  refuses when that root has no `tools/ws/hooks/pre-push` yet. A chain that was `.git/hooks` moves to a tracked
+  `.githooks/` once the repo adds one (`ws-status` shows the hook as stale until `ws-sync` runs).
+- Undo in one repo: `git -C <repo> config core.hooksPath .githooks` if the repo has a tracked `.githooks/`, otherwise
+  `git -C <repo> config --unset core.hooksPath`; then delete `<git common dir>/ws-hooks/`. `ws-sync` installs it again.
 - `ws-status` notes `no pre-push hook` or `pre-push hook stale` (the visibility, the root or the chain changed).
 
 ## Stale branches and worktrees
 
 `ws-status` lists, per repo:
 
-- **merged** local branches: pushed and already in `origin/<default>`, squash-merged (the branch's whole diff equals a
-  commit on `origin/<default>`), or the tip of a merged PR (gh);
+- **merged** local branches: pushed and already in `origin/<default>`, squash-merged (the verbatim patch id of the
+  branch's whole diff equals a commit C on `origin/<default>`, and the changed files are identical in C and at the
+  tip, so a later whitespace-only commit is not "merged"), or the tip of a PR merged into the default branch (gh);
 - **gone** local branches: the upstream was deleted but no merge is proven. They are reported, never deleted;
 - worktrees under `.tmp-session/wt/` and `.claude/worktrees/` (merged or not, clean or dirty), and folders there that
   no repo lists as a worktree.
@@ -52,7 +61,9 @@ just ws-clean --fetch          # dry run: what would go, and what is kept and wh
 just ws-clean --fetch --yes    # remove it
 ```
 
-It removes a worktree only when it is clean, not locked, not the one the shell runs in, and its branch is merged. It
+It removes a worktree only when it is clean, not locked, not the one the shell runs in, and its branch is merged.
+`git worktree remove` also deletes the ignored files of a clean worktree (renders, venvs, caches). So ws-clean keeps
+a worktree whose ignored files add up to more than 50 MB and says so; move or delete them, then run it again. It
 deletes a branch only when it is merged, is not checked out in a worktree that stays, and its tip has not moved since
 the check. It prunes worktrees whose folder is gone. `--fetch` runs `git fetch --prune origin` first, so deleted
 remote branches show as gone. `--no-gh` skips the merged-PR lookup.

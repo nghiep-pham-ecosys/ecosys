@@ -55,6 +55,8 @@ class GitSandbox(unittest.TestCase):
             }
         )
         os.environ.pop("CI", None)
+        # Shims point at the checkout under test (in a lane worktree the default would be the main worktree).
+        os.environ["WS_HOOK_ROOT"] = str(WS_DIR.parents[1])
         self.remotes = self.tmp / "remotes"
         self.remotes.mkdir()
         self.root = self.tmp / "ws"

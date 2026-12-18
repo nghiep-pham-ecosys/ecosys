@@ -67,9 +67,11 @@ fi
 py=python3
 command -v python3 >/dev/null 2>&1 || py=/usr/bin/python3
 input=$(cat)
-printf '%s\\n' "$input" | "$py" "$scan" --visibility "$WS_VISIBILITY" -- "$@" || exit 1
+# feed: the saved input, or nothing at all when git sent none (never a lone blank line)
+feed() {{ if [ -n "$input" ]; then printf '%s\\n' "$input"; fi; }}
+feed | "$py" "$scan" --visibility "$WS_VISIBILITY" -- "$@" || exit 1
 next=$(chain_hook) || exit 0
-printf '%s\\n' "$input" | "$next" "$@"
+feed | "$next" "$@"
 """
 
 
@@ -80,9 +82,29 @@ def render_shim(root: Path, visibility: str, chain: str) -> str:
     )
 
 
+SCAN_REL = Path("tools") / "ws" / "hooks" / "pre-push"
+
+
 def tools_root() -> Path:
-    """The workspace root that holds tools/ws/hooks/pre-push (this checkout)."""
-    return ws.default_root()
+    """The workspace root the shims point at: WS_HOOK_ROOT verbatim when set (tests), else this checkout,
+    moved to its main worktree when this checkout is a linked worktree (see resolve_hook_root)."""
+    override = os.environ.get("WS_HOOK_ROOT")
+    return Path(override).resolve() if override else resolve_hook_root(ws.default_root())
+
+
+def resolve_hook_root(root: Path) -> Path:
+    """The main worktree of `root` when `root` is a linked worktree (a lane under .tmp-session/wt/ disappears
+    after its merge, so a shim must never point there); `root` itself otherwise."""
+    root = root.resolve()
+    git_dir = ws.git(root, "rev-parse", "--absolute-git-dir")
+    common = common_git_dir(root)
+    if git_dir.code != 0 or common is None or Path(git_dir.out).resolve() == common:
+        return root
+    res = ws.git(root, "worktree", "list", "--porcelain")
+    for line in res.out.splitlines():
+        if line.startswith("worktree "):
+            return Path(line[len("worktree "):]).resolve()  # the first entry is the main worktree
+    return root
 
 
 def common_git_dir(path: Path) -> Path | None:
@@ -134,7 +156,7 @@ def plan_hooks(path: Path, visibility: str, *, root: Path | None = None) -> Hook
     common = common_git_dir(path)
     if common is None:
         return None
-    root = root or tools_root()
+    root = root.resolve() if root else tools_root()  # an explicit root is used as given
     ws_dir = common / MANAGED_DIR
     current = ws.hooks_path(path)
     ours = current is not None and _same_dir(path, current, ws_dir)
@@ -142,6 +164,9 @@ def plan_hooks(path: Path, visibility: str, *, root: Path | None = None) -> Hook
     chain: str | None = None
     if ours:
         chain = _read_chain(ws_dir / "pre-push")
+        default_chain = str(common / "hooks")
+        if chain == default_chain and (path / ws.HOOKS_DIR).is_dir():
+            chain = ws.HOOKS_DIR  # the repo gained a tracked .githooks/ since the install: chain it instead
     if chain is None:
         if current is not None and not ours:
             chain = current
@@ -213,6 +238,10 @@ def install_prepush(path: Path, visibility: str, *, root: Path | None = None,
         return "hooks: not a git repo", True
     if plan.ok:
         return "", False
+    hook_root = root.resolve() if root else tools_root()
+    if not (hook_root / SCAN_REL).is_file():
+        return (f"hooks: {hook_root} has no {SCAN_REL.as_posix()}; not installed "
+                "(merge the hook first, then run just ws-sync from the workspace root)"), True
     verb = "install" if plan.state == "missing" else "refresh"
     label = f"the shared pre-push (chains {_chain_label(plan.chain)})"
     if dry_run:

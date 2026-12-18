@@ -566,7 +566,7 @@ def collect_status(root: Path, manifest: Manifest, *, use_gh: bool = True) -> li
     import _auditlib
 
     def heads_for(repo: Repo):
-        return (lambda: _auditlib.merged_pr_heads(manifest.org, repo.name)) if use_gh else None
+        return (lambda: _auditlib.merged_pr_heads(manifest.org, repo.name, repo.default_branch)) if use_gh else None
 
     statuses = [repo_status(root, r, gh_heads=heads_for(r)) for r in manifest.repos]
     if use_gh:

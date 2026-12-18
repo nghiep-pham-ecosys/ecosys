@@ -3,7 +3,8 @@
 
 For each repo in repos.yaml (plus the private overlay):
   - a worktree under .tmp-session/wt/ or .claude/worktrees/ is removed when it is clean and its branch is merged
-    (or its detached HEAD is in origin/<default>); never the one the current shell runs in, never a locked one;
+    (or its detached HEAD is in origin/<default>); never the one the current shell runs in, never a locked one,
+    never one whose ignored files add up to more than 50 MB (git worktree remove would delete them);
   - a local branch is deleted when it is merged into origin/<default>: by ancestry, by an equal squash patch, or
     (with gh) because a merged PR has the same tip. It must not be checked out in a worktree that stays;
   - worktrees whose folder is gone are pruned.
@@ -73,7 +74,7 @@ def main(argv: list[str] | None = None) -> int:
             if res.code != 0:
                 print(f"{repo.name}: fetch failed: {ws.first_line(res.err)}")
                 errors += 1
-        heads = None if args.no_gh else (lambda r=repo: audit.merged_pr_heads(manifest.org, r.name))
+        heads = None if args.no_gh else (lambda r=repo: audit.merged_pr_heads(manifest.org, r.name, r.default_branch))
         actions = audit.plan_clean(root, repo, path, gh_heads=heads)
         if args.yes:
             audit.apply_clean(path, actions)

@@ -5,7 +5,7 @@ pushed ref on stdin: "<local ref> <local sha> <remote ref> <remote sha>".
 For the commits each line would add to the remote, the scan runs:
 
 1. a noreply check: the author and committer e-mail of every pushed commit is a
-   GitHub noreply address (or GitHub's own noreply@github.com);
+   GitHub noreply address (or noreply@github.com / noreply@anthropic.com);
 2. gitleaks on the pushed range (skipped with an install hint when gitleaks is
    not installed; the other checks still run);
 3. the denylist scan (tools/ws/denylist-scan --rev) on the files each commit
@@ -29,7 +29,8 @@ from pathlib import Path
 ZERO_SHA = re.compile(r"^0+$")
 # <id>+<login>@users.noreply.github.com (or the older <login>@...); bot logins carry [bot].
 NOREPLY_RE = re.compile(r"^(?:\d+\+)?[A-Za-z0-9][A-Za-z0-9\-\[\]]*@users\.noreply\.github\.com$", re.IGNORECASE)
-GITHUB_NOREPLY = "noreply@github.com"  # committer of commits made on github.com
+# GitHub's own address (commits made on github.com) and the address of routine and agent commits.
+ALLOWED_EMAILS = ("noreply@github.com", "noreply@anthropic.com")
 SCANNER = Path(__file__).resolve().parent / "denylist-scan"
 GITLEAKS_HINT = (
     "install it with `~/.local/bin/mise install` in the workspace root "
@@ -39,7 +40,7 @@ GITLEAKS_HINT = (
 
 def is_noreply(email: str) -> bool:
     email = email.strip()
-    return email.lower() == GITHUB_NOREPLY or bool(NOREPLY_RE.match(email))
+    return email.lower() in ALLOWED_EMAILS or bool(NOREPLY_RE.match(email))
 
 
 @dataclass(frozen=True)
@@ -68,13 +69,13 @@ def _commit_exists(sha: str) -> bool:
 
 
 def range_for(update: Update, remote: str) -> list[str] | None:
-    """git rev-list arguments for the commits this update adds; None for a delete."""
+    """git rev-list arguments for the commits this update adds (not yet on any remote ref); None for a delete."""
     if ZERO_SHA.match(update.local_sha):
         return None
+    # Commits already on any remote-tracking ref were checked when they were first pushed (or came from a remote).
     if not ZERO_SHA.match(update.remote_sha) and _commit_exists(update.remote_sha):
-        return [f"{update.remote_sha}..{update.local_sha}"]
-    # New branch, or a remote tip we do not have: everything not on a ref of that remote.
-    return [update.local_sha, "--not", f"--remotes={remote}"]
+        return [update.local_sha, "--not", update.remote_sha, "--remotes"]
+    return [update.local_sha, "--not", "--remotes"]
 
 
 def pushed_commits(updates: list[Update], remote: str) -> tuple[list[str], list[list[str]]]:
