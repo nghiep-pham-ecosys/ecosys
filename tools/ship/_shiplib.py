@@ -5,7 +5,11 @@ some seconds apart, and merges only when both reads agree that the PR is open,
 ready, free of conflicts and fully green. The merge pins the head commit with
 --match-head-commit, so a push between the check and the merge fails the merge.
 
-Stdlib only. The gh runner and the sleep function are parameters so tests can
+A PR into a public repo must also carry one `Provenance:` line in its body
+(_provenance.py, ecosys#138); private repos skip that check.
+
+Stdlib only here (_provenance.py reads repos.yaml with PyYAML). The gh runner,
+the sleep function and the visibility lookup are parameters so tests can
 replace them.
 """
 
@@ -19,9 +23,11 @@ import time
 from dataclasses import dataclass, field
 from typing import Callable, Sequence, TextIO
 
+import _provenance
+
 PR_FIELDS = (
     "number,title,url,isDraft,state,mergeable,mergeStateStatus,"
-    "headRefOid,baseRefName,statusCheckRollup"
+    "headRefOid,baseRefName,statusCheckRollup,body"
 )
 DEFAULT_REQUIRED = ("ci-result", "pr-title")
 DEFAULT_WAIT_SECONDS = 20.0
@@ -51,6 +57,7 @@ STATUS_PENDING = {"PENDING", "EXPECTED"}
 
 Runner = Callable[[Sequence[str]], subprocess.CompletedProcess]
 Sleeper = Callable[[float], None]
+VisibilityLookup = Callable[[str], _provenance.Visibility]
 
 
 class GhError(Exception):
@@ -149,8 +156,12 @@ def latest_checks(entries: Sequence[dict]) -> list[Check]:
     return sorted(result, key=lambda c: (c.name, c.workflow, c.kind))
 
 
-def assess(pr: dict, required: Sequence[str]) -> Assessment:
-    """Return every reason that blocks a merge of this PR (empty means ready)."""
+def assess(pr: dict, required: Sequence[str], provenance: bool = False) -> Assessment:
+    """Return every reason that blocks a merge of this PR (empty means ready).
+
+    With provenance=True (a public repo) the PR body must pass the provenance
+    rule in _provenance.check_body.
+    """
     sha = str(pr.get("headRefOid") or "")
     checks = latest_checks(pr.get("statusCheckRollup") or [])
     out = Assessment(sha=sha, checks=checks)
@@ -195,6 +206,8 @@ def assess(pr: dict, required: Sequence[str]) -> Assessment:
             # A skipped or neutral required check proves nothing.
             raws = ", ".join(c.raw for c in found)
             reasons.append(f"required check '{name}' did not succeed ({raws})")
+    if provenance:
+        reasons.extend(_provenance.check_body(str(pr.get("body") or "")))
     return out
 
 
@@ -262,6 +275,7 @@ def merge(
     sleep: Sleeper = time.sleep,
     out: TextIO | None = None,
     retry_seconds: float = MERGEABLE_RETRY_SECONDS,
+    visibility: VisibilityLookup = _provenance.repo_visibility,
 ) -> int:
     """Check the PR twice and squash-merge it. Return an exit code."""
     stream = out or sys.stdout
@@ -281,8 +295,15 @@ def merge(
             return EXIT_ERROR
         target = f"{repo}#{number}"
 
+        vis = visibility(repo)
+        provenance = vis.is_public
+        if provenance:
+            say(f"{repo}: {vis.source}; the PR body needs one 'Provenance:' line")
+        else:
+            say(f"{repo}: {vis.source}; provenance check skipped")
+
         first_pr = read_pr(runner, sleep, number, repo, retry_seconds)
-        first = assess(first_pr, required)
+        first = assess(first_pr, required, provenance)
         if first.reasons:
             verdict("REFUSED", target, "; ".join(first.reasons))
             return EXIT_REFUSED
@@ -293,7 +314,7 @@ def merge(
 
         sleep(wait_seconds)
         second_pr = read_pr(runner, sleep, number, repo, retry_seconds)
-        second = assess(second_pr, required)
+        second = assess(second_pr, required, provenance)
         if second.reasons:
             verdict("REFUSED", target, "read 2: " + "; ".join(second.reasons))
             return EXIT_REFUSED

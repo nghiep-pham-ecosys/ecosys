@@ -269,6 +269,17 @@ _No entries yet._
 - Guard: process-sim-lab `.claude/routine.md` §4 (process-sim-lab#19); candidate: a CI check that fails on
   `claude.ai/` in a PR body or commit of a public repo
 
+### Compare derived work with the graded material before the first push to a public repo
+- Why: work derived from teaching material reached a public repo twice in one day before anyone compared it with the
+  graded material it came from; one piece answered a graded question outright → the provenance of the work was never
+  asked, so nobody ran the comparison or the privacy review until after the push.
+- How: before the first push, decide own work vs derived. If derived, compare it question by question with every
+  graded item it could answer (any match → it stays out of the public repo), run reviewer-privacy on the local commit,
+  and write the `Provenance:` line in the PR body (`skills/ship` §1).
+- Seen: 2026-12-18 (twice: a public PR and a public blog page, both derived from teaching material)
+- Guard: `tools/ship/merge` refuses a merge into a public repo without one valid `Provenance:` line (ecosys#138);
+  the lane brief template's `Provenance:` field asks the lane for the comparison before the first push
+
 ### A public file must not list the names it is meant to hide
 - Why: a banned-terms list and its tests held the protected names in plain text in a public repo, so the guard
   published the exact list it was meant to protect → the check was designed around a readable list instead of a

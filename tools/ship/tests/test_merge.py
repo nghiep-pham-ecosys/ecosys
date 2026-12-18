@@ -20,6 +20,7 @@ SHIP = os.path.dirname(HERE)
 MERGE = os.path.join(SHIP, "merge")
 sys.path.insert(0, SHIP)
 
+import _provenance as prov  # noqa: E402
 import _shiplib as lib  # noqa: E402
 
 REPO = "acme/demo"
@@ -61,6 +62,7 @@ def pr(**over):
         "headRefOid": SHA,
         "baseRefName": "main",
         "statusCheckRollup": green(),
+        "body": "What and why.\n\nProvenance: own work\n\nRefs demo#7",
     }
     data.update(over)
     return data
@@ -112,6 +114,7 @@ class MergeTest(unittest.TestCase):
         sleeps = []
         out = io.StringIO()
         kw.setdefault("repo", REPO)
+        kw.setdefault("visibility", lambda repo: prov.Visibility(prov.PUBLIC, "public in a test"))
         code = lib.merge(7, runner=gh, sleep=sleeps.append, out=out, **kw)
         return code, gh, sleeps, out.getvalue()
 
@@ -264,6 +267,53 @@ class MergeTest(unittest.TestCase):
     def test_refuses_draft_on_second_read(self):
         self.assertRefused([pr(), pr(isDraft=True)], "read 2: PR is a draft")
 
+    # --- provenance (ecosys#138) ------------------------------------------
+
+    def private(self, repo):
+        return prov.Visibility(prov.PRIVATE, "private in a test")
+
+    def test_public_repo_without_provenance_is_refused(self):
+        text = self.assertRefused([pr(body="What and why.\n\nRefs demo#7")],
+                                  "PR body has no 'Provenance:' line")
+        self.assertIn("the PR body needs one 'Provenance:' line", text)
+        self.assertNotIn("read 1:", text)
+
+    def test_public_repo_with_empty_body_is_refused(self):
+        self.assertRefused([pr(body=None)], "no 'Provenance:' line")
+
+    def test_private_repo_skips_provenance(self):
+        code, gh, _, text = self.go([pr(body="")], visibility=self.private)
+        self.assertEqual(code, lib.EXIT_OK, text)
+        self.assertIn("provenance check skipped", text)
+        self.assertEqual(len(gh.merge_calls), 1)
+
+    def test_public_repo_valid_derived_line_merges(self):
+        body = ("Provenance: derived from a public robotics tutorial; compared question by "
+                "question with graded material: none match; privacy review before first push: pass")
+        code, _, _, text = self.go([pr(body=body)])
+        self.assertEqual(code, lib.EXIT_OK, text)
+
+    def test_public_repo_derived_with_match_is_refused(self):
+        body = ("Provenance: derived from course notes; compared question by question with "
+                "graded material: 1 match; privacy review before first push: pass")
+        self.assertRefused([pr(body=body)], "found a match")
+
+    def test_provenance_removed_before_second_read_is_refused(self):
+        self.assertRefused([pr(), pr(body="no line now")], "read 2: PR body has no 'Provenance:' line")
+
+    def test_visibility_lookup_gets_the_resolved_repo(self):
+        seen = []
+
+        def lookup(repo):
+            seen.append(repo)
+            return prov.Visibility(prov.PUBLIC, "public in a test")
+
+        self.go([pr()], repo=None, visibility=lookup)
+        self.assertEqual(seen, [REPO])
+
+    def test_pr_fields_include_body(self):
+        self.assertIn("body", lib.PR_FIELDS.split(","))
+
     # --- errors -----------------------------------------------------------
 
     def test_merge_command_failure(self):
@@ -368,6 +418,27 @@ class CliTest(unittest.TestCase):
         self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
         self.assertIn("VERDICT: DRY-RUN", proc.stdout)
         self.assertFalse([c for c in calls if c[:2] == ["pr", "merge"]])
+
+    def test_cli_refuses_public_pr_without_provenance(self):
+        # acme/demo is not in the workspace manifest, so it counts as public.
+        proc, calls = self.cli(pr(body="Refs demo#7"))
+        self.assertEqual(proc.returncode, 1, proc.stdout + proc.stderr)
+        self.assertIn("no 'Provenance:' line", proc.stdout)
+        self.assertIn("treated as public", proc.stdout)
+        self.assertFalse([c for c in calls if c[:2] == ["pr", "merge"]])
+
+    def test_cli_private_repo_from_manifest_skips_provenance(self):
+        # ops is private in repos.yaml; the stub gh answers for any repo.
+        with open(os.path.join(self.dir, "view.json"), "w") as f:
+            json.dump(pr(body=""), f)
+        env = dict(os.environ, FAKE_GH_DIR=self.dir,
+                   PATH=self.dir + os.pathsep + os.environ.get("PATH", ""))
+        proc = subprocess.run(
+            [sys.executable, MERGE, "7", "--repo", "nghiep-pham-ecosys/ops", "--wait-seconds", "0"],
+            capture_output=True, text=True, env=env, timeout=60,
+        )
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertIn("private in repos.yaml; provenance check skipped", proc.stdout)
 
     def test_cli_rejects_bad_number(self):
         proc = subprocess.run([sys.executable, MERGE, "0"], capture_output=True, text=True)

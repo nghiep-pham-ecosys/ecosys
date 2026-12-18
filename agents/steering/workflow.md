@@ -30,7 +30,7 @@ How work moves in this workspace. Details live in the skills named here.
 ## Ship (skill `ship`)
 
 1. Branch → PR with a conventional title → checks green (`ci-result`, `pr-title`).
-2. Merge only with `tools/ship/merge`: it refuses drafts, conflicts and red, pending or missing checks, reads checks twice, then squash-merges with `--match-head-commit`.
+2. Merge only with `tools/ship/merge`: it refuses drafts, conflicts, red, pending or missing checks and, in a public repo, a PR body without one `Provenance:` line; it reads twice, then squash-merges with `--match-head-commit`.
 3. Verify on `main` (CI green; deployed thing returns what it should).
 4. Done = verified, with an evidence link on the board item. Status is set by hand, never by a commit keyword.
 

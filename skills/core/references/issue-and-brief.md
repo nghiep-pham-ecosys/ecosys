@@ -79,6 +79,7 @@ Read first: CONTEXT.md · <repo>/CLAUDE.md · lessons for <areas>
 Done when: <copied from the issue, unchanged>
 Files in scope: <paths>
 Test: <copied from the repo's README or CI workflow; `just ci` only when the repo has a justfile>
+Provenance: public repo only. State `own work` or `derived from <generic source>`. If derived: before the first push, compare the work question by question with every graded item it could answer (any match → stop, return blocked) and run reviewer-privacy on the local commit; return the PR body's `Provenance:` line in the summary (skills/ship §1)
 Constraints: kill test processes by PID only, never `pkill -f`; public repo: Co-Authored-By is the only commit trailer
 Ending: commit `<type>: …` with body `Refs <repo>#<n>`; do NOT push, open PRs, merge, run workflows or open secret paths;
 return JSON {ready, blocked_reason, branch, commits, summary, followups, lessons}
