@@ -108,3 +108,51 @@ class HookCase(unittest.TestCase):
     def assertAllowed(self, key, **kw):
         code, err = run_hook(self.HOOK, key, **kw)
         self.assertEqual(code, 0, f"expected pass for {kw}; stderr={err!r}")
+
+
+# ---------------------------------------------------------------- working-rule hooks
+
+TOKEN_VARS = ("GH_TOKEN", "GITHUB_TOKEN")
+
+
+def run_clean(hook: str, payload: dict, env_extra: dict | None = None):
+    """Run a hook with a controlled environment: no token variables, no project dir, and
+    SHELL=/bin/sh (sh reads no profile, so shell-guard's token probe sees only env_extra).
+    Returns (exit code, stderr, stdout)."""
+    env = {k: v for k, v in os.environ.items()
+           if k not in ("CLAUDE_PROJECT_DIR", "CLAUDE_CODE_SHELL", "CLOCK_GUARD_NOW") + TOKEN_VARS}
+    env["SHELL"] = "/bin/sh"
+    env.update(env_extra or {})
+    proc = subprocess.run(
+        [sys.executable, os.path.join(HOOKS_DIR, hook)],
+        input=json.dumps(payload), capture_output=True, text=True, env=env, timeout=20,
+    )
+    return proc.returncode, proc.stderr, proc.stdout
+
+
+def make_workspace(base: str) -> dict:
+    """A synthetic workspace under base/home/projects/example-ws with git repos:
+    the root (public `ecosys`), projects/acme-pub (public), private/ops (private), a lane
+    worktree of the root, and a repo listed nowhere (projects/stray)."""
+    home = os.path.join(base, "home")
+    ws = os.path.join(home, "projects", "example-ws")
+    env = {**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.com",
+           "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.com", "HOME": home}
+    for d in ("projects/acme-pub", "private/ops", "projects/stray", ".tmp-session/wt"):
+        os.makedirs(os.path.join(ws, d), exist_ok=True)
+    with open(os.path.join(ws, "repos.yaml"), "w", encoding="utf-8") as fh:
+        fh.write("org: example-org\nrepos:\n"
+                 "  - { name: ecosys, path: ., visibility: public, area: ecosys, default_branch: main }\n"
+                 "  - { name: acme-pub, path: projects/acme-pub, visibility: public, area: lab, default_branch: main }\n"
+                 "  - { name: ops, path: private/ops, visibility: private, area: ecosys, default_branch: main }\n")
+    for d in (ws, os.path.join(ws, "projects", "acme-pub"), os.path.join(ws, "private", "ops"),
+              os.path.join(ws, "projects", "stray")):
+        subprocess.run(["git", "init", "-q", "-b", "main", d], check=True, env=env)
+        subprocess.run(["git", "-C", d, "commit", "-q", "--allow-empty", "-m", "init"], check=True, env=env)
+    lane = os.path.join(ws, ".tmp-session", "wt", "s1-lane-a")
+    subprocess.run(["git", "-C", ws, "worktree", "add", "-q", "-b", "lane-a", lane], check=True, env=env,
+                   capture_output=True)
+    ops_lane = os.path.join(ws, ".tmp-session", "wt", "s1-ops")
+    subprocess.run(["git", "-C", os.path.join(ws, "private", "ops"), "worktree", "add", "-q", "-b", "lane-b",
+                    ops_lane], check=True, env=env, capture_output=True)
+    return {"home": home, "ws": ws, "lane": lane, "ops_lane": ops_lane}

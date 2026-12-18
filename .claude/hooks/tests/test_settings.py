@@ -42,9 +42,34 @@ class SettingsTest(unittest.TestCase):
         (matcher,) = self.hook_matchers("workspace-boundary-guard.py")
         self.assertEqual(set(matcher.split("|")),
                          {"Read", "Grep", "Glob", "Edit", "Write", "MultiEdit", "NotebookEdit", "Bash"})
-        # It runs after the older guards, which keep their order.
+        # It runs after the older guards, which keep their order; the working-rule hooks follow it.
         scripts = [h["command"].rsplit("/", 1)[-1] for e in self.settings["hooks"]["PreToolUse"] for h in e["hooks"]]
-        self.assertEqual(scripts[-1], "workspace-boundary-guard.py")
+        self.assertEqual(scripts, ["ship-guard.py", "worktree-guard.py", "ship-guard.py", "secret-path-guard.py",
+                                   "public-safe-guard.py", "workspace-boundary-guard.py", "shell-guard.py",
+                                   "clock-guard.py", "claude-link-guard.py", "mail-guard.py"])
+
+    def test_working_rule_hooks(self):
+        self.assertEqual(self.hook_matchers("shell-guard.py"), ["Bash|Write"])
+        self.assertEqual(self.hook_matchers("clock-guard.py"), ["Write|Edit|MultiEdit|Bash"])
+        self.assertEqual(self.hook_matchers("claude-link-guard.py"), ["Bash|mcp__plugin_github_github__.*"])
+        self.assertEqual(self.hook_matchers("mail-guard.py"), ["mcp__claude_ai_Gmail__.*|mcp__gmail__.*"])
+        import re
+        for tool in ("mcp__claude_ai_Gmail__send_email", "mcp__gmail__send_message"):
+            self.assertTrue(re.fullmatch(self.hook_matchers("mail-guard.py")[0], tool), tool)
+
+    def test_session_start_warns_in_a_worktree(self):
+        (entry,) = self.settings["hooks"]["SessionStart"]
+        self.assertEqual(entry["matcher"], "startup|resume")
+        self.assertTrue(entry["hooks"][0]["command"].endswith("/.claude/hooks/session-start-check.py\"\"") or
+                        entry["hooks"][0]["command"].endswith("session-start-check.py"))
+
+    def test_workflow_asks_and_gmail_server_writes_are_denied(self):
+        self.assertIn("Workflow", self.settings["permissions"]["ask"])
+        deny = self.settings["permissions"]["deny"]
+        self.assertIn("mcp__gmail__send_message", deny)
+        # The Pro Desktop session loads these settings and uses the claude.ai Gmail connector:
+        # mail-guard only warns on it, and nothing denies it here.
+        self.assertFalse([d for d in deny if d.startswith("mcp__claude_ai_Gmail")])
 
     def test_mcp_merge_is_denied(self):
         deny = self.settings["permissions"]["deny"]
@@ -74,8 +99,11 @@ class SettingsTest(unittest.TestCase):
 
     def test_hook_scripts_exist(self):
         for script in ("ship-guard.py", "worktree-guard.py", "secret-path-guard.py", "public-safe-guard.py",
-                       "workspace-boundary-guard.py"):
-            self.assertTrue(os.path.isfile(os.path.join(HOOKS_DIR, script)), script)
+                       "workspace-boundary-guard.py", "shell-guard.py", "clock-guard.py", "claude-link-guard.py",
+                       "mail-guard.py", "session-start-check.py"):
+            path = os.path.join(HOOKS_DIR, script)
+            self.assertTrue(os.path.isfile(path), script)
+            self.assertTrue(os.access(path, os.X_OK), f"{script} is not executable")
 
 
 if __name__ == "__main__":

@@ -395,8 +395,13 @@ Each skill: `SKILL.md` ≤ ~150 lines, a description that names its triggers and
 | `worktree-guard` | `git worktree add` only with an absolute path under `.tmp-session/wt/` |
 | `public-safe-guard` (PreToolUse Write/Edit/MultiEdit/NotebookEdit/Bash) | on files, commits, PR titles/bodies and issue text in **public** repos: block names in the local denylist (§10.2) |
 | `workspace-boundary-guard` (PreToolUse Read/Grep/Glob/Edit/Write/MultiEdit/NotebookEdit/Bash) | block paths in another project folder under `~/projects` (outside the workspace root) and searches started at `/`, `/home`, `~` or `~/projects` |
+| `shell-guard` (PreToolUse Bash/Write) | block a merge tool call whose verdict or exit status is lost, a main-session `cd` into `.tmp-session/wt/`, git/gh against the org while `GH_TOKEN` is set, zsh word-split slips, `pgrep -f`/`pkill -f`, nested `flock`, background watchers without `timeout`, scratch files named after a standard module, `rm -r` of `.tmp-session` or a scratchpad |
+| `clock-guard` (PreToolUse Write/Edit/MultiEdit/Bash) | block a done-line time in the day's list later than the clock |
+| `claude-link-guard` (PreToolUse Bash, GitHub MCP tools) | block claude.ai links in commits, PR, issue and release text of **public** repos |
+| `mail-guard` (PreToolUse Gmail MCP tools) | block write tools of Google's Gmail MCP server; warn on write tools and connecting of the claude.ai Gmail connector (allowed only in the Pro Desktop session with Nghiep's approval) |
+| `session-start-check` (SessionStart) | warn when a session starts inside a worktree |
 
-Each hook has tests built from real payload fixtures (one block case, one near-miss pass case), run in `ecosys` CI.
+Each hook has tests built from real payload fixtures or synthetic workspaces (block cases and near-miss pass cases), run in `ecosys` CI. The working-rule hooks (shell, clock, link, mail) fail open on an internal error; details in `.claude/hooks/README.md`.
 
 `.claude/settings.json` (root):
 

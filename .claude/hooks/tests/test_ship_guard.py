@@ -4,7 +4,7 @@ import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from _harness import LANE, PROJECT, HookCase  # noqa: E402
+from _harness import LANE, PROJECT, HookCase, run_hook  # noqa: E402
 
 
 class ShipGuardLaneTest(HookCase):
@@ -376,3 +376,24 @@ class ShipGuardEveryoneTest(HookCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ShipGuardMainSessionHintTest(HookCase):
+    """A main session counted as a lane only by its folder gets told how to get out (ecosys#143, WP2)."""
+
+    HOOK = "ship-guard.py"
+
+    def test_shell_left_in_a_worktree(self):
+        err = self.assertBlocked("main-bash", command="git push -u origin feat/1-x", cwd=LANE,
+                                 contains="Main session: the shell sits in")
+        import _guardlib as g
+        self.assertIn(f"`cd {g.workspace_root(PROJECT)}`", err)
+        err = self.assertBlocked("main-bash", command="tools/ship/merge 3", cwd=LANE, contains="lone `cd")
+
+    def test_command_that_moves_into_a_worktree(self):
+        self.assertBlocked("main-bash", command=f"git -C {LANE} push", contains="Push from the main clone")
+
+    def test_subagents_get_no_hint(self):
+        code, err = run_hook(self.HOOK, "sub-wt-bash", command="git push")
+        self.assertEqual(code, 2)
+        self.assertNotIn("Main session", err)
