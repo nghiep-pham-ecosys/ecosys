@@ -1,0 +1,63 @@
+#!/usr/bin/env python3
+"""Lint the lesson logs: every lesson names a real guard (P7, skill `lessons` §5).
+
+Usage:
+  tools/lessons/check [--log PATH] [--guards PATH] [--gaps PATH] [--root PATH] [--quiet]
+
+Reads skills/lessons/lessons.md and skills/lessons/guards.md. Fails when a lesson seen on 2+ dates has a text-only
+guard (skill, ritual, runbook, memory, checklist, template, none) and is not listed in
+tools/lessons/known-gaps.yaml; when a guard names a path in this repo that does not exist; when a guards.md entry
+has no machine guard; when `not automatable` has no reason. Warns on a text-only guard seen once and on a pending
+guard seen twice. Guard grammar: see tools/lessons/_lessonslib.py.
+--quiet prints failures and the summary only.
+Exit codes: 0 ok (warnings allowed), 1 failures, 2 unreadable input.
+"""
+
+from __future__ import annotations
+
+import argparse
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import _lessonslib as ll  # noqa: E402
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("--root", type=Path, default=ROOT, help="repo root that guard paths are checked against")
+    ap.add_argument("--log", type=Path, help="lesson log (default <root>/skills/lessons/lessons.md)")
+    ap.add_argument("--guards", type=Path, help="guarded lessons (default <root>/skills/lessons/guards.md)")
+    ap.add_argument("--gaps", type=Path, help="known gaps (default <root>/tools/lessons/known-gaps.yaml)")
+    ap.add_argument("--quiet", action="store_true", help="print failures and the summary only")
+    args = ap.parse_args(argv)
+    root = args.root
+    log = args.log or root / "skills" / "lessons" / "lessons.md"
+    guards = args.guards or root / "skills" / "lessons" / "guards.md"
+    gaps = args.gaps or root / "tools" / "lessons" / "known-gaps.yaml"
+    if not log.is_file():
+        print(f"lessons-check: {log} not found", file=sys.stderr)
+        return 2
+    try:
+        result = ll.run(root, log, guards, gaps)
+    except (OSError, ValueError, ll.yaml.YAMLError) as exc:
+        print(f"lessons-check: cannot read input: {exc}", file=sys.stderr)
+        return 2
+    for finding in result.findings:
+        if args.quiet and finding.level != ll.FAIL:
+            continue
+        print(finding.render())
+    c = result.counts
+    fails = sum(1 for f in result.findings if f.level == ll.FAIL)
+    warns = sum(1 for f in result.findings if f.level == ll.WARN)
+    print(f"lessons-check: {c.get('lessons', 0)} lessons: {c.get('guarded', 0)} machine-guarded, "
+          f"{c.get('pending', 0)} pending, {c.get('not-automatable', 0)} not automatable, "
+          f"{c.get('text-only', 0)} text-only ({c.get('known-gaps', 0)} known gaps), {c.get('retired', 0)} retired; "
+          f"{fails} failures, {warns} warnings")
+    return 1 if result.failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

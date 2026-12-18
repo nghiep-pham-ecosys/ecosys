@@ -278,8 +278,9 @@ class FilesTest(ShellGuardBase):
 
 
 class NotesTest(ShellGuardBase):
-    def test_plain_gh_issue_view_warns(self):
-        self.assertWarned(self.bash("gh issue view 12 -R example-org/ecosys"), "--json")
+    def test_plain_gh_issue_view_passes_quietly(self):
+        # The lesson behind the old warning is retired: gh 2.103.3 reads plain `gh issue view` again.
+        self.assertAllowed(self.bash("gh issue view 12 -R example-org/ecosys"))
         self.assertAllowed(self.bash("gh issue view 12 --json title,body,comments"))
 
 

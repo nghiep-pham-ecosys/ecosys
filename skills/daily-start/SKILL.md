@@ -65,7 +65,8 @@ Gather in parallel, then write one short block per section, in this order:
    2026-12-15: the merged weekly content PR is the approval) and the run and post link are reported:
    `gh workflow run publish.yml -R <org>/lab-to-prod -f event=daily`. A dispatch skips every channel already in
    `published.json`, so it never posts twice. Check the days before today in the same week too: a missed day is
-   reported the same way.
+   reported the same way. Start with `python tools/post_status.py --days 3 --fetch` in lab-to-prod: it exits 1 and
+   names the record or dispatch step for each approved post with no record on a channel (lab-to-prod#113).
    X (`x_manual`) is posted by the main session through Claude in Chrome, not by Claude Chat (Nghiep, 2026-11-24).
    The text, image and alt text come from the merged `x-schedule.md`, which Nghiep approved in the weekly content PR.
    Steps, from the lab-to-prod root: `python tools/state_sync.py pull`, `python -m publish.record_manual check --key <date> --channel x` and a search of the live profile; post

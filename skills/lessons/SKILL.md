@@ -6,7 +6,7 @@ description: The lesson log of the nghiep-pham-ecosys workspace. Write one rule 
 # lessons
 
 Log: [`lessons.md`](lessons.md) for public-safe lessons, `private/ops/lessons.md` for personal ones. Each entry is
-**one rule**, not an incident diary.
+**one rule**, not an incident diary. Lessons a merged guard now blocks live in [`guards.md`](guards.md).
 
 | Section in the log | Read before |
 |---|---|
@@ -19,6 +19,7 @@ Log: [`lessons.md`](lessons.md) for public-safe lessons, `private/ops/lessons.md
 ## 1. Read first
 
 - Before changing an area, read its section above, in both logs.
+- Before changing a hook, a tool or a check, read the `guards.md` entries that name it.
 - At session start (`session` step 4): the sections for the agreed items, plus `.tmp-session/lessons-pending.md` if
   the last session left one.
 - A lesson that conflicts with the current request → raise it with Nghiep first. Do not skip it quietly.
@@ -48,13 +49,24 @@ lessons in their result JSON (`lessons` field) and the orchestrator writes them.
 - Guard: <kind> <target>
 ```
 
-`Guard:` is required. It says what stops the mistake next time (P7, "guards over good intentions"):
+`Guard:` is required. It says what stops the mistake next time (P7, "guards over good intentions"). It starts with
+its kind; several clauses are joined with `;`, and the PR goes after the target:
 
 | Guard value | When |
 |---|---|
 | `hook <path>` · `ci <workflow/job>` · `test <path>` · `tool <path>` | a machine already blocks it; the path exists on `main` |
-| `pending <repo>#<n>` | the guard is planned; the issue exists and is on the board |
-| `none: judgement <why>` · `none: external <why>` · `none: one-off <why>` | nothing mechanical can catch it; reason of 3+ words |
+| `<kind> <repo> <path>` (for example `tool lab-to-prod tools/post_status.py`) | the same, in another repo |
+| `pending <repo>#<n>` | the guard is planned; the issue or PR exists and is on the board |
+| `not automatable — <reason>` | nothing mechanical can catch it (judgement, an external web page, the harness); reason of 3+ words. The older `none: judgement/external/one-off <why>` still counts |
+| `text <where>` | only a skill, ritual, runbook, template, memory note or checklist holds the rule |
+
+`tools/lessons/check` (in `just ci` and CI) lints both logs:
+
+- a `text` guard (or anything that is not one of the kinds above) with **2+ dates** in Seen fails, unless
+  `tools/lessons/known-gaps.yaml` lists the lesson with its follow-up issue; with one date it warns;
+- a path named for this repo must exist, so a removed hook or test fails the entry that cites it;
+- `not automatable` without a reason fails; a `pending` guard seen twice warns;
+- a known gap whose lesson no longer fails must leave `known-gaps.yaml` in the same PR.
 
 Rules for entries:
 
@@ -79,18 +91,22 @@ A lesson that can be checked by a machine is the best kind.
 
 1. A test, CI check, hook or lint rule is possible and in scope of the current PR → build it now, and set `Guard:` to it.
 2. Out of scope → propose an issue (ask Nghiep, `core` §6) and set `Guard: pending <repo>#<n>`.
-3. **A lesson seen again** (a second `Seen` line) whose mistake a machine can detect → the guard is built in this
-   session or gets a `pending` issue on next week's board. Adding another `Seen` line alone is not enough. Only
-   `none:` entries may simply collect `Seen` lines.
+3. **A lesson seen again** (a second date in `Seen`) whose mistake a machine can detect → the guard is built in this
+   session or gets a `pending` issue on next week's board. Adding another `Seen` line alone is not enough, and the
+   lint fails it. When neither fits today, add the lesson to `tools/lessons/known-gaps.yaml` with the issue to open,
+   so the gap stays visible and counted. Only `not automatable` entries may simply collect `Seen` lines.
 4. When a merged guard blocks the **whole class** of the mistake (not just one case), move the entry to
-   `skills/lessons/guards.md` (create the file on first use) in the same PR, with the guard path, and name the guard
-   in the commit message. The skill text that described the rule shrinks to one line naming the guard.
-5. Before loosening or removing a guard, read its entry in `guards.md`.
+   [`guards.md`](guards.md) in the same PR: keep its rule, Why and Seen, and write a Guard that names the file, the
+   test and the PR. Name the guard in the commit message. The skill text that described the rule shrinks to one line
+   naming the guard. A lesson that no longer applies goes to the "Retired" section of `guards.md` with a
+   `- Retired: <date> <reason>` line instead of a Guard.
+5. Before loosening or removing a guard, read its entry in `guards.md`. The lint fails when a guard path it names
+   is gone.
 
 ## 6. End of session
 
 In `session` End step 3: move `.tmp-session/lessons-pending.md` into the right log and section. Check each entry has
-a valid `Guard:`. Scan the session for mistakes that have no entry yet. Note in the memory block: "lessons: X new,
+a valid `Guard:` and run `just lessons-check`. Scan the session for mistakes that have no entry yet. Note in the memory block: "lessons: X new,
 Y became guards".
 
 ## Maintenance

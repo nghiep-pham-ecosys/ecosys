@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """shell-guard: PreToolUse hook for Bash and Write. Repeated shell and session
-mistakes from the lesson log (skills/lessons/lessons.md), turned into checks.
+mistakes from the lesson log (now in skills/lessons/guards.md), turned into checks.
 
 Blocks (exit 2):
 - merge verdict: `tools/ship/merge` or `stack-merge` whose VERDICT line is
@@ -37,8 +37,6 @@ Warns (exit 0 with a note), because a false positive would cost more than
 the slip:
 - `rm` of a session scratch file (`lessons-pending.md`, `VIEC-HOM-NAY*.md`,
   `checklist*.md`, `drafts.md` in `.tmp-session/`): read it first.
-- plain `gh issue view` without `--json` (gh 2.103 reads it again; `--json`
-  keeps the output stable).
 
 Relative words are judged in their own command's folder (the payload cwd
 moved by each literal cd before it), the command word and option words are
@@ -713,17 +711,6 @@ def file_reasons(payload, infos, project, home):
     return None, notes
 
 
-def gh_issue_view_note(infos):
-    for info in infos:
-        gh = g.gh_parts(info["core"])
-        if gh and str(gh[0]) == "issue" and str(gh[1]) == "view" and not any(
-                str(a) == "--json" or str(a).startswith("--json=") or str(a) in ("--web", "-w")
-                for a in gh[2]):
-            return ("plain `gh issue view` failed on these repos while it asked for Projects (classic) cards; add "
-                    "`--json title,body,comments` for stable output (lesson: Read issues with `gh issue view --json`)")
-    return None
-
-
 # ---------------------------------------------------------------- entry
 
 
@@ -751,9 +738,6 @@ def check_bash(payload, project, home):
     reason, notes = file_reasons(payload, infos, project, home)
     if reason:
         return reason, notes
-    note = gh_issue_view_note(infos)
-    if note:
-        notes.append(note)
     return None, notes
 
 

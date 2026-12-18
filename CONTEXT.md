@@ -83,7 +83,7 @@ Rules: `agents/steering/data-rules.md`. Writing guide: `docs/standards/public-sa
 | Board snapshot for Claude Chat | `private/ops/plan/board.md` (`just board-export`, written at session end) |
 | Scheduled tasks | `private/ops/automations.md` |
 | Session history and memory | `private/ops/sessions/`, `private/ops/memory.md` |
-| Lessons (public-safe) | `skills/lessons/lessons.md` |
+| Lessons (public-safe) | `skills/lessons/lessons.md`; guarded and retired ones in `skills/lessons/guards.md` |
 | Lessons (personal) | `private/ops/lessons.md` |
 | Names that must never appear in public | `private/ops/boundaries.md` + local denylist |
 | Board items and their status | org GitHub Project "Ecosys board" (private) |
