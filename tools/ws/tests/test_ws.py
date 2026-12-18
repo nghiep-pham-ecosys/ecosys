@@ -166,7 +166,7 @@ class ManifestTests(unittest.TestCase):
         self.assertEqual(m.repos[0].required_checks, ())
 
     def test_rejects_bad_required_checks(self):
-        for bad in ("ci-result", ["ok", ""], ["a,b"], ["x", "x"], [3], None):
+        for bad in ("ci-result", ["ok", ""], ["a,b"], ["x", "x"], [3], None, ["a: b"], ["{x}"], ["y}"]):
             with self.subTest(value=bad), self.assertRaises(ws.ManifestError):
                 ws.parse_manifest(self.base(required_checks=bad))
 

@@ -542,6 +542,31 @@ class GuardTest(unittest.TestCase):
         self.assertEqual(code, lib.EXIT_REFUSED)
         self.assertIn("head moved between reads", text)
 
+    def test_wait_head_move_with_pending_checks_says_head_moved(self):
+        busy = [run("ci-result", status="QUEUED")]
+        code, gh, clock, text = self.go([pr(), pr(headRefOid=SHA2, statusCheckRollup=busy)], wait=True)
+        self.assertEqual(code, lib.EXIT_REFUSED, text)
+        self.assertIn(f"head moved between reads ({SHA[:7]} -> {SHA2[:7]})", text)
+        self.assertNotIn("gave up", text)
+        self.assertEqual(clock.sleeps, [20.0])
+        self.assertEqual(gh.merge_calls, [])
+
+    def test_head_move_while_waiting_is_refused(self):
+        busy = green() + [run("slow", status="QUEUED")]
+        views = [pr(statusCheckRollup=busy), pr(headRefOid=SHA2), pr(headRefOid=SHA2)]
+        code, gh, clock, text = self.go(views, wait=True, poll_seconds=30)
+        self.assertEqual(code, lib.EXIT_REFUSED, text)
+        self.assertIn(f"head moved while waiting ({SHA[:7]} -> {SHA2[:7]})", text)
+        self.assertEqual(clock.sleeps, [30])
+        self.assertEqual(gh.merge_calls, [])
+
+    def test_read_2_refusal_before_the_deadline_has_no_timeout_prefix(self):
+        later = [run("hook-tests", "FAILURE"), run("ci-result"), run("pr-title", workflow="pr-title")]
+        code, _, _, text = self.go([pr(), pr(statusCheckRollup=later)], wait=True)
+        self.assertEqual(code, lib.EXIT_REFUSED)
+        self.assertIn("read 2: failing checks", text)
+        self.assertNotIn("gave up", text)
+
     def test_without_wait_pending_refuses_at_once(self):
         busy = green() + [run("slow", status="QUEUED")]
         code, _, clock, text = self.go([pr(statusCheckRollup=busy)])
@@ -578,6 +603,13 @@ class GuardTest(unittest.TestCase):
                                     wait=True)
         self.assertEqual(code, lib.EXIT_REFUSED)
         self.assertEqual(clock.sleeps, [])
+
+    def test_bare_link_without_path_is_refused(self):
+        for bare in ("https://claude" + ".ai", "http://www.claude" + ".ai.", "see HTTPS://Claude" + ".AI today"):
+            with self.subTest(bare=bare):
+                code, _, _, text = self.go([pr(body=f"Provenance: own work\n{bare}")])
+                self.assertEqual(code, lib.EXIT_REFUSED, text)
+                self.assertIn("PR body holds a claude.ai link", text)
 
     def test_private_repo_allows_a_link(self):
         code, _, _, text = self.go([pr(body=f"Notes {LINK}")], visibility=self.private)
@@ -650,7 +682,7 @@ class RequiredChecksManifestTest(unittest.TestCase):
         self.assertIsNone(prov.repo_required_checks("example-org/acme-new", self.root).names)
 
     def test_bad_required_checks_make_the_manifest_unreadable(self):
-        for bad in ("ci-result", "[ci-result, '']", "[ci-result, ci-result]", "['a,b']", "[1]"):
+        for bad in ("ci-result", "[ci-result, '']", "[ci-result, ci-result]", "['a,b']", "[1]", "['a: b']"):
             with self.subTest(bad=bad):
                 self.manifest("  - { name: acme-blog, path: projects/acme-blog, visibility: public, "
                               f"area: content, default_branch: main, required_checks: {bad} }}\n")

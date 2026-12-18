@@ -163,14 +163,17 @@ def _check_interview_fields(where: str, rec: dict, today: dt.date,
     if delivery is not None and delivery not in DELIVERY:
         errs.append(f"{where}: delivery must be one of {', '.join(DELIVERY)}, got {delivery!r}")
     prep = rec.get("prep")
+    prep_ok = False
     if isinstance(prep, str) and prep.strip():
         pp = Path(prep.strip())
         if pp.is_absolute() or ".." in pp.parts:
             errs.append(f"{where}: prep must be a path inside the data folder, got {prep!r}")
-        elif data_dir is not None and not (Path(data_dir) / pp).is_file():
-            errs.append(f"{where}: prep file {prep} does not exist next to the data file")
+        else:
+            prep_ok = True
     if stage in TERMINAL:
         return errs, warns
+    if prep_ok and data_dir is not None and not (Path(data_dir) / prep.strip()).is_file():
+        errs.append(f"{where}: prep file {prep} does not exist next to the data file")
 
     try:
         day = parse_date(rec.get("interview_on"))

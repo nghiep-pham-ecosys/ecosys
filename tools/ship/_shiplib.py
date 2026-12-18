@@ -41,7 +41,11 @@ DEFAULT_WAIT_SECONDS = 20.0
 DEFAULT_WAIT_TIMEOUT = 1800.0  # --wait gives up after 30 min
 DEFAULT_POLL_SECONDS = 30.0
 # A claude.ai link (a session URL) never reaches a public repo (spec §10.2).
-CLAUDE_LINK_RE = re.compile(r"claude\.ai/", re.IGNORECASE)
+# A path after the domain, or a bare URL with a scheme (any subdomain); the
+# word alone in plain text ("claude.ai here") is allowed.
+CLAUDE_LINK_RE = re.compile(
+    r"claude\.ai/|https?://(?:[a-z0-9-]+\.)*claude\.ai\b", re.IGNORECASE
+)
 RUN_ID_RE = re.compile(r"/actions/runs/(\d+)")
 # Squash-message settings that do not copy the commit messages into main.
 SQUASH_SAFE = {"PR_BODY", "BLANK"}
@@ -466,12 +470,25 @@ def merge(
             sleep(poll_seconds)
             return True
 
-        def timed_out() -> str:
-            return f"gave up after {timeout:g} s of waiting: " if wait else ""
+        def timed_out(a: Assessment) -> str:
+            if wait and a.can_wait() and clock() >= deadline:
+                return f"gave up after {timeout:g} s of waiting: "
+            return ""
 
+        wait_sha = ""  # the head seen on the first look; a push while waiting refuses
         while True:
             first_pr = read_pr(runner, sleep, number, repo, retry_seconds)
             first = assess(first_pr, required, provenance)
+            if wait and first.sha:
+                if not wait_sha:
+                    wait_sha = first.sha
+                elif first.sha != wait_sha:
+                    verdict(
+                        "REFUSED", target,
+                        f"head moved while waiting ({wait_sha[:7]} -> {first.sha[:7]}); "
+                        "run the merge tool again for the new head",
+                    )
+                    return EXIT_REFUSED
             if provenance:
                 link = commit_link_reason(first_pr)
                 if link:
@@ -479,7 +496,7 @@ def merge(
             if first.reasons:
                 if first.can_wait() and keep_waiting(first, "; ".join(first.reasons)):
                     continue
-                return refuse(timed_out() if first.can_wait() else "", first)
+                return refuse(timed_out(first), first)
             say(
                 f"read 1: {target} head {first.sha[:7]}, {len(first.checks)} checks green; "
                 f"reading again in {wait_seconds:g} s"
@@ -488,17 +505,16 @@ def merge(
             sleep(wait_seconds)
             second_pr = read_pr(runner, sleep, number, repo, retry_seconds)
             second = assess(second_pr, required, provenance)
-            if second.reasons:
-                if (second.sha == first.sha and second.can_wait()
-                        and keep_waiting(second, "read 2: " + "; ".join(second.reasons))):
-                    continue
-                return refuse("read 2: " + (timed_out() if second.can_wait() else ""), second)
             if second.sha != first.sha:
                 verdict(
                     "REFUSED", target,
                     f"head moved between reads ({first.sha[:7]} -> {second.sha[:7]})",
                 )
                 return EXIT_REFUSED
+            if second.reasons:
+                if second.can_wait() and keep_waiting(second, "read 2: " + "; ".join(second.reasons)):
+                    continue
+                return refuse("read 2: " + timed_out(second), second)
             if second.fingerprint() != first.fingerprint():
                 change = "checks changed between reads: " + diff_checks(first, second)
                 if keep_waiting(second, change):

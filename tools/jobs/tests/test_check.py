@@ -154,6 +154,14 @@ class InterviewGuardTests(unittest.TestCase):
         errors, _ = jl.validate([self.booked(level="mid", prep="notes/missing.md")], TODAY, data_dir=self.dir)
         self.assertTrue(any("prep file notes/missing.md does not exist" in e for e in errors), errors)
 
+    def test_missing_prep_file_on_a_closed_record_is_ignored(self):
+        rows = [rec(5, stage="rejected", closed_reason="no", prep="old-prep.md"),
+                rec(6, stage="ghosted", closed_reason="no reply", prep="gone.md")]
+        errors, _ = jl.validate(rows, TODAY, data_dir=self.dir)
+        self.assertEqual(errors, [])
+        errors, _ = jl.validate([rec(7, prep="gone.md")], TODAY, data_dir=self.dir)
+        self.assertTrue(any("prep file gone.md does not exist" in e for e in errors), errors)
+
     def test_prep_path_must_stay_in_the_data_folder(self):
         for bad in ("../elsewhere.md", "/tmp/x.md"):
             errors, _ = jl.validate([rec(1, prep=bad)], TODAY, data_dir=self.dir)

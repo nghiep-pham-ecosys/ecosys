@@ -30,7 +30,7 @@ REQUIRED_KEYS = ("name", "path", "visibility", "area", "default_branch")
 # requires for this repo (a YAML list; default ci-result and pr-title). Write it
 # last in the flow mapping: the public-safe-guard hook splits the line on commas.
 OPTIONAL_KEYS = ("required_checks",)
-CHECK_NAME_RE = re.compile(r"^[^,\n\r]+$")
+CHECK_NAME_RE = re.compile(r"^[^,:{}\n\r]+$")
 VISIBILITIES = ("public", "private")
 # Private overlay manifest, relative to the workspace root. It is read only when
 # it exists (it lives in the private ops repo, which may not be cloned yet).
@@ -177,7 +177,7 @@ def parse_manifest(data: object, *, private_manifest: bool = False) -> Manifest:
 
 
 def _required_checks(raw: dict, where: str) -> tuple[str, ...] | None:
-    """The optional required_checks list: unique non-empty names without commas."""
+    """The optional required_checks list: unique non-empty names without , : { }."""
     if "required_checks" not in raw:
         return None
     value = raw["required_checks"]
