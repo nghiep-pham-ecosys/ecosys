@@ -2,6 +2,15 @@
 
 Deterministic, stdlib + PyYAML only, no LLM. The tool reads the data file and
 never writes it. Spec: docs/spec.md section 5.2.
+
+Guards added in ecosys#142:
+- a booked interview (an open record with interview_on today or later) needs
+  `level` and a prep file (`prep`, or interview-<id>-*.md next to the data);
+- an e-mail application from DELIVERY_FROM on needs `delivery`; open records
+  still `unconfirmed` or `bounced` are listed in DELIVERY TO CONFIRM;
+- every section header carries its row count and the report ends with an END
+  line, so a cut copy (head, tail, grep) shows that rows are missing;
+- dropped() and lookup() answer "did we already apply, withdraw or skip this?".
 """
 
 from __future__ import annotations
@@ -36,11 +45,26 @@ REQUIRED = (
 )
 OPTIONAL = (
     "history", "source", "link", "follow_up_on", "interview_on",
-    "closed_reason", "hold_close", "hold_14d",
+    "closed_reason", "hold_close", "hold_14d", "level", "prep", "delivery",
 )
 DATE_FIELDS = ("applied_on", "last_contact_on", "follow_up_on")
 TEXT_FIELDS = ("company", "role", "channel", "pay", "cv", "next", "notes",
-               "source", "link", "closed_reason", "hold_close", "hold_14d")
+               "source", "link", "closed_reason", "hold_close", "hold_14d",
+               "level", "prep", "delivery")
+# The level of the role as read in the job post, checked before an interview
+# is accepted (private jobs/strategy.md §3). senior gets a warning.
+LEVELS = ("mid", "senior-confirmed-mid", "senior")
+# Whether an e-mailed application reached the inbox (check for a bounce
+# 5-10 min after sending).
+DELIVERY = ("unconfirmed", "delivered", "bounced")
+OPEN_DELIVERY = ("unconfirmed", "bounced")
+# E-mail applications sent on or after this day must carry `delivery`
+# (the rule starts after the data that predates it).
+DELIVERY_FROM = dt.date(2026, 12, 19)
+EMAIL_RE = re.compile(r"\b(e-?mail|mail)\b", re.IGNORECASE)
+# Sections in report order; --section takes these keys.
+SECTIONS = ("closures", "followups", "prep", "delivery", "next", "stages")
+DROPPED_STAGES = ("withdrawn", "declined", "skipped")
 # Days without contact before an applied/screen row is proposed as ghosted.
 # Changed from 14 to 30 on 2026-11-12: foreign employers reply slowly.
 CLOSURE_DAYS = 30
@@ -108,9 +132,86 @@ def label(rec: dict, width: int = 70) -> str:
 
 # ---------- validation ----------
 
+def find_prep(rec: dict, data_dir: Path | None) -> Path | None:
+    """The prep file of a record: its `prep` path, else interview-<id>-*.md, in data_dir."""
+    if data_dir is None:
+        return None
+    named = str(rec.get("prep") or "").strip()
+    if named:
+        path = Path(data_dir) / named
+        return path if path.is_file() else None
+    matches = sorted(Path(data_dir).glob(f"interview-{rec.get('id')}-*.md"))
+    return matches[0] if matches else None
+
+
+def is_email(rec: dict) -> bool:
+    return bool(EMAIL_RE.search(str(rec.get("channel") or "")))
+
+
+def _check_interview_fields(where: str, rec: dict, today: dt.date,
+                            data_dir: Path | None) -> tuple[list[str], list[str]]:
+    errs: list[str] = []
+    warns: list[str] = []
+    stage = rec.get("stage")
+    level = rec.get("level")
+    if level is not None and level not in LEVELS:
+        errs.append(f"{where}: level must be one of {', '.join(LEVELS)}, got {level!r}")
+    elif level == "senior":
+        warns.append(f"{where}: level senior: confirm the role fits the target level before the "
+                     "interview (private jobs/strategy.md §3)")
+    delivery = rec.get("delivery")
+    if delivery is not None and delivery not in DELIVERY:
+        errs.append(f"{where}: delivery must be one of {', '.join(DELIVERY)}, got {delivery!r}")
+    prep = rec.get("prep")
+    prep_ok = False
+    if isinstance(prep, str) and prep.strip():
+        pp = Path(prep.strip())
+        if pp.is_absolute() or ".." in pp.parts:
+            errs.append(f"{where}: prep must be a path inside the data folder, got {prep!r}")
+        else:
+            prep_ok = True
+    if stage in TERMINAL:
+        return errs, warns
+    if prep_ok and data_dir is not None and not (Path(data_dir) / prep.strip()).is_file():
+        errs.append(f"{where}: prep file {prep} does not exist next to the data file")
+
+    try:
+        day = parse_date(rec.get("interview_on"))
+    except ValueError:
+        day = None  # reported by validate()
+    if day is not None and day >= today:
+        if level is None:
+            errs.append(f"{where}: interview booked for {day} but 'level' is missing "
+                        f"({', '.join(LEVELS)}): check the level in the job post first")
+        if data_dir is not None and find_prep(rec, data_dir) is None and not (
+                isinstance(prep, str) and prep.strip()):
+            errs.append(f"{where}: interview booked for {day} but no prep file: write "
+                        f"interview-{rec.get('id')}-<slug>.md next to the data file (or set 'prep') "
+                        "in the same turn the interview is booked")
+    elif stage == "interview":
+        missing = [k for k in ("interview_on", "level") if rec.get(k) is None]
+        if missing:
+            warns.append(f"{where}: stage interview without {' and '.join(missing)}: "
+                         "add them when the interview is booked")
+
+    try:
+        applied = parse_date(rec.get("applied_on"))
+    except ValueError:
+        applied = None
+    if (is_email(rec) and stage not in ("lead", "skipped") and applied is not None
+            and applied >= DELIVERY_FROM and delivery is None):
+        errs.append(f"{where}: applied by e-mail on {applied} but 'delivery' is missing "
+                    f"({', '.join(DELIVERY)}): check for a bounce 5-10 min after sending")
+    return errs, warns
+
+
 def validate(records: list[Any], today: dt.date,
-             skipped: list[Any] | None = None) -> tuple[list[str], list[str]]:
-    """Return (errors, warnings). Errors make the tool exit 1."""
+             skipped: list[Any] | None = None,
+             data_dir: Path | None = None) -> tuple[list[str], list[str]]:
+    """Return (errors, warnings). Errors make the tool exit 1.
+
+    data_dir (the folder of the data file) enables the prep file checks.
+    """
     errors: list[str] = []
     warnings: list[str] = []
     seen: dict[int, int] = {}
@@ -180,6 +281,10 @@ def validate(records: list[Any], today: dt.date,
 
         if "history" in rec:
             errors.extend(_check_history(where, rec.get("history"), stage))
+        if stage in STAGES:
+            errs, warns = _check_interview_fields(where, rec, today, data_dir)
+            errors.extend(errs)
+            warnings.extend(warns)
 
     if skipped is not None:
         errors.extend(_check_skipped(skipped, seen))
@@ -343,9 +448,90 @@ def stage_counts(records: list[dict]) -> Counter:
     return Counter(r.get("stage") for r in records if isinstance(r, dict))
 
 
+def to_confirm(records: list[dict]) -> list[dict]:
+    """Open records whose e-mailed application is unconfirmed or bounced."""
+    rows = [r for r in records
+            if r.get("stage") not in TERMINAL and r.get("delivery") in OPEN_DELIVERY]
+    rows.sort(key=lambda r: (r.get("delivery") != "bounced", r["id"]))
+    return rows
+
+
+def _rows(n: int) -> str:
+    return f"{n} row" if n == 1 else f"{n} rows"
+
+
+def build_sections(records: list[dict], today: dt.date, close_after_days: int = CLOSURE_DAYS,
+                   data_dir: Path | None = None) -> list[tuple[str, list[str], int]]:
+    """[(key, lines with the header first, row count)] in report order."""
+    out: list[tuple[str, list[str], int]] = []
+
+    proposed, held = closures(records, today, close_after_days)
+    lines = [f"{closure_title(close_after_days)} · {len(proposed)} proposed, {len(held)} held"]
+    if not proposed and not held:
+        lines.append("  (none)")
+    for rec, days, basis in proposed:
+        lines.append(f"  {label(rec)} · {rec['stage']} · last contact {basis} · {days} days")
+    for rec in held:
+        lines.append(f"  held  {label(rec)} · {HOLD_FIELD}: {hold_reason(rec)}")
+    out.append(("closures", lines, len(proposed) + len(held)))
+
+    monday, sunday = week_bounds(today)
+    fu = followups(records, today)
+    lines = [f"FOLLOW-UPS DUE THIS WEEK ({monday} to {sunday}, plus overdue) · {_rows(len(fu))}"]
+    if not fu:
+        lines.append("  (none)")
+    for rec, due, overdue in fu:
+        flag = "OVERDUE " if overdue else ""
+        lines.append(f"  {flag}{due} {label(rec)} · next: {rec.get('next', '')}")
+    out.append(("followups", lines, len(fu)))
+
+    prep = interview_prep(records, today)
+    past = stale_interviews(records, today)
+    lines = [f"INTERVIEW PREP (within 48h: {today} to {today + dt.timedelta(days=PREP_DAYS)}) · "
+             f"{_rows(len(prep) + len(past))}"]
+    if not prep and not past:
+        lines.append("  (none)")
+    for rec, when in prep:
+        found = find_prep(rec, data_dir)
+        prep_text = found.name if found else ("MISSING" if data_dir is not None else "?")
+        lines.append(f"  {when} {label(rec)} · {rec['stage']} · level {rec.get('level') or 'MISSING'}"
+                     f" · prep {prep_text}")
+    for rec in past:
+        lines.append(f"  past  {rec.get('interview_on')} {label(rec)} · stage still {rec['stage']}: update it")
+    out.append(("prep", lines, len(prep) + len(past)))
+
+    conf = to_confirm(records)
+    lines = [f"DELIVERY TO CONFIRM (e-mailed applications not confirmed delivered) · {_rows(len(conf))}"]
+    if not conf:
+        lines.append("  (none)")
+    for rec in conf:
+        lines.append(f"  {rec['delivery']} {label(rec)} · {rec['stage']} · applied {rec.get('applied_on')}")
+    out.append(("delivery", lines, len(conf)))
+
+    na = next_actions(records)
+    lines = [f"NEXT ACTIONS · {_rows(len(na))}"]
+    if not na:
+        lines.append("  (none)")
+    for rec in na:
+        lines.append(f"  {label(rec)} · {rec['stage']}")
+        lines.append(f"      → {' '.join(str(rec['next']).split())}")
+    out.append(("next", lines, len(na)))
+
+    counts = stage_counts(records)
+    lines = ["STAGES", "  " + " · ".join(f"{s} {counts[s]}" for s in STAGES if counts[s])]
+    out.append(("stages", lines, sum(counts.values())))
+    return out
+
+
+def end_line(parts: list[str]) -> str:
+    """The last line of every report. No END line in a copy means it was cut."""
+    return "END jobs check · " + " · ".join(parts)
+
+
 def render(records: list[Any], today: dt.date, errors: list[str], warnings: list[str],
            data_path: str, validate_only: bool = False, skipped_count: int | None = None,
-           close_after_days: int = CLOSURE_DAYS) -> str:
+           close_after_days: int = CLOSURE_DAYS, section: str | None = None,
+           data_dir: Path | None = None) -> str:
     iso = today.isocalendar()
     out = [f"jobs check · data={data_path} · today={today} ({today:%a}, week {iso.year}-W{iso.week:02d})", ""]
 
@@ -355,47 +541,89 @@ def render(records: list[Any], today: dt.date, errors: list[str], warnings: list
     out += [f"  ERROR   {e}" for e in errors]
     out += [f"  warning {w}" for w in warnings]
     if validate_only:
+        out += ["", end_line(["validation only", f"{len(errors)} errors", f"{len(warnings)} warnings"])]
         return "\n".join(out) + "\n"
     if errors:
-        out += ["", "Other sections skipped: fix the validation errors first."]
+        out += ["", "Other sections skipped: fix the validation errors first.", "",
+                end_line([f"stopped at {len(errors)} validation errors"])]
         return "\n".join(out) + "\n"
 
-    proposed, held = closures(records, today, close_after_days)
-    out += ["", closure_title(close_after_days)]
-    if not proposed:
-        out.append("  (none)")
-    for rec, days, basis in proposed:
-        out.append(f"  {label(rec)} · {rec['stage']} · last contact {basis} · {days} days")
-    for rec in held:
-        out.append(f"  held  {label(rec)} · {HOLD_FIELD}: {hold_reason(rec)}")
+    parts = []
+    for key, lines, count in build_sections(records, today, close_after_days, data_dir):
+        if section is not None and key != section:
+            continue
+        out += [""] + lines
+        parts.append(f"{key} {count}")
+    out += ["", end_line(parts)]
+    return "\n".join(out) + "\n"
 
-    monday, sunday = week_bounds(today)
-    out += ["", f"FOLLOW-UPS DUE THIS WEEK ({monday} to {sunday}, plus overdue)"]
-    fu = followups(records, today)
-    if not fu:
-        out.append("  (none)")
-    for rec, due, overdue in fu:
-        flag = "OVERDUE " if overdue else ""
-        out.append(f"  {flag}{due} {label(rec)} · next: {rec.get('next', '')}")
 
-    out += ["", f"INTERVIEW PREP (within 48h: {today} to {today + dt.timedelta(days=PREP_DAYS)})"]
-    prep = interview_prep(records, today)
-    if not prep:
-        out.append("  (none)")
-    for rec, when in prep:
-        out.append(f"  {when} {label(rec)} · {rec['stage']}")
-    for rec in stale_interviews(records, today):
-        out.append(f"  past  {rec.get('interview_on')} {label(rec)} · stage still {rec['stage']}: update it")
+# ---------- dropped and lookup ----------
 
-    out += ["", "NEXT ACTIONS"]
-    na = next_actions(records)
-    if not na:
-        out.append("  (none)")
-    for rec in na:
-        out.append(f"  {label(rec)} · {rec['stage']}")
-        out.append(f"      → {' '.join(str(rec['next']).split())}")
+def _full_label(rec: dict) -> str:
+    return " ".join(f"#{rec.get('id')} {rec.get('company', '')} — {rec.get('role', '')}".split())
 
-    counts = stage_counts(records)
-    out += ["", "STAGES"]
-    out.append("  " + " · ".join(f"{s} {counts[s]}" for s in STAGES if counts[s]))
+
+def render_dropped(records: list[dict], skipped: list[Any] | None) -> str:
+    """Every withdrawn, declined or skipped record, and every skipped.yaml row, untruncated."""
+    rows = [r for r in records if isinstance(r, dict) and r.get("stage") in DROPPED_STAGES]
+    rows.sort(key=lambda r: (str(r.get("company", "")).lower(), r.get("id", 0)))
+    skips = [s for s in (skipped or []) if isinstance(s, dict)]
+    out = [f"DROPPED (stage {', '.join(DROPPED_STAGES)}) · {_rows(len(rows))}"]
+    if not rows:
+        out.append("  (none)")
+    for rec in rows:
+        why = " ".join(str(rec.get("closed_reason") or rec.get("notes") or "no reason recorded").split())
+        out.append(f"  {_full_label(rec)} · {rec.get('stage')} · {why}")
+    if skipped is not None:
+        out += ["", f"SKIPPED POSTINGS (skipped.yaml) · {_rows(len(skips))}"]
+        if not skips:
+            out.append("  (none)")
+        for row in skips:
+            out.append(f"  {' '.join(str(row.get('position', '')).split())} · "
+                       f"{' '.join(str(row.get('reason', '')).split())}")
+    parts = [f"dropped {len(rows)}"] + ([f"skipped {len(skips)}"] if skipped is not None else [])
+    out += ["", end_line(parts)]
+    return "\n".join(out) + "\n"
+
+
+def _norm(text: Any) -> str:
+    return " ".join(str(text).split()).lower()
+
+
+def lookup(term: str, records: list[Any], skipped: list[Any] | None,
+           rules: list[str] | None) -> tuple[list[str], list[str], list[str]]:
+    """Lines that mention term (any case): applications, skipped rows, rules lines."""
+    needle = _norm(term)
+    apps, skips, rule_hits = [], [], []
+    for rec in records:
+        if not isinstance(rec, dict):
+            continue
+        fields = [k for k, v in rec.items() if isinstance(v, str) and needle in _norm(v)]
+        if fields:
+            apps.append(f"  {_full_label(rec)} · {rec.get('stage')} · matched {', '.join(fields)}")
+    for i, row in enumerate(skipped or []):
+        if not isinstance(row, dict):
+            continue
+        if any(isinstance(v, str) and needle in _norm(v) for v in row.values()):
+            skips.append(f"  skipped[{i}] {' '.join(str(row.get('position', '')).split())} · "
+                         f"{' '.join(str(row.get('reason', '')).split())}")
+    for n, line in enumerate(rules or [], start=1):
+        if needle in _norm(line):
+            rule_hits.append(f"  rules.md:{n} {line.strip()}")
+    return apps, skips, rule_hits
+
+
+def render_lookup(term: str, records: list[Any], skipped: list[Any] | None,
+                  rules: list[str] | None) -> str:
+    apps, skips, rule_hits = lookup(term, records, skipped, rules)
+    out = [f"LOOKUP '{term}' · {len(apps) + len(skips) + len(rule_hits)} matches"]
+    for title, lines, searched in (("applications", apps, True),
+                                   ("skipped.yaml", skips, skipped is not None),
+                                   ("rules.md", rule_hits, rules is not None)):
+        out += ["", f"{title} · " + (_rows(len(lines)) if searched else "not searched (file not found)")]
+        out += lines or (["  (none)"] if searched else [])
+    out += ["", end_line([f"applications {len(apps)}",
+                          f"skipped {len(skips) if skipped is not None else 'n/a'}",
+                          f"rules {len(rule_hits) if rules is not None else 'n/a'}"])]
     return "\n".join(out) + "\n"

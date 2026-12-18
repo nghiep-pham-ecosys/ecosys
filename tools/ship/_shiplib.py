@@ -6,7 +6,14 @@ ready, free of conflicts and fully green. The merge pins the head commit with
 --match-head-commit, so a push between the check and the merge fails the merge.
 
 A PR into a public repo must also carry one `Provenance:` line in its body
-(_provenance.py, ecosys#138); private repos skip that check.
+(_provenance.py, ecosys#138) and no claude.ai link in its title or body, nor in
+a commit message when the repo builds the squash message from the commits;
+private repos skip those checks (ecosys#142).
+
+The required checks come from --require, else from `required_checks` in
+repos.yaml, else DEFAULT_REQUIRED. With wait=True the tool polls while the only
+blockers are pending or missing checks, instead of refusing at once. A pending
+check whose workflow run has already completed gets a `gh run rerun` hint.
 
 Stdlib only here (_provenance.py reads repos.yaml with PyYAML). The gh runner,
 the sleep function and the visibility lookup are parameters so tests can
@@ -27,10 +34,21 @@ import _provenance
 
 PR_FIELDS = (
     "number,title,url,isDraft,state,mergeable,mergeStateStatus,"
-    "headRefOid,baseRefName,statusCheckRollup,body"
+    "headRefOid,baseRefName,statusCheckRollup,body,commits"
 )
 DEFAULT_REQUIRED = ("ci-result", "pr-title")
 DEFAULT_WAIT_SECONDS = 20.0
+DEFAULT_WAIT_TIMEOUT = 1800.0  # --wait gives up after 30 min
+DEFAULT_POLL_SECONDS = 30.0
+# A claude.ai link (a session URL) never reaches a public repo (spec §10.2).
+# A path after the domain, or a bare URL with a scheme (any subdomain); the
+# word alone in plain text ("claude.ai here") is allowed.
+CLAUDE_LINK_RE = re.compile(
+    r"claude\.ai/|https?://(?:[a-z0-9-]+\.)*claude\.ai\b", re.IGNORECASE
+)
+RUN_ID_RE = re.compile(r"/actions/runs/(\d+)")
+# Squash-message settings that do not copy the commit messages into main.
+SQUASH_SAFE = {"PR_BODY", "BLANK"}
 MERGEABLE_RETRY_SECONDS = 5.0
 REPO_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
 
@@ -57,7 +75,9 @@ STATUS_PENDING = {"PENDING", "EXPECTED"}
 
 Runner = Callable[[Sequence[str]], subprocess.CompletedProcess]
 Sleeper = Callable[[float], None]
+Clock = Callable[[], float]
 VisibilityLookup = Callable[[str], _provenance.Visibility]
+RequiredLookup = Callable[[str], _provenance.RequiredChecks]
 
 
 class GhError(Exception):
@@ -79,10 +99,16 @@ class Check:
     state: str  # PASS, FAIL or PENDING
     raw: str  # the GitHub status or conclusion, upper case
     stamp: str  # ISO time used to pick the newest of duplicate runs
+    url: str = ""  # detailsUrl; for a GitHub Actions job it names the run
 
     @property
     def label(self) -> str:
         return f"{self.workflow} / {self.name}" if self.workflow else self.name
+
+    @property
+    def run_id(self) -> str:
+        m = RUN_ID_RE.search(self.url) if self.kind == "run" else None
+        return m.group(1) if m else ""
 
 
 @dataclass
@@ -90,6 +116,15 @@ class Assessment:
     sha: str
     checks: list[Check] = field(default_factory=list)
     reasons: list[str] = field(default_factory=list)
+    # The reasons that waiting can clear (pending or missing checks, GitHub
+    # still computing mergeability). --wait polls only while every reason is here.
+    waitable: list[str] = field(default_factory=list)
+
+    def can_wait(self) -> bool:
+        return bool(self.reasons) and all(r in self.waitable for r in self.reasons)
+
+    def pending(self) -> list[Check]:
+        return [c for c in self.checks if c.state == PENDING]
 
     def fingerprint(self) -> tuple:
         return tuple(
@@ -134,6 +169,7 @@ def classify(entry: dict) -> Check:
         state=state,
         raw=raw,
         stamp=str(entry.get("completedAt") or entry.get("startedAt") or ""),
+        url=str(entry.get("detailsUrl") or ""),
     )
 
 
@@ -167,6 +203,10 @@ def assess(pr: dict, required: Sequence[str], provenance: bool = False) -> Asses
     out = Assessment(sha=sha, checks=checks)
     reasons = out.reasons
 
+    def waitable(reason: str) -> None:
+        reasons.append(reason)
+        out.waitable.append(reason)
+
     state = str(pr.get("state") or "").upper()
     if state != "OPEN":
         reasons.append(f"PR is {state or 'in an unknown state'}, not OPEN")
@@ -176,7 +216,7 @@ def assess(pr: dict, required: Sequence[str], provenance: bool = False) -> Asses
     if mergeable == "CONFLICTING":
         reasons.append("PR has merge conflicts")
     elif mergeable != "MERGEABLE":
-        reasons.append(f"GitHub has not computed mergeability (mergeable={mergeable or 'UNKNOWN'})")
+        waitable(f"GitHub has not computed mergeability (mergeable={mergeable or 'UNKNOWN'})")
     merge_state = str(pr.get("mergeStateStatus") or "").upper()
     if merge_state == "DIRTY" and mergeable != "CONFLICTING":
         reasons.append("merge state is DIRTY (conflicts)")
@@ -184,7 +224,7 @@ def assess(pr: dict, required: Sequence[str], provenance: bool = False) -> Asses
         reasons.append("head commit SHA is missing")
 
     if not checks:
-        reasons.append("PR has no checks at all")
+        waitable("PR has no checks at all")
     failing = [c for c in checks if c.state == FAIL]
     pending = [c for c in checks if c.state == PENDING]
     if failing:
@@ -192,23 +232,83 @@ def assess(pr: dict, required: Sequence[str], provenance: bool = False) -> Asses
             "failing checks: " + ", ".join(f"{c.label} ({c.raw})" for c in failing)
         )
     if pending:
-        reasons.append(
-            "pending checks: " + ", ".join(f"{c.label} ({c.raw})" for c in pending)
-        )
+        waitable("pending checks: " + ", ".join(f"{c.label} ({c.raw})" for c in pending))
     by_name: dict[str, list[Check]] = {}
     for c in checks:
         by_name.setdefault(c.name, []).append(c)
     for name in required:
         found = by_name.get(name)
         if not found:
-            reasons.append(f"required check '{name}' is missing")
+            waitable(f"required check '{name}' is missing")
         elif any(c.state == PASS and c.raw != "SUCCESS" for c in found):
             # A skipped or neutral required check proves nothing.
             raws = ", ".join(c.raw for c in found)
             reasons.append(f"required check '{name}' did not succeed ({raws})")
     if provenance:
         reasons.extend(_provenance.check_body(str(pr.get("body") or "")))
+        reasons.extend(link_reasons(pr))
     return out
+
+
+def link_reasons(pr: dict) -> list[str]:
+    """A claude.ai link in the PR title or body (public repos only)."""
+    out = []
+    for where in ("title", "body"):
+        if CLAUDE_LINK_RE.search(str(pr.get(where) or "")):
+            out.append(
+                f"PR {where} holds a claude.ai link; a public repo never carries one "
+                f"(spec §10.2): remove it with gh pr edit <n> --{where} ..."
+            )
+    return out
+
+
+def commits_with_links(pr: dict) -> list[str]:
+    """Short ids of the PR's commits whose message holds a claude.ai link."""
+    hits = []
+    for commit in pr.get("commits") or []:
+        if not isinstance(commit, dict):
+            continue
+        text = f"{commit.get('messageHeadline') or ''}\n{commit.get('messageBody') or ''}"
+        if CLAUDE_LINK_RE.search(text):
+            hits.append(str(commit.get("oid") or "?")[:7])
+    return hits
+
+
+def squash_message_setting(runner: Runner, repo: str) -> str:
+    """The repo's squash_merge_commit_message (PR_BODY, COMMIT_MESSAGES or BLANK)."""
+    data = _gh_json(runner, ["api", f"repos/{repo}"])
+    return str(data.get("squash_merge_commit_message") or "COMMIT_MESSAGES").upper()
+
+
+def stale_hints(runner: Runner, repo: str, checks: Sequence[Check]) -> list[str]:
+    """For each pending check whose workflow run already completed, a rerun hint.
+
+    GitHub sometimes leaves a check run in_progress after its run finished
+    (lessons "Rerun a workflow whose check stays pending" and "A check run can
+    stay in_progress"); only a rerun refreshes it. A failed lookup gives no hint.
+    """
+    hints = []
+    seen: set[str] = set()
+    for check in checks:
+        run_id = check.run_id
+        if check.state != PENDING or not run_id or run_id in seen:
+            continue
+        seen.add(run_id)
+        try:
+            data = _gh_json(
+                runner, ["run", "view", run_id, "--repo", repo, "--json", "status,conclusion"]
+            )
+        except GhError:
+            continue
+        if str(data.get("status") or "").lower() != "completed":
+            continue
+        conclusion = str(data.get("conclusion") or "?").lower()
+        hints.append(
+            f"check {check.label} still shows {check.raw} but its run {run_id} completed "
+            f"({conclusion}); GitHub did not refresh the check. If it stays so for 2 min, run: "
+            f"gh run rerun {run_id} --repo {repo} and merge again"
+        )
+    return hints
 
 
 def _gh_json(runner: Runner, args: Sequence[str]) -> dict:
@@ -265,19 +365,40 @@ def diff_checks(a: Assessment, b: Assessment) -> str:
     return ", ".join(parts) or "check list changed"
 
 
+def resolve_required(repo: str, required: Sequence[str] | None,
+                     lookup: RequiredLookup) -> tuple[list[str], str]:
+    """--require wins, then required_checks in repos.yaml, then DEFAULT_REQUIRED."""
+    if required is not None:
+        return list(required), "--require"
+    found = lookup(repo)
+    if found.names is not None:
+        return list(found.names), found.source
+    return list(DEFAULT_REQUIRED), f"default ({found.source})"
+
+
 def merge(
     number: int,
     repo: str | None = None,
     wait_seconds: float = DEFAULT_WAIT_SECONDS,
-    required: Sequence[str] = DEFAULT_REQUIRED,
+    required: Sequence[str] | None = None,
     dry_run: bool = False,
     runner: Runner = run_gh,
     sleep: Sleeper = time.sleep,
     out: TextIO | None = None,
     retry_seconds: float = MERGEABLE_RETRY_SECONDS,
     visibility: VisibilityLookup = _provenance.repo_visibility,
+    required_lookup: RequiredLookup = _provenance.repo_required_checks,
+    wait: bool = False,
+    timeout: float = DEFAULT_WAIT_TIMEOUT,
+    poll_seconds: float = DEFAULT_POLL_SECONDS,
+    clock: Clock = time.monotonic,
 ) -> int:
-    """Check the PR twice and squash-merge it. Return an exit code."""
+    """Check the PR twice and squash-merge it. Return an exit code.
+
+    required=None reads the repo's required checks from repos.yaml. wait=True
+    polls every poll_seconds, up to timeout seconds, while the only blockers
+    are ones that waiting can clear (pending or missing checks).
+    """
     stream = out or sys.stdout
 
     def say(line: str) -> None:
@@ -287,6 +408,35 @@ def merge(
         print(f"VERDICT: {word} {target}: {detail}", file=stream)
 
     target = f"{repo or '?'}#{number}"
+    squash_setting: list[str] = []  # looked up once, only when a commit has a link
+
+    def refuse(prefix: str, a: Assessment) -> int:
+        detail = prefix + "; ".join(a.reasons)
+        hints = stale_hints(runner, repo, a.pending()) if a.pending() else []
+        for hint in hints:
+            say("hint: " + hint)
+        if hints:
+            detail += " (a check looks stale: see the rerun hint above)"
+        verdict("REFUSED", target, detail)
+        return EXIT_REFUSED
+
+    def commit_link_reason(pr: dict) -> str:
+        hits = commits_with_links(pr)
+        if not hits:
+            return ""
+        if not squash_setting:
+            squash_setting.append(squash_message_setting(runner, repo))
+        where = f"commit(s) {', '.join(hits)} hold a claude.ai link"
+        if squash_setting[0] in SQUASH_SAFE:
+            say(f"note: {where}; the squash message is the {squash_setting[0]} "
+                "(repo setting), so main stays clean, but the PR's commit list shows the link")
+            return ""
+        return (
+            f"{where} and this repo builds the squash message from the commit messages "
+            f"({squash_setting[0]}): reword those commits and push the branch again "
+            "(a force-push needs Nghiep to name the branch, skills/ship/SKILL.md §6)"
+        )
+
     try:
         if repo is None:
             repo = resolve_repo(runner)
@@ -298,38 +448,80 @@ def merge(
         vis = visibility(repo)
         provenance = vis.is_public
         if provenance:
-            say(f"{repo}: {vis.source}; the PR body needs one 'Provenance:' line")
+            say(f"{repo}: {vis.source}; the PR body needs one 'Provenance:' line "
+                "and no claude.ai link")
         else:
             say(f"{repo}: {vis.source}; provenance check skipped")
+        required, source = resolve_required(repo, required, required_lookup)
+        say(f"required checks: {', '.join(required) or '(none)'} (from {source})")
 
-        first_pr = read_pr(runner, sleep, number, repo, retry_seconds)
-        first = assess(first_pr, required, provenance)
-        if first.reasons:
-            verdict("REFUSED", target, "; ".join(first.reasons))
-            return EXIT_REFUSED
-        say(
-            f"read 1: {target} head {first.sha[:7]}, {len(first.checks)} checks green; "
-            f"reading again in {wait_seconds:g} s"
-        )
+        deadline = clock() + timeout
+        last_wait = ""
 
-        sleep(wait_seconds)
-        second_pr = read_pr(runner, sleep, number, repo, retry_seconds)
-        second = assess(second_pr, required, provenance)
-        if second.reasons:
-            verdict("REFUSED", target, "read 2: " + "; ".join(second.reasons))
-            return EXIT_REFUSED
-        if second.sha != first.sha:
-            verdict(
-                "REFUSED", target,
-                f"head moved between reads ({first.sha[:7]} -> {second.sha[:7]})",
+        def keep_waiting(a: Assessment, why: str) -> bool:
+            nonlocal last_wait
+            if not wait or clock() >= deadline:
+                return False
+            if why != last_wait:
+                left = max(0.0, deadline - clock())
+                say(f"waiting: {why} (look again every {poll_seconds:g} s, "
+                    f"give up in {left:.0f} s)")
+                last_wait = why
+            sleep(poll_seconds)
+            return True
+
+        def timed_out(a: Assessment) -> str:
+            if wait and a.can_wait() and clock() >= deadline:
+                return f"gave up after {timeout:g} s of waiting: "
+            return ""
+
+        wait_sha = ""  # the head seen on the first look; a push while waiting refuses
+        while True:
+            first_pr = read_pr(runner, sleep, number, repo, retry_seconds)
+            first = assess(first_pr, required, provenance)
+            if wait and first.sha:
+                if not wait_sha:
+                    wait_sha = first.sha
+                elif first.sha != wait_sha:
+                    verdict(
+                        "REFUSED", target,
+                        f"head moved while waiting ({wait_sha[:7]} -> {first.sha[:7]}); "
+                        "run the merge tool again for the new head",
+                    )
+                    return EXIT_REFUSED
+            if provenance:
+                link = commit_link_reason(first_pr)
+                if link:
+                    first.reasons.append(link)
+            if first.reasons:
+                if first.can_wait() and keep_waiting(first, "; ".join(first.reasons)):
+                    continue
+                return refuse(timed_out(first), first)
+            say(
+                f"read 1: {target} head {first.sha[:7]}, {len(first.checks)} checks green; "
+                f"reading again in {wait_seconds:g} s"
             )
-            return EXIT_REFUSED
-        if second.fingerprint() != first.fingerprint():
-            verdict(
-                "REFUSED", target,
-                "checks changed between reads: " + diff_checks(first, second),
-            )
-            return EXIT_REFUSED
+
+            sleep(wait_seconds)
+            second_pr = read_pr(runner, sleep, number, repo, retry_seconds)
+            second = assess(second_pr, required, provenance)
+            if second.sha != first.sha:
+                verdict(
+                    "REFUSED", target,
+                    f"head moved between reads ({first.sha[:7]} -> {second.sha[:7]})",
+                )
+                return EXIT_REFUSED
+            if second.reasons:
+                if second.can_wait() and keep_waiting(second, "read 2: " + "; ".join(second.reasons)):
+                    continue
+                return refuse("read 2: " + timed_out(second), second)
+            if second.fingerprint() != first.fingerprint():
+                change = "checks changed between reads: " + diff_checks(first, second)
+                if keep_waiting(second, change):
+                    continue
+                verdict("REFUSED", target, change)
+                return EXIT_REFUSED
+            break
         say(f"read 2: head {second.sha[:7]} unchanged, {len(second.checks)} checks still green")
     except GhError as exc:
         verdict("ERROR", target, str(exc))

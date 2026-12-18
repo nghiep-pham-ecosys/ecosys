@@ -5,6 +5,8 @@
 # Repos whose names must stay out of public files go in the private overlay
 # private/ops/repos.private.yaml instead (same schema, merged by the tools);
 # `just ws-workspace` writes a gitignored local workspace that includes them.
+# Optional last key `required_checks: [name, ...]`: the checks tools/ship/merge
+# requires for that repo (default ci-result and pr-title).
 org: nghiep-pham-ecosys
 repos:
   - { name: ecosys,                 path: .,                                 visibility: public,  area: ecosys,  default_branch: main }

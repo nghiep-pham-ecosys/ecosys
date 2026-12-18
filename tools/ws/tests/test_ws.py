@@ -157,6 +157,19 @@ class ManifestTests(unittest.TestCase):
         with self.assertRaises(ws.ManifestError):
             ws.parse_manifest(data)
 
+    def test_optional_required_checks(self):
+        m = ws.parse_manifest(self.base())
+        self.assertIsNone(m.repos[0].required_checks)
+        m = ws.parse_manifest(self.base(required_checks=[" ci-result ", "validate"]))
+        self.assertEqual(m.repos[0].required_checks, ("ci-result", "validate"))
+        m = ws.parse_manifest(self.base(required_checks=[]))
+        self.assertEqual(m.repos[0].required_checks, ())
+
+    def test_rejects_bad_required_checks(self):
+        for bad in ("ci-result", ["ok", ""], ["a,b"], ["x", "x"], [3], None, ["a: b"], ["{x}"], ["y}"]):
+            with self.subTest(value=bad), self.assertRaises(ws.ManifestError):
+                ws.parse_manifest(self.base(required_checks=bad))
+
     def test_real_manifest_is_valid(self):
         real = WS_DIR.parents[1] / "repos.yaml"
         if not real.is_file():

@@ -26,6 +26,11 @@ from pathlib import Path, PurePosixPath
 DEFAULT_URL_TEMPLATE = "https://github.com/{org}/{name}.git"
 NAME_RE = re.compile(r"^[A-Za-z0-9._-]+$")
 REQUIRED_KEYS = ("name", "path", "visibility", "area", "default_branch")
+# Optional per-repo keys. required_checks: the check names tools/ship/merge
+# requires for this repo (a YAML list; default ci-result and pr-title). Write it
+# last in the flow mapping: the public-safe-guard hook splits the line on commas.
+OPTIONAL_KEYS = ("required_checks",)
+CHECK_NAME_RE = re.compile(r"^[^,:{}\n\r]+$")
 VISIBILITIES = ("public", "private")
 # Private overlay manifest, relative to the workspace root. It is read only when
 # it exists (it lives in the private ops repo, which may not be cloned yet).
@@ -46,6 +51,8 @@ class Repo:
     default_branch: str
     # True for a repo that comes from the private overlay manifest.
     private_manifest: bool = field(default=False, compare=False)
+    # Check names tools/ship/merge requires; None = the merge tool's default.
+    required_checks: tuple[str, ...] | None = field(default=None, compare=False)
 
 
 @dataclass
@@ -137,7 +144,7 @@ def parse_manifest(data: object, *, private_manifest: bool = False) -> Manifest:
         where = f"repos[{i}]"
         if not isinstance(raw, dict):
             raise ManifestError(f"{where}: must be a mapping")
-        extra = set(raw) - set(REQUIRED_KEYS)
+        extra = set(raw) - set(REQUIRED_KEYS) - set(OPTIONAL_KEYS)
         if extra:
             # A per-repo 'org' or 'url' would let the tools touch repos
             # outside the workspace org. Refuse unknown keys outright.
@@ -145,8 +152,10 @@ def parse_manifest(data: object, *, private_manifest: bool = False) -> Manifest:
         for key in REQUIRED_KEYS:
             if not isinstance(raw.get(key), str) or not raw[key].strip():
                 raise ManifestError(f"{where}: '{key}' must be a non-empty string")
-        repo = Repo(**{k: raw[k].strip() for k in REQUIRED_KEYS}, private_manifest=private_manifest)
-        where = f"repo '{repo.name}'"
+        where = f"repo '{raw['name'].strip()}'"
+        checks = _required_checks(raw, where)
+        repo = Repo(**{k: raw[k].strip() for k in REQUIRED_KEYS},
+                    private_manifest=private_manifest, required_checks=checks)
         if not NAME_RE.match(repo.name):
             raise ManifestError(f"{where}: invalid name")
         if not NAME_RE.match(repo.default_branch.replace("/", "")):
@@ -165,6 +174,23 @@ def parse_manifest(data: object, *, private_manifest: bool = False) -> Manifest:
         paths.add(norm)
         repos.append(repo)
     return Manifest(org=org, repos=repos)
+
+
+def _required_checks(raw: dict, where: str) -> tuple[str, ...] | None:
+    """The optional required_checks list: unique non-empty names without , : { }."""
+    if "required_checks" not in raw:
+        return None
+    value = raw["required_checks"]
+    if not isinstance(value, list):
+        raise ManifestError(f"{where}: 'required_checks' must be a list of check names")
+    names: list[str] = []
+    for item in value:
+        if not isinstance(item, str) or not item.strip() or not CHECK_NAME_RE.match(item.strip()):
+            raise ManifestError(f"{where}: 'required_checks' holds an empty or invalid check name")
+        if item.strip() in names:
+            raise ManifestError(f"{where}: 'required_checks' lists '{item.strip()}' twice")
+        names.append(item.strip())
+    return tuple(names)
 
 
 def check_path(path: str, where: str) -> None:

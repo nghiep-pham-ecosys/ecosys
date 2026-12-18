@@ -3,11 +3,17 @@
 
 Usage:
   tools/jobs/check [--data PATH] [--skipped PATH] [--today YYYY-MM-DD]
-                   [--close-after-days N] [--validate-only]
+                   [--close-after-days N]
+                   [--validate-only | --section KEY | --dropped | --lookup NAME]
+                   [--rules PATH]
 
 Sections: VALIDATION, N-DAY CLOSURES (proposals only, N = --close-after-days,
-default 30), FOLLOW-UPS DUE THIS WEEK,
-INTERVIEW PREP (48 h), NEXT ACTIONS, STAGES.
+default 30), FOLLOW-UPS DUE THIS WEEK, INTERVIEW PREP (48 h), DELIVERY TO
+CONFIRM, NEXT ACTIONS, STAGES. Each header gives its row count and the report
+ends with an END line: quote a section whole (--section KEY prints one), never
+through head, tail or grep.
+--dropped lists withdrawn, declined and skipped records plus skipped.yaml.
+--lookup NAME searches applications, skipped.yaml and rules.md for NAME.
 Exit codes: 0 ok, 1 validation errors, 2 bad arguments or unreadable file.
 The tool never writes the data file. Spec: docs/spec.md section 5.2.
 """
@@ -50,22 +56,54 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--today", type=_iso_day, default=dt.date.today(), help="reference date, default today")
     ap.add_argument("--close-after-days", type=_positive_int, default=jl.CLOSURE_DAYS, metavar="N",
                     help=f"propose applied/screen rows as ghosted after N days without contact (default {jl.CLOSURE_DAYS})")
-    ap.add_argument("--validate-only", action="store_true", help="print only the VALIDATION section")
+    mode = ap.add_mutually_exclusive_group()
+    mode.add_argument("--validate-only", action="store_true", help="print only the VALIDATION section")
+    mode.add_argument("--section", choices=jl.SECTIONS,
+                      help="print VALIDATION and this one section, whole")
+    mode.add_argument("--dropped", action="store_true",
+                      help="list withdrawn, declined and skipped records and the skipped.yaml rows")
+    mode.add_argument("--lookup", metavar="NAME",
+                      help="search applications, skipped.yaml and rules.md for NAME (any case)")
+    ap.add_argument("--rules", help="rules.md for --lookup (default: rules.md next to the data file)")
     args = ap.parse_args(argv)
+    if args.lookup is not None and len(args.lookup.strip()) < 2:
+        ap.error("--lookup needs at least 2 characters")
 
+    data_dir = Path(args.data).resolve().parent
+    skipped_path = args.skipped
+    if skipped_path is None and (args.dropped or args.lookup is not None):
+        sibling = data_dir / "skipped.yaml"
+        skipped_path = str(sibling) if sibling.is_file() else None
     try:
         records = jl.load_list(args.data, "data")
-        skipped = jl.load_list(args.skipped, "skipped") if args.skipped else None
+        skipped = jl.load_list(skipped_path, "skipped") if skipped_path else None
+        rules = None
+        if args.lookup is not None:
+            rules_path = Path(args.rules) if args.rules else data_dir / "rules.md"
+            if args.rules or rules_path.is_file():
+                try:
+                    rules = rules_path.read_text(encoding="utf-8").splitlines()
+                except OSError as exc:
+                    raise jl.DataError(f"cannot read rules file {rules_path}: {exc}") from exc
     except jl.DataError as exc:
         print(f"jobs check: {exc}", file=sys.stderr)
         return 2
 
-    errors, warnings = jl.validate(records, args.today, skipped)
+    if args.dropped:
+        sys.stdout.write(jl.render_dropped(records, skipped))
+        return 0
+    if args.lookup is not None:
+        sys.stdout.write(jl.render_lookup(args.lookup.strip(), records, skipped, rules))
+        return 0
+
+    errors, warnings = jl.validate(records, args.today, skipped, data_dir=data_dir)
     sys.stdout.write(jl.render(
         records, args.today, errors, warnings, args.data,
         validate_only=args.validate_only,
         skipped_count=len(skipped) if skipped is not None else None,
         close_after_days=args.close_after_days,
+        section=args.section,
+        data_dir=data_dir,
     ))
     return 1 if errors else 0
 

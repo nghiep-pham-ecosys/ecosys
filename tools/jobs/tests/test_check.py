@@ -118,6 +118,122 @@ class ValidateTests(unittest.TestCase):
         self.assertTrue(any("tracker_id 1 is also an application id" in e for e in errors), errors)
 
 
+class InterviewGuardTests(unittest.TestCase):
+    """ecosys#142: a booked interview needs level and a prep file."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.dir = Path(self.tmp.name)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def booked(self, **extra):
+        return rec(7, stage="interview", interview_on="2026-03-13", **extra)
+
+    def test_booked_interview_without_level_or_prep_is_an_error(self):
+        errors, _ = jl.validate([self.booked()], TODAY, data_dir=self.dir)
+        self.assertTrue(any("interview booked for 2026-03-13 but 'level' is missing" in e for e in errors), errors)
+        self.assertTrue(any("but no prep file" in e and "interview-7-<slug>.md" in e for e in errors), errors)
+
+    def test_prep_file_found_by_id(self):
+        (self.dir / "interview-7-example-co-2026-03-13.md").write_text("prep", encoding="utf-8")
+        errors, warnings = jl.validate([self.booked(level="mid")], TODAY, data_dir=self.dir)
+        self.assertEqual((errors, warnings), ([], []))
+
+    def test_prep_file_of_another_id_does_not_count(self):
+        (self.dir / "interview-70-acme.md").write_text("prep", encoding="utf-8")
+        errors, _ = jl.validate([self.booked(level="mid")], TODAY, data_dir=self.dir)
+        self.assertTrue(any("no prep file" in e for e in errors), errors)
+
+    def test_named_prep_field(self):
+        (self.dir / "notes").mkdir()
+        (self.dir / "notes" / "acme-prep.md").write_text("prep", encoding="utf-8")
+        errors, _ = jl.validate([self.booked(level="mid", prep="notes/acme-prep.md")], TODAY, data_dir=self.dir)
+        self.assertEqual(errors, [])
+        errors, _ = jl.validate([self.booked(level="mid", prep="notes/missing.md")], TODAY, data_dir=self.dir)
+        self.assertTrue(any("prep file notes/missing.md does not exist" in e for e in errors), errors)
+
+    def test_missing_prep_file_on_a_closed_record_is_ignored(self):
+        rows = [rec(5, stage="rejected", closed_reason="no", prep="old-prep.md"),
+                rec(6, stage="ghosted", closed_reason="no reply", prep="gone.md")]
+        errors, _ = jl.validate(rows, TODAY, data_dir=self.dir)
+        self.assertEqual(errors, [])
+        errors, _ = jl.validate([rec(7, prep="gone.md")], TODAY, data_dir=self.dir)
+        self.assertTrue(any("prep file gone.md does not exist" in e for e in errors), errors)
+
+    def test_prep_path_must_stay_in_the_data_folder(self):
+        for bad in ("../elsewhere.md", "/tmp/x.md"):
+            errors, _ = jl.validate([rec(1, prep=bad)], TODAY, data_dir=self.dir)
+            self.assertTrue(any("prep must be a path inside the data folder" in e for e in errors), errors)
+
+    def test_screen_with_booked_call_counts_too(self):
+        errors, _ = jl.validate([rec(8, stage="screen", interview_on="2026-03-12T15:00")], TODAY,
+                                data_dir=self.dir)
+        self.assertTrue(any("#8: interview booked for 2026-03-12" in e for e in errors), errors)
+
+    def test_past_or_closed_interview_needs_no_prep(self):
+        rows = [rec(1, stage="interview", interview_on="2026-03-01", level="mid"),
+                rec(2, stage="rejected", interview_on="2026-03-13", closed_reason="no")]
+        errors, _ = jl.validate(rows, TODAY, data_dir=self.dir)
+        self.assertEqual(errors, [])
+
+    def test_without_data_dir_only_level_is_checked(self):
+        errors, _ = jl.validate([self.booked(level="mid")], TODAY)
+        self.assertEqual(errors, [])
+
+    def test_bad_level_is_an_error_and_senior_warns(self):
+        errors, _ = jl.validate([rec(1, level="lead")], TODAY)
+        self.assertTrue(any("level must be one of mid, senior-confirmed-mid, senior" in e for e in errors), errors)
+        errors, warnings = jl.validate([rec(1, level="senior")], TODAY)
+        self.assertEqual(errors, [])
+        self.assertTrue(any("level senior" in w for w in warnings), warnings)
+
+    def test_interview_stage_without_date_or_level_warns(self):
+        errors, warnings = jl.validate([rec(1, stage="interview")], TODAY)
+        self.assertEqual(errors, [])
+        self.assertIn("#1: stage interview without interview_on and level: add them when the interview "
+                      "is booked", warnings)
+
+    def test_new_fields_are_known(self):
+        _, warnings = jl.validate([rec(1, level="mid", prep="", delivery="delivered")], TODAY)
+        self.assertFalse(any("unknown field" in w for w in warnings), warnings)
+
+
+class DeliveryTests(unittest.TestCase):
+    def mail(self, applied, **extra):
+        return rec(9, applied=applied, channel="e-mail to the hiring team", **extra)
+
+    def test_email_application_after_the_start_needs_delivery(self):
+        day = jl.DELIVERY_FROM.isoformat()
+        errors, _ = jl.validate([self.mail(day)], jl.DELIVERY_FROM)
+        self.assertTrue(any(f"applied by e-mail on {day} but 'delivery' is missing" in e for e in errors), errors)
+        errors, _ = jl.validate([self.mail(day, delivery="unconfirmed")], jl.DELIVERY_FROM)
+        self.assertEqual(errors, [])
+
+    def test_older_or_non_email_applications_are_left_alone(self):
+        before = (jl.DELIVERY_FROM - dt.timedelta(days=1)).isoformat()
+        day = jl.DELIVERY_FROM.isoformat()
+        rows = [self.mail(before), rec(10, applied=day, channel="job board → company ATS"),
+                rec(11, stage="lead", applied="", last="", channel="email")]
+        errors, _ = jl.validate(rows, jl.DELIVERY_FROM)
+        self.assertEqual(errors, [])
+
+    def test_email_word_match(self):
+        for channel, want in (("email", True), ("E-mail", True), ("mail to recruiter", True),
+                              ("Gmail draft", False), ("mailbox form", False), ("job board", False)):
+            self.assertEqual(jl.is_email({"channel": channel}), want, channel)
+
+    def test_bad_delivery_value(self):
+        errors, _ = jl.validate([rec(1, delivery="sent")], TODAY)
+        self.assertTrue(any("delivery must be one of" in e for e in errors), errors)
+
+    def test_to_confirm_lists_open_unconfirmed_and_bounced(self):
+        rows = [rec(1, delivery="unconfirmed"), rec(2, delivery="bounced"), rec(3, delivery="delivered"),
+                rec(4, stage="withdrawn", delivery="bounced", closed_reason="r")]
+        self.assertEqual([r["id"] for r in jl.to_confirm(rows)], [2, 1])
+
+
 class ReportTests(unittest.TestCase):
     def test_default_closure_is_30_days(self):
         self.assertEqual(jl.CLOSURE_DAYS, 30)
@@ -293,6 +409,123 @@ class CliTests(unittest.TestCase):
     def test_top_level_must_be_list(self):
         data = self.write("applications.yaml", "applications: []\n")
         self.assertEqual(self.run_check("--data", str(data)).returncode, 2)
+
+    def test_headers_carry_counts_and_report_ends_with_end_line(self):
+        data = self.write("applications.yaml", self.GOOD)
+        res = self.run_check("--data", str(data), "--today", "2026-03-12")
+        self.assertEqual(res.returncode, 0, res.stdout)
+        self.assertIn("30-DAY CLOSURES (proposed ghosted, Nghiep confirms) · 0 proposed, 0 held", res.stdout)
+        self.assertIn("FOLLOW-UPS DUE THIS WEEK (2026-03-09 to 2026-03-15, plus overdue) · 1 row", res.stdout)
+        self.assertIn("NEXT ACTIONS · 1 row", res.stdout)
+        self.assertIn("DELIVERY TO CONFIRM", res.stdout)
+        last = res.stdout.rstrip("\n").splitlines()[-1]
+        self.assertEqual(last, "END jobs check · closures 0 · followups 1 · prep 0 · delivery 0 · next 1 · stages 2")
+
+    def test_cut_output_has_no_end_line(self):
+        data = self.write("applications.yaml", self.GOOD)
+        res = self.run_check("--data", str(data), "--today", "2026-03-12")
+        head = "\n".join(res.stdout.splitlines()[:15])
+        self.assertNotIn("END jobs check", head)
+
+    def test_section_prints_one_whole_section(self):
+        data = self.write("applications.yaml", self.GOOD)
+        res = self.run_check("--data", str(data), "--today", "2026-04-30", "--section", "closures")
+        self.assertEqual(res.returncode, 0, res.stdout)
+        self.assertIn("VALIDATION", res.stdout)
+        self.assertIn("30-DAY CLOSURES (proposed ghosted, Nghiep confirms) · 2 proposed, 0 held", res.stdout)
+        self.assertIn("#1 Example Co", res.stdout)
+        self.assertIn("#2 Acme", res.stdout)
+        self.assertNotIn("NEXT ACTIONS", res.stdout)
+        self.assertTrue(res.stdout.rstrip().endswith("END jobs check · closures 2"), res.stdout)
+
+    def test_section_choices_and_exclusive_modes(self):
+        data = self.write("applications.yaml", self.GOOD)
+        self.assertEqual(self.run_check("--data", str(data), "--section", "salaries").returncode, 2)
+        self.assertEqual(self.run_check("--data", str(data), "--section", "next", "--dropped").returncode, 2)
+        self.assertEqual(self.run_check("--data", str(data), "--lookup", "x").returncode, 2)
+
+    def test_validation_error_report_ends_with_end_line(self):
+        data = self.write("applications.yaml", self.GOOD.replace("stage: screen", "stage: hired"))
+        res = self.run_check("--data", str(data), "--today", "2026-03-12")
+        self.assertIn("END jobs check · stopped at 2 validation errors", res.stdout)
+
+    def test_booked_interview_without_prep_fails_the_cli(self):
+        text = self.GOOD.replace("          follow_up_on: 2026-03-13\n",
+                                 "          follow_up_on: 2026-03-13\n          interview_on: 2026-03-13\n")
+        data = self.write("applications.yaml", text)
+        res = self.run_check("--data", str(data), "--today", "2026-03-12")
+        self.assertEqual(res.returncode, 1, res.stdout)
+        self.assertIn("#2: interview booked for 2026-03-13 but 'level' is missing", res.stdout)
+        self.assertIn("#2: interview booked for 2026-03-13 but no prep file", res.stdout)
+        data = self.write("applications.yaml", text.replace("          interview_on:", "          level: mid\n          interview_on:"))
+        (self.dir / "interview-2-acme.md").write_text("prep", encoding="utf-8")
+        res = self.run_check("--data", str(data), "--today", "2026-03-12")
+        self.assertEqual(res.returncode, 0, res.stdout)
+        self.assertIn("2026-03-13 #2 Acme — Backend Engineer · screen · level mid · prep interview-2-acme.md",
+                      res.stdout)
+
+    DROPPED = """\
+        - id: 3
+          company: Globex
+          role: ML Engineer
+          stage: withdrawn
+          applied_on: 2026-02-01
+          last_contact_on: 2026-02-05
+          channel: job board
+          pay: ""
+          cv: cv-general
+          next: ""
+          notes: ""
+          closed_reason: platform uses AI interviews
+        - id: 4
+          company: Initech
+          role: Data Engineer
+          stage: skipped
+          applied_on: ""
+          last_contact_on: ""
+          channel: job board
+          pay: ""
+          cv: cv-general
+          next: ""
+          notes: on-site five days
+        """
+
+    def test_dropped_lists_withdrawn_skipped_and_skipped_yaml(self):
+        data = self.write("applications.yaml", self.GOOD.rstrip(" ") + self.DROPPED)
+        self.write("skipped.yaml", '- {position: "Umbrella — Analyst", reason: "US only"}\n')
+        res = self.run_check("--data", str(data), "--dropped")
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        self.assertIn("#3 Globex — ML Engineer · withdrawn · platform uses AI interviews", res.stdout)
+        self.assertIn("#4 Initech — Data Engineer · skipped · on-site five days", res.stdout)
+        self.assertIn("Umbrella — Analyst · US only", res.stdout)
+        self.assertNotIn("#1 Example Co", res.stdout)
+        self.assertTrue(res.stdout.rstrip().endswith("END jobs check · dropped 2 · skipped 1"), res.stdout)
+
+    def test_lookup_searches_applications_skipped_and_rules(self):
+        data = self.write("applications.yaml", self.GOOD.rstrip(" ") + self.DROPPED)
+        self.write("skipped.yaml", '- {position: "Globex — Analyst", reason: "US only"}\n')
+        self.write("rules.md", "# Rules\n\n- Skip globex job posts that need relocation.\n")
+        res = self.run_check("--data", str(data), "--lookup", "GLOBEX")
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        self.assertIn("LOOKUP 'GLOBEX' · 3 matches", res.stdout)
+        self.assertIn("#3 Globex — ML Engineer · withdrawn · matched company", res.stdout)
+        self.assertIn("skipped[0] Globex — Analyst · US only", res.stdout)
+        self.assertIn("rules.md:3 - Skip globex job posts that need relocation.", res.stdout)
+        self.assertTrue(res.stdout.rstrip().endswith("END jobs check · applications 1 · skipped 1 · rules 1"))
+
+    def test_lookup_without_side_files_and_no_match(self):
+        data = self.write("applications.yaml", self.GOOD)
+        res = self.run_check("--data", str(data), "--lookup", "Hooli")
+        self.assertEqual(res.returncode, 0, res.stdout)
+        self.assertIn("LOOKUP 'Hooli' · 0 matches", res.stdout)
+        self.assertIn("skipped.yaml · not searched (file not found)", res.stdout)
+        self.assertIn("END jobs check · applications 0 · skipped n/a · rules n/a", res.stdout)
+
+    def test_lookup_ignores_validation_errors(self):
+        data = self.write("applications.yaml", self.GOOD.replace("stage: screen", "stage: hired"))
+        res = self.run_check("--data", str(data), "--lookup", "acme")
+        self.assertEqual(res.returncode, 0, res.stdout)
+        self.assertIn("#2 Acme", res.stdout)
 
     def test_bad_today_arg(self):
         data = self.write("applications.yaml", self.GOOD)

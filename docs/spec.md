@@ -199,6 +199,8 @@ repos:
   # one line per transferred project repo
 ```
 
+An optional last key per repo, `required_checks: [<check name>, ...]`, lists the checks `tools/ship/merge` requires for that repo (default `ci-result` and `pr-title`; `--require` overrides it for one run).
+
 `just ws-sync` clones missing repos and fast-forwards clean ones. It never touches a dirty repo or a repo on another branch, and it reports them instead. `just ws-status` prints one line per repo: branch, dirty count, ahead/behind, open PRs.
 
 **Private overlay (added 2026-11-12).** Private repos whose names must not appear in public files (job-related exercises, for example) are listed only in `private/ops/repos.private.yaml`, with the same schema (`org` must match, every repo `private`). The `ws` tools merge it when it exists; a name or path that collides with `repos.yaml` is an error. Overlay rows are marked `private-manifest` in the output. `just ws-workspace` writes `nghiep-pham-ecosys.local.code-workspace` (gitignored by `*.local.code-workspace`): the public workspace plus the overlay repos.
@@ -248,6 +250,7 @@ Items marked `[UI]` are done by Nghiep in the GitHub web UI. Agents do not creat
   - **30-day rule:** `applied`/`screen` with no contact for 30 days → the check proposes `ghosted` at session start, and Nghiep confirms (changed from 14 to 30 on 2026-11-12: foreign employers reply slowly). `--close-after-days N` overrides the threshold; a record with `hold_close` set is shown as held instead.
   - lists follow-ups due this week and interview prep due within 48 h.
   - fails CI on unknown stages, illegal transitions or duplicate ids.
+  - interview and delivery guards (ecosys#142): a booked interview (open, `interview_on` today or later) needs `level` and a prep file (`prep`, or `interview-<id>-*.md` next to the data); an e-mail application from 2026-12-19 needs `delivery`, and open `unconfirmed`/`bounced` ones are listed. Each section header gives its row count and the report ends with an `END` line; `--section <key>` prints one section whole, `--dropped` lists withdrawn, declined and skipped records plus `skipped.yaml`, and `--lookup <name>` searches applications, `skipped.yaml` and `rules.md`.
 - **Rules carried over (MUST):** Claude fills forms; Nghiep uploads CVs, ticks terms, solves CAPTCHAs and clicks Submit. No account creation and no passwords by agents. Skip platforms with AI interviews (micro1, Turing, Mercor, voice AI). No claude.ai links in applications. No employer or client code or data in any take-home (names in `private/ops/boundaries.md`).
 - **Sources:** the scan list in the tracker (§3b there) moves to `skills/jobs/references/sources.md`. Sites whose terms forbid scraping are read only as a normal signed-in user, page by page. Nghiep decides at the first review whether LinkedIn guest endpoints stay in the list.
 - Everything about applications, employers, recruiters and salaries stays in `ops` (§10.2).
