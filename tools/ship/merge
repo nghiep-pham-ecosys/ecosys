@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 """Merge a PR only when it is open, ready and green on two reads.
 
+A PR into a public repo (repos.yaml; unlisted repos count as public) must also
+carry exactly one valid `Provenance:` line in its body (skills/ship/SKILL.md §1).
+
 Usage:
   tools/ship/merge <pr-number> [--repo owner/name] [--wait-seconds 20]
                    [--require ci-result,pr-title] [--dry-run]
@@ -26,7 +29,8 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
         description=(
             "Squash-merge a PR after two reads, some seconds apart, both show it "
             "open, not a draft, free of conflicts and fully green. The merge pins "
-            "the head commit with --match-head-commit."
+            "the head commit with --match-head-commit. A PR into a public repo also "
+            "needs exactly one valid 'Provenance:' line in its body."
         ),
     )
     parser.add_argument("number", type=int, help="PR number")

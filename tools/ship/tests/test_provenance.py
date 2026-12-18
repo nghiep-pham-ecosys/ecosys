@@ -50,6 +50,11 @@ class CheckBodyTest(unittest.TestCase):
     def test_own_work_trailing_period_and_case(self):
         self.assertPass(body("provenance: Own work."))
 
+    def test_own_work_with_harmless_note(self):
+        for note in ("refactor", "tests for the Acme parser", "add a dataclass"):
+            with self.subTest(note=note):
+                self.assertPass(body(f"Provenance: own work, {note}"))
+
     def test_valid_derived_line(self):
         self.assertPass(body(DERIVED_OK))
 
@@ -83,6 +88,42 @@ class CheckBodyTest(unittest.TestCase):
 
     def test_own_work_prefix_without_comma_is_not_own_work(self):
         self.assertFails(body("Provenance: own workshop notes"), "neither 'own work'")
+
+    def test_own_work_note_that_describes_derived_work(self):
+        notes = ("derived from course lab 3", "Adapted from a tutorial", "based on the lecture",
+                 "ported from Example Co code", "copied from a gist", "for the class",
+                 "assignment helper", "client demo", "COURSE notes")
+        for note in notes:
+            with self.subTest(note=note):
+                reasons = self.assertFails(body(f"Provenance: own work, {note}"),
+                                           "provenance says own work but its note says")
+                self.assertIn("use the derived form", reasons[0])
+
+    def test_repeated_comparison_clause(self):
+        reasons = self.assertFails(
+            body("Provenance: derived from course labs; compared question by question with "
+                 "graded material: none match; privacy review before first push: pass; "
+                 "compared question by question with graded material: 2 match"),
+            "repeats the clause 'compared question by question with graded material' 2 times",
+        )
+        self.assertEqual(len(reasons), 1)
+
+    def test_repeated_privacy_clause(self):
+        self.assertFails(
+            body("Provenance: derived from course labs; compared question by question with "
+                 "graded material: none match; privacy review before first push: pass; "
+                 "privacy review before first push: fail"),
+            "repeats the clause 'privacy review before first push' 2 times",
+        )
+
+    def test_only_none_match_is_accepted(self):
+        for result in ("no match", "none matched", "no matches"):
+            with self.subTest(result=result):
+                self.assertFails(
+                    body("Provenance: derived from course labs; compared question by question "
+                         f"with graded material: {result}; privacy review before first push: pass"),
+                    "found a match",
+                )
 
     def test_derived_without_any_clause(self):
         reasons = self.assertFails(body("Provenance: derived from course labs"),

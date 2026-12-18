@@ -30,15 +30,19 @@ Read the lessons for "Shipping and CI" and "Verify and Done" before merging (`le
   merge, before anything is verified. Close it by hand in §5.
 - PR title = the squash commit subject: `type: description`. PR body: what and why, how it was tested, `Refs` line,
   "Docs impact: …" (or "none") and, in a **public repo**, exactly one `Provenance:` line (below).
-- **Provenance line** (public repos; `tools/ship/merge` refuses the merge without it, ecosys#138). One line, one of
-  two forms:
+- **Provenance line** (public repos; `tools/ship/merge` refuses the merge without it, ecosys#138). One line of plain
+  text that starts the line with `Provenance:`: outside code blocks (a quoted one there still counts as a second line), not bold,
+  not a list item. One of two forms:
   - `Provenance: own work` or `Provenance: own work, <short note>`: written here from scratch or from public docs.
+    The tool refuses an own-work note that says derived, adapted, based on, ported, copied, course, class, lecture,
+    assignment or client (whole words, any case): that is the derived form.
   - `Provenance: derived from <generic source>; compared question by question with graded material: none match; privacy review before first push: pass`
     for anything built from teaching or course material, exercises or another person's work. Name the source
     generically ("course lab material", "a public tutorial"), never a course, school, employer or person. Before the
     first push, compare the work question by question with every graded item it could answer, and run
     reviewer-privacy on the local commit. A match means the work stays out of the public repo; the tool refuses any
-    comparison result other than `none match`, and any privacy result other than `pass`.
+    comparison result other than exactly `none match`, and any privacy result other than exactly `pass` (any case; a
+    trailing period is fine). Each clause appears once; a repeated clause is refused.
   - The tool also refuses a body with no line, with two `Provenance:` lines, or a `derived` line that lacks either
     clause. Private repos (in `repos.yaml` or the private overlay) skip the check; a repo in neither list counts as
     public.

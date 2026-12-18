@@ -43,7 +43,12 @@ COMPARED_RE = re.compile(
     r"^compared question by question with graded material\s*:(.*)$", re.IGNORECASE
 )
 PRIVACY_RE = re.compile(r"^privacy review before first push\s*:(.*)$", re.IGNORECASE)
-NONE_MATCH = {"none match", "none matched", "no match", "no matches"}
+NONE_MATCH = "none match"
+# An own-work note that names one of these words describes derived work.
+DERIVED_WORDS_RE = re.compile(
+    r"\b(derived|adapted|based\s+on|ported|copied|course|class|lecture|assignment|client)\b",
+    re.IGNORECASE,
+)
 
 HOW_TO = "see skills/ship/SKILL.md §1"
 COMPARED_CLAUSE = "compared question by question with graded material: none match"
@@ -125,7 +130,15 @@ def check_body(body: str) -> list[str]:
     if len(lines) > 1:
         return [f"PR body has {len(lines)} 'Provenance:' lines; keep exactly one ({HOW_TO})"]
     value = _clean(lines[0])
-    if OWN_RE.match(value):
+    own = OWN_RE.match(value)
+    if own:
+        word = DERIVED_WORDS_RE.search(own.group(1) or "")
+        if word:
+            return [
+                f"provenance says own work but its note says '{word.group(1)}'; use the derived "
+                "form: 'Provenance: derived from <generic source>; "
+                f"{COMPARED_CLAUSE}; {PRIVACY_CLAUSE}' ({HOW_TO})"
+            ]
         return []
     derived = DERIVED_RE.match(value)
     if not derived:
@@ -143,11 +156,19 @@ def check_body(body: str) -> list[str]:
     privacy = [PRIVACY_RE.match(c) for c in clauses[1:]]
     privacy = [m for m in privacy if m]
 
+    for name, found in (("compared question by question with graded material", compared),
+                        ("privacy review before first push", privacy)):
+        if len(found) > 1:
+            reasons.append(
+                f"provenance repeats the clause '{name}' {len(found)} times; give it exactly once"
+            )
+    if len(compared) > 1 or len(privacy) > 1:
+        return reasons
     if not compared:
         reasons.append(f"provenance says derived but lacks '{COMPARED_CLAUSE}'")
     else:
         result = _clean(compared[0].group(1))
-        if result.lower() not in NONE_MATCH:
+        if result.lower() != NONE_MATCH:
             reasons.append(
                 "provenance says the comparison with graded material found a match "
                 f"(got '{result or 'empty'}'); work that matches graded material stays "
