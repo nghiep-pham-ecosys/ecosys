@@ -546,3 +546,86 @@ dates whose guard is still text only, unless `tools/lessons/known-gaps.yaml` lis
 - How: count with `git diff --stat` or a grep of the diff (`def test_`) right before quoting a number.
 - Seen: S37, 2026-12-18
 - Guard: not automatable — a number in prose needs a reader; reviewer-correctness compares it with the diff
+
+## Session S38 (2026-12-19)
+
+### Gate on the merge verdict, not on the exit status of a background task
+- Why: `tools/ship/merge <org/repo> <n> > log; cat log` ran in the background; argparse refused the positional repo,
+  but the task exited 0 from `cat`, so it looked successful → a `;` chain reports its last command's status.
+- How: call `tools/ship/merge --repo <org/repo> <n>`; end the command with `grep -q 'VERDICT: MERGED' <log>`.
+- Seen: S38, 2026-12-19
+- Guard: pending ecosys#159
+
+### Run a long merge wait unbuffered and rerun a stale check early
+- Why: `tools/ship/merge --wait` sent to a file printed nothing for 21 min while a stale `gitleaks` check stayed
+  IN_PROGRESS after its run passed → Python block-buffers stdout to a file; `--wait` hints the rerun only at the end.
+- How: until the tool is fixed, run it as `python3 -u tools/ship/merge --wait ...` with a timeout; when the run is
+  done but its check is still pending after 2 min, run `gh run rerun <id>`.
+- Seen: S38, 2026-12-19
+- Guard: pending ecosys#160
+
+### Pick a speech audio bitrate that keeps the file under the send limit
+- Why: SendUserFile refused a 62-min speech m4a at 96 kbps (35.5 MiB, limit 30 MiB) → the bitrate was fixed, not
+  picked from the duration.
+- How: encode long speech as mono AAC at 56 kbps (62 min came out at about 21 MB); keep chapters with
+  `-map_chapters 0`.
+- Seen: S38, 2026-12-19
+- Guard: pending nghiep-motion-studio#127
+
+### Treat an empty board export as an auth failure
+- Why: `just board-export --stdout` printed "0 items" while `GH_TOKEN` was set and 118 items with `env -u GH_TOKEN` →
+  the session token overrode the gh login, and the tool rendered an empty answer as an empty board.
+- How: run `env -u GH_TOKEN just board-export`; doubt any zero count from a gh read before reporting it.
+- Seen: S38, 2026-12-19
+- Guard: pending ecosys#161
+
+### Check a relayed number at its source before it goes into a brief
+- Why: a lane brief quoted a count from a reviewer's probe as if the PR stated it; the lane checked the PR and refused
+  it → the orchestrator passed on a number it had not opened at the source.
+- How: name the source of each number in a brief; open it first, or mark it "(from the reviewer, not checked)".
+- Seen: S38, 2026-12-19 (the lane caught it; the fact-check step held)
+- Guard: not automatable — a relayed number needs a reader to open its source; the lane and fact-check skill check it
+
+### Hide /dev/dxg behind /dev/full, never /dev/null
+- Why: a CPU voice step run under `unshare` with `/dev/null` bound over `/dev/dxg` was refused → the repo CPU probe
+  flags any open fd with `/dev/dxg`'s device number, and the probe's own stdin is `/dev/null`.
+- How: inside `unshare -U -r -m`, run `mount --bind /dev/full /dev/dxg`; no process holds `/dev/full` open.
+- Seen: S38, 2026-12-19
+- Guard: pending nghiep-motion-studio#128
+
+### Find a Windows venv worker by its command line, not by its exe path
+- Why: a probe matched the clone venv's `Scripts\python.exe` at 4 MB, so a pause would have left the real worker
+  running → a Windows venv's `python.exe` is only a launcher that starts the real interpreter as a child process.
+- How: select `Win32_Process` by `CommandLine` (for example `*ms-gpu*`), measure every match, stop each one by its
+  `ProcessId`, then check that none is left.
+- Seen: S38, 2026-12-19
+- Guard: pending nghiep-motion-studio#129
+
+### Check what a log column measures before quoting its number
+- Why: a reply said the Windows clone worker used about 70 MB, taken from an earlier run log; the worker peaks at
+  3.2 GB → that log column measured the venv launcher, not the worker.
+- How: read the code that writes the number and confirm which process or file it reads before quoting it.
+- Seen: S38, 2026-12-19
+- Guard: not automatable — whether a number means what the prose claims needs a reader; the probe fix itself is
+  pending under the Windows worker lesson above
+
+### Move a render script used on a second day into nghiep-motion-studio
+- Why: the gate script, `video.sh`, `nogpu.sh` and `asr.py` lived in session scratch and were copied and patched for
+  each day's render → each fix lived in a copy with no test or review, and scratch is cleaned at session end.
+- How: the second time a scratch script is copied, make it a tool or justfile recipe in the repo, with a test.
+- Seen: S38, 2026-12-19
+- Guard: pending nghiep-motion-studio#130
+
+### Retake a cached clone-voice line with a new seed, not by deleting its file
+- Why: deleting a line's cached audio and running the voice step again gave the same take → the clone engine uses
+  one fixed seed (1234) for every line, and its output is fixed per text and seed.
+- How: make takes with other seeds, pick one by ear, and keep that seed with the line so the next build reuses it.
+- Seen: S38, 2026-12-19
+- Guard: pending nghiep-motion-studio#131
+
+### Have the owner hear cloned-voice lines before upload; ASR is only a filter
+- Why: faster-whisper large-v3-turbo passed two cloned-voice lines that the owner heard as faulty → ASR checks the
+  words it can match, not how a line sounds, so a faulty take can still read as the right text.
+- How: use ASR to rank lines for review, send the lines to the owner, and stage the upload only after his reply.
+- Seen: S38, 2026-12-19
+- Guard: pending nghiep-motion-studio#132

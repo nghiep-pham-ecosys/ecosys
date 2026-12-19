@@ -198,10 +198,12 @@ Hooks under `.claude/hooks/` that block agent shell and session slips.
   no `__init__.py` → the command was written from memory, not taken from the repo.
 - How: paste the test command exactly as the justfile, README or CI workflow runs it, after `env -C <worktree>`
   (`env -C <worktree> ~/.local/bin/mise exec -- just ci` in a repo with a justfile).
-- Seen: process-sim-lab lane, 2026-11-18; S15 2026-11-25 (brief said `just ci` in a repo with no justfile)
+- Seen: process-sim-lab lane, 2026-11-18; S15 2026-11-25 (brief said `just ci` in a repo with no justfile); S38,
+  2026-12-19 (a brief gave the `--justfile/--working-directory` form that fails `_at-root`)
 - Guard: hook .claude/hooks/lane-brief-guard.py (blocks a lane brief whose Test command is not a recipe,
   script or README or CI command of the target repo; logic .claude/hooks/_lanebrief.py; test
-  .claude/hooks/tests/test_lane_brief_guard.py test_missing_just_recipe_refused, test_missing_package_script_refused;
+  .claude/hooks/tests/test_lane_brief_guard.py test_missing_just_recipe_refused, test_missing_package_script_refused,
+  test_justfile_option_form_refused_where_the_root_check_runs;
   a command no README or CI holds only warns),
   ecosys#149
 
@@ -251,7 +253,7 @@ The merge tool, its tests and the PR checks.
   `tools/ship/merge` kept waiting → GitHub did not refresh the job status on the check.
 - How: if `gh run view <id>` says completed but the check is still pending after 2 min, run `gh run rerun <id>`
   and wait for the new run. Never merge around the tool.
-- Seen: ops#33, 2026-11-16
+- Seen: ops#33, 2026-11-16; S38, 2026-12-19 (gitleaks on ecosys PR #156, under `--wait`)
 - Guard: tool tools/ship/merge (a pending check whose run already completed gets a `gh run rerun <id>` hint; test
   tools/ship/tests/test_merge.py test_stale_pending_check_gets_a_rerun_hint), ecosys#144
 
@@ -816,7 +818,8 @@ Data checks in project and private repos.
 - How: when a report quotes a check, print the whole section (for example `sed -n '/30-DAY/,/FOLLOW-UPS/p'`) and count
   its rows; truncate only text you have already read in full.
 - Seen: S31, 2026-12-12; S32, 2026-12-13 (the morning check piped the output through `tail -30`; the hidden block held
-  one record already on hold, so no harm)
+  one record already on hold, so no harm); S38, 2026-12-19 (the morning gather piped it into `tail` and `grep` before
+  ecosys#151 merged)
 - Guard: hook .claude/hooks/shell-guard.py (blocks `just jobs-check` or `tools/jobs/check` piped into `head`, `tail`
   or `grep` and points to `--section`; test .claude/hooks/tests/test_shell_guard.py JobsCheckCutTest),
   ecosys#151; tool tools/jobs/check (section headers carry counts, the report ends with an END line and
