@@ -44,7 +44,7 @@ AUTOMATIONS_ALL = """# Automations
 
 | # | name | schedule | status |
 |---|---|---|---|
-| 1 | Nightly Orphan report | daily 22:00 | on |
+| 1 | Nightly Orphan report | daily 03:00 | on |
 
 ## Standing daily jobs
 
@@ -115,10 +115,32 @@ class DailyJobsHookTest(unittest.TestCase):
         code, err, out = self.start()
         self.assertEqual((code, out.strip(), err.strip()), (0, "", ""))
 
-    def test_quiet_when_the_file_has_no_standing_section(self):
-        self.write_automations("# Automations\n\n| # | name | daily-start |\n|---|---|---|\n| 1 | Orphan | Orphan |\n")
+    def test_one_line_when_the_file_has_no_standing_section(self):
+        for text in ("# Automations\n\n| # | name | daily-start |\n|---|---|---|\n| 1 | Orphan | Orphan |\n",
+                     "# Automations\n\n## Standing daily jobs\n\nNone yet.\n\n## History\n\n| a | b |\n|---|---|\n"):
+            with self.subTest(text=text[:40]):
+                self.write_automations(text)
+                code, err, out = self.start()
+                self.assertEqual(code, 0, err)
+                lines = json.loads(out)["systemMessage"].splitlines()
+                self.assertEqual(len(lines), 1, lines)
+                self.assertIn('no table under a "Standing daily jobs" heading', lines[0])
+
+    def test_quiet_when_every_standing_row_is_off(self):
+        self.write_automations("## Standing daily jobs\n\n| name | status |\n|---|---|\n| Acme | off |\n")
         code, err, out = self.start()
         self.assertEqual((code, out.strip(), err.strip()), (0, "", ""))
+
+    def test_a_bad_byte_does_not_skip_the_check(self):
+        path = os.path.join(self.ws, "private", "ops", "automations.md")
+        with open(path, "wb") as fh:
+            fh.write(b"# Automations \xff\xfe\n\n" + AUTOMATIONS_MISSING.encode("utf-8"))
+        skill = os.path.join(self.ws, "skills", "daily-start", "SKILL.md")
+        with open(skill, "ab") as fh:
+            fh.write(b"\nBad byte \xff here.\n")
+        code, err, out = self.start()
+        self.assertEqual(code, 0, err)
+        self.assertEqual(len(json.loads(out)["systemMessage"].splitlines()), 2)
 
     def test_worktree_session_reads_the_workspace_file_and_its_own_skill(self):
         self.write_automations(AUTOMATIONS_MISSING)
@@ -148,6 +170,31 @@ class DailyJobsParseTest(unittest.TestCase):
     def test_name_falls_back_to_the_first_column_that_is_not_number(self):
         text = "### Standing daily jobs (main session)\n\n| # | job | daily-start step |\n|--|--|--|\n| 1 | Acme | Acme run |\n"
         self.assertEqual(_dailyjobs.parse_jobs(text), [("Acme", "Acme run")])
+
+    def test_key_matches_whole_words_only(self):
+        steps = _dailyjobs.parse_steps("1. **CVE scan.** Check the Acme feed.\n2. **Run the CV build.**\n")
+        self.assertFalse(_dailyjobs.contains(steps[0], "CV"))
+        self.assertTrue(_dailyjobs.contains(steps[1], "cv"))
+        self.assertTrue(_dailyjobs.contains(steps[1], "CV build"))
+        self.assertFalse(_dailyjobs.contains(steps[1], "CV bui"))
+
+    def test_link_syntax_is_reduced_to_its_text(self):
+        steps = _dailyjobs.parse_steps("1. **Post to the [Acme forum](https://example.com/acme).** Daily.\n")
+        self.assertTrue(_dailyjobs.contains(steps[0], "Acme forum"))
+        self.assertTrue(_dailyjobs.contains(steps[0], "[Acme forum](https://example.com/other)"))
+        self.assertFalse(_dailyjobs.contains(steps[0], "example.com"))
+
+    def test_lazy_continuation_belongs_to_the_step(self):
+        text = ("1. **Acme digest.** Build it and\nsend the Example Co summary too.\n"
+                "Still the same paragraph.\n\nA new paragraph, not the step.\n"
+                "2. **Second.** Text\n## Heading after step\n- a list item\n")
+        steps = _dailyjobs.parse_steps(text)
+        self.assertEqual(len(steps), 2)
+        self.assertIn("example co summary", steps[0])
+        self.assertIn("still the same paragraph", steps[0])
+        self.assertNotIn("new paragraph", steps[0])
+        self.assertNotIn("heading after step", steps[1])
+        self.assertNotIn("a list item", steps[1])
 
     def test_steps_keep_continuations_and_skip_fences(self):
         steps = _dailyjobs.parse_steps(SKILL)

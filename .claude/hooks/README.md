@@ -263,7 +263,8 @@ from the main clone.
   or `.claude/worktrees/<name>` gets a note to start at the workspace root. It never blocks. It also prints one
   warning line for each standing daily job in the workspace automations file (`private/ops/automations.md`) that has
   no numbered step in `skills/daily-start/SKILL.md` (ecosys#150; lesson: Make every standing daily job a numbered
-  step of the morning ritual). No file, no section or every job matched: nothing is printed. The format rule
+  step of the morning ritual). No file, or every job matched: nothing is printed. A file without the section, or a
+  section without a table, gets one warning line, so a renamed heading cannot switch the check off. The format rule
   (`_dailyjobs.py`):
   - The jobs are the rows of the first Markdown table under a heading that contains "standing daily jobs" (any case,
     any level), up to the next heading of the same or a higher level. Other tables in the file are not read.
@@ -271,7 +272,9 @@ from the main clone.
     column whose header starts with `daily-start` holds the text a step must contain (empty: the name); a row whose
     `status` starts with `off`, `paused` or `retired` is skipped.
   - A step is a numbered list item of the skill (`1. ...`, `12a) ...`) outside code fences, with its indented
-    continuation lines. The match ignores case, `*`, backticks and extra spaces.
+    continuation lines and its lazy continuation lines (unindented text right after a line of the step that is not
+    a heading, a list item or a fence). The text must occur as whole words (`CV` does not match `CVE`); case, `*`,
+    backticks, link syntax `[text](url)` and extra spaces are ignored. Both files are read with bad bytes replaced.
   - The automations file comes from the workspace root (a worktree session uses the root it belongs to); the skill
     comes from `$CLAUDE_PROJECT_DIR` (else the session folder). Tests: `tests/test_daily_jobs.py`, synthetic files.
 - **settings.json** also asks before the `Workflow` tool (lanes are plain subagents).

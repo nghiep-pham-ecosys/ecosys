@@ -190,8 +190,8 @@ Hooks under `.claude/hooks/` that block agent shell and session slips.
   a numbered step in `skills/daily-start` in the same session.
 - Seen: S21, 2026-12-02 (videos missed on 2026-12-01 and 2026-12-02)
 - Guard: hook .claude/hooks/session-start-check.py (warns at session start, one line per standing daily job with no
-  numbered daily-start step; test .claude/hooks/tests/test_daily_jobs.py), ecosys#150; daily-start steps 11 and 12,
-  ecosys#93
+  numbered daily-start step; test .claude/hooks/tests/test_daily_jobs.py), ecosys#150; text skills/daily-start
+  steps 11 and 12, ecosys#93
 
 ## Merge and checks
 

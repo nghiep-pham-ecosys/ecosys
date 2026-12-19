@@ -10,7 +10,7 @@ and the desktop-app worktree hook block each other.
 It also warns, one line per job, when a standing daily job in the workspace's
 `private/ops/automations.md` has no numbered step in `skills/daily-start/SKILL.md`
 (ecosys#150; the format rule is in `_dailyjobs.py` and the README). A missing
-automations file is skipped quietly.
+automations file is skipped quietly; a file without the section gets one line.
 
 The notes go to the user (systemMessage) and to the model
 (additionalContext). A SessionStart hook cannot block; this one always exits 0,
@@ -47,10 +47,15 @@ def daily_job_notes(project: str) -> list[str]:
     found = worktree_root(project)
     root = found[0] if found else os.path.normpath(project)
     automations, skill = _dailyjobs.paths_for(root, project)
+    missing = _dailyjobs.missing_steps(automations, skill)
+    if missing is None:
+        return [f"{NAME}: private/ops/automations.md has no table under a \"Standing daily jobs\" heading, so the "
+                f"daily-start step check found no jobs. Restore the heading and its table (format: "
+                f".claude/hooks/README.md, session-start-check)."]
     return [f"{NAME}: standing daily job \"{name}\" (private/ops/automations.md) has no numbered step in "
             f"skills/daily-start/SKILL.md that contains \"{key}\". Add the step now (lesson: Make every standing "
             f"daily job a numbered step of the morning ritual)."
-            for name, key in _dailyjobs.missing_steps(automations, skill)]
+            for name, key in missing]
 
 
 def main():
@@ -77,6 +82,7 @@ def main():
             "hookEventName": "SessionStart", "additionalContext": text}}) + "\n")
     except Exception as exc:  # noqa: BLE001 - a SessionStart note must never stop a session
         sys.stderr.write(f"{NAME}: hook error ({type(exc).__name__}: {exc}); skipped\n")
+
 
 if __name__ == "__main__":
     main()
