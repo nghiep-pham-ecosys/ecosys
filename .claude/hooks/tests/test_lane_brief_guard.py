@@ -70,6 +70,10 @@ class LaneBriefGuardTest(unittest.TestCase):
               "  - { name: ecosys, path: ., visibility: public, area: ecosys, default_branch: main }\n"
               "  - { name: acme-lab, path: projects/acme-lab, visibility: public, area: lab, default_branch: main }\n"
               "  - { name: example-docs, path: projects/example-docs, visibility: public, area: content, "
+              "default_branch: main }\n"
+              "  - { name: acme-site, path: projects/acme-site, visibility: public, area: content, "
+              "default_branch: main }\n"
+              "  - { name: example-studio, path: projects/example-studio, visibility: public, area: lab, "
               "default_branch: main }\n")
         os.makedirs(os.path.join(ws, ".git"))
         # acme-lab: a justfile repo. Its lane worktree is a copy with a .git file.
@@ -87,6 +91,18 @@ class LaneBriefGuardTest(unittest.TestCase):
         write(os.path.join(docs, ".github", "workflows", "ci.yml"), WORKFLOW)
         write(os.path.join(docs, "package.json"), json.dumps({"scripts": {"build": "astro build", "lint": "x"}}))
         cls.docs = docs
+        # acme-site: package.json only in the blog/ subfolder (no root package.json).
+        site = os.path.join(ws, "projects", "acme-site")
+        os.makedirs(os.path.join(site, ".git"))
+        write(os.path.join(site, "README.md"), "# Acme site\n")
+        write(os.path.join(site, "blog", "package.json"), json.dumps({"scripts": {"build": "astro build"}}))
+        cls.site = site
+        # example-studio: a plain justfile with no folder check.
+        studio = os.path.join(ws, "projects", "example-studio")
+        os.makedirs(os.path.join(studio, ".git"))
+        write(os.path.join(studio, "justfile"), "ci:\n    python3 -m unittest\n")
+        cls.studio = studio
+        cls.new_wt = os.path.join(ws, ".tmp-session", "wt", "s1-not-yet")  # never created
 
     @classmethod
     def tearDownClass(cls):
@@ -207,18 +223,54 @@ class LaneBriefGuardTest(unittest.TestCase):
         self.assertIn("is not in", json.loads(out)["systemMessage"])
 
     def test_missing_package_script_refused(self):
-        for test in (f"`env -C {self.docs} npm run test`", f"`pnpm -C {self.docs} test`",
-                     f"`npm --prefix {self.docs} run test`"):
+        # npm and `<tool> run` forms are certain.
+        for test in (f"`env -C {self.docs} npm run test`", f"`npm --prefix {self.docs} run test`",
+                     f"`pnpm -C {self.docs} run test`", f"`env -C {self.docs} yarn run test`"):
             with self.subTest(test=test):
                 self.assertRefused(self.brief(test, repo="example-docs", worktree=self.docs), "`test`",
                                    "package.json")
 
+    def test_bare_tool_name_only_warns(self):
+        # `pnpm <name>`, `yarn <name>`, `bun <name>` may run a binary; `bun test` is bun's own runner.
+        for test in (f"`pnpm -C {self.docs} vitest`", f"`env -C {self.docs} yarn jest`",
+                     f"`env -C {self.docs} bun test`"):
+            with self.subTest(test=test):
+                err, out = self.assertPass(self.brief(test, repo="example-docs", worktree=self.docs), quiet=False)
+                self.assertIn("only a warning", out)
+
     def test_package_manager_option_values_are_skipped(self):
         for test in (f"`pnpm --dir {self.docs} build`", f"`pnpm -C {self.docs} lint`",
-                     f"`npm --prefix {self.docs} run build`", f"`pnpm --filter=web --dir={self.docs} lint`",
-                     f"`yarn --cwd {self.docs} build`"):
+                     f"`npm --prefix {self.docs} run build`", f"`yarn --cwd {self.docs} build`",
+                     f"`pnpm --dir={self.docs} run lint`"):
             with self.subTest(test=test):
                 self.assertPass(self.brief(test, repo="example-docs", worktree=self.docs))
+
+    def test_workspace_options_and_no_package_json_warn(self):
+        for test, note in ((f"`pnpm --filter=web --dir={self.docs} run nothing`", "workspace"),
+                           (f"`env -C {self.acme_wt} npm run build`", "no package.json")):
+            with self.subTest(test=test):
+                repo, wt = ("example-docs", self.docs) if "docs" in test else ("acme-lab", self.acme_wt)
+                err, out = self.assertPass(self.brief(test, repo=repo, worktree=wt), quiet=False)
+                self.assertIn(note, out)
+
+    def test_package_json_found_from_the_run_folder(self):
+        # The lab-to-prod and site layouts: package.json in a subfolder, reached by env -C, cd or --prefix.
+        site, wt = self.site, self.new_wt
+        for test in (f"`env -C {site}/blog npm run build`", f"`env -C {site} npm --prefix blog run build`",
+                     f"`cd {site}/blog && pnpm build`", f"`pnpm -C {site}/blog run build`",
+                     f"`env -C {wt}/blog npm run build`"):
+            with self.subTest(test=test):
+                self.assertPass(self.brief(test, repo="acme-site", worktree=wt))
+        self.assertRefused(self.brief(f"`env -C {site}/blog npm run lint`", repo="acme-site", worktree=wt),
+                           "`lint`", "blog/package.json")
+
+    def test_explicit_justfile_in_a_worktree_not_yet_made(self):
+        wt = self.new_wt
+        form = f"`just --justfile {wt}/justfile --working-directory {wt} ci`"
+        self.assertPass(self.brief(form, repo="example-studio", worktree=wt))
+        self.assertRefused(self.brief(form, repo="acme-lab", worktree=wt), "env -C <worktree>")
+        self.assertRefused(self.brief(f"`just --justfile {wt}/justfile --working-directory {wt} lint`",
+                                      repo="example-studio", worktree=wt), "`lint`")
 
     def test_timeout_option_values_are_skipped(self):
         self.assertPass(self.brief(f"`env -C {self.acme_wt} timeout -s KILL -k 5 600 just ci`"))

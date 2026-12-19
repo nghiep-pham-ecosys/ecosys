@@ -18,8 +18,12 @@ Two checks, from two lessons seen twice each (skills/lessons/guards.md):
   Blocks only what is certain: a `just` recipe the justfile does not define, `just`
   in a repo with no justfile, `just --justfile/--working-directory` against a
   justfile that checks its `invocation_directory()` (the root `_at-root` recipe:
-  that form runs from the lane's own folder and fails the check), an npm/pnpm/yarn/
-  bun script that package.json does not define, and a brief with no Test line.
+  that form runs from the lane's own folder and fails the check), an `npm ...` or
+  `<tool> run ...` script that the nearest package.json (from the run folder or
+  the -C/--dir/--prefix/--cwd folder up to the repo root) does not define, and a
+  brief with no Test line. Bare `pnpm/yarn/bun <name>`, workspace options and a
+  missing package.json only warn. Paths into a worktree that does not exist yet
+  are checked in the repo it will be made from.
   Any other command that the repo's README, CI workflows, justfile, Makefile or
   package.json do not hold gets a warning.
 - Checked line. A build lane brief (branch or commit type `feat` or `fix`) needs a
@@ -66,7 +70,9 @@ JUST_VALUE_OPTS = {"-f", "--justfile", "-d", "--working-directory", "--shell", "
                    "--list-prefix", "--tempdir", "--timestamp-format"}
 JUST_DIR_OPTS = {"-f", "--justfile", "-d", "--working-directory"}
 NPM_TOOLS = {"npm", "pnpm", "yarn", "bun"}
-NPM_VALUE_OPTS = {"-C", "--dir", "--prefix", "--cwd", "--filter", "-F", "-w", "--workspace"}
+NPM_DIR_OPTS = {"-C", "--dir", "--prefix", "--cwd"}
+NPM_WORKSPACE_OPTS = {"--filter", "-F", "-w", "--workspace"}
+NPM_VALUE_OPTS = NPM_DIR_OPTS | NPM_WORKSPACE_OPTS
 NPM_BUILTINS = {"install", "i", "ci", "add", "exec", "dlx", "x", "init", "update", "outdated", "audit", "--version"}
 TIMEOUT_VALUE_OPTS = {"-s", "--signal", "-k", "--kill-after"}
 KNOWN_TOOLS = {"just", "make", "python", "python3", "uv", "pytest", "bash", "sh", "zsh", "node", "npx", "git",
@@ -365,7 +371,16 @@ def justfile_names(path: str, depth: int = 0):
     return names, mods, text
 
 
-def check_just(core: list, lookup: str, repo_root: str, shown: str):
+def map_into_base(path: str, roots: list, base: str) -> str:
+    """A path inside the worktree (or the repo), moved to the same place under base: a worktree that does not
+    exist yet is checked against the repo it will be made from."""
+    for r in roots:
+        if r and g.is_under(path, r):
+            return os.path.normpath(os.path.join(base, os.path.relpath(path, r)))
+    return path
+
+
+def check_just(core: list, lookup: str, repo_root: str, shown: str, roots=(), base=None):
     """A block reason for a `just ...` command, else None."""
     i, recipe, explicit, dir_opt = 1, None, None, False
     while i < len(core):
@@ -391,6 +406,8 @@ def check_just(core: list, lookup: str, repo_root: str, shown: str):
         break
     if explicit:
         jf = _expand(explicit, lookup)
+        if base:
+            jf = map_into_base(jf, list(roots), base)
         jf = jf if os.path.isfile(jf) else None
     else:
         jf = find_justfile(lookup, repo_root)
@@ -412,37 +429,83 @@ def check_just(core: list, lookup: str, repo_root: str, shown: str):
             f"{listed or 'none'})")
 
 
-def npm_script(core: list):
-    """The script an npm/pnpm/yarn/bun call runs, or None for a built-in command."""
-    rest, i = [], 1
+def npm_call(core: list):
+    """(script or None, `run` form?, folder option value or None, workspace option?) of an npm/pnpm/yarn/bun call.
+    The script is None for a built-in command (`npm ci`, `pnpm install`, ...)."""
+    rest, i, folder, workspace = [], 1, None, False
     while i < len(core):
         t = core[i]
-        if t.split("=", 1)[0] in NPM_VALUE_OPTS:
+        opt = t.split("=", 1)[0]
+        if opt in NPM_VALUE_OPTS:
+            val = t.split("=", 1)[1] if "=" in t else (core[i + 1] if i + 1 < len(core) else "")
+            if opt in NPM_DIR_OPTS:
+                folder = val
+            else:
+                workspace = True
             i += 1 if "=" in t else 2
             continue
         if not t.startswith("-"):
             rest.append(t)
         i += 1
     if not rest or rest[0] in NPM_BUILTINS:
-        return None
+        return None, False, folder, workspace
     if rest[0] in ("run", "run-script"):
-        return rest[1] if len(rest) > 1 else None
-    return rest[0]
+        return (rest[1] if len(rest) > 1 else None), True, folder, workspace
+    return rest[0], False, folder, workspace
 
 
-def check_npm(core: list, repo_root: str, shown: str):
-    """A block reason for an npm/pnpm/yarn/bun script that package.json lacks, else None."""
-    script = npm_script(core)
+def npm_script(core: list):
+    """The script an npm/pnpm/yarn/bun call runs, or None for a built-in command."""
+    return npm_call(core)[0]
+
+
+def find_package_json(start: str, stop: str):
+    d, stop = os.path.normpath(start), os.path.normpath(stop)
+    while True:
+        p = os.path.join(d, "package.json")
+        if os.path.isfile(p):
+            return p
+        if d == stop or not g.is_under(d, stop):
+            return None
+        parent = os.path.dirname(d)
+        if parent == d:
+            return None
+        d = parent
+
+
+def check_npm(core: list, lookup: str, repo_root: str, shown: str, roots=(), base=None):
+    """(block reason or None, [notes]) for an npm/pnpm/yarn/bun call.
+
+    package.json is found from the run folder (or the -C/--dir/--prefix/--cwd folder) up to the repo root. A missing
+    script blocks only for `npm ...` and `<tool> run ...`: bare `pnpm <name>`, `yarn <name>` and `bun <name>` may run
+    a binary (`bun test` is bun's own runner), so they only warn. Workspace options and a missing package.json warn."""
+    tool = os.path.basename(core[0])
+    script, run_form, folder, workspace = npm_call(core)
     if script is None:
-        return None
+        return None, []
+    start = lookup
+    if folder:
+        start = _expand(folder, lookup)
+        if base:
+            start = map_into_base(start, list(roots), base)
+    if workspace:
+        return None, [f"the Test command `{shown}` picks a workspace package (--filter/--workspace); the hook does "
+                      "not check workspace scripts"]
+    pj = find_package_json(start, repo_root) if os.path.isdir(start) else None
+    if not pj:
+        return None, [f"the Test command `{shown}` runs `{script}`, but no package.json was found from {start} up to "
+                      f"{repo_root}"]
     try:
-        scripts = json.loads(_read(os.path.join(repo_root, "package.json")) or "{}").get("scripts") or {}
+        scripts = json.loads(_read(pj) or "{}").get("scripts") or {}
     except (ValueError, AttributeError):
         scripts = {}
     if script in scripts:
-        return None
-    return (f"the Test command `{shown}` runs the script `{script}`, which {repo_root}/package.json does not define "
+        return None, []
+    text = (f"the Test command `{shown}` runs the script `{script}`, which {pj} does not define "
             f"(scripts: {', '.join(sorted(scripts)[:12]) or 'none'})")
+    if tool == "npm" or run_form:
+        return text, []
+    return None, [text + f"; `{tool} {script}` may run a binary, so this is only a warning"]
 
 
 def check_command(command: str, base: str, wt_path, cwd: str):
@@ -473,11 +536,8 @@ def check_command(command: str, base: str, wt_path, cwd: str):
         lookup = base
         if run_dir:
             rd_path = _expand(run_dir, cwd)
-            mapped = None
-            for r in roots:
-                if g.is_under(rd_path, r):
-                    mapped = os.path.normpath(os.path.join(base, os.path.relpath(rd_path, r)))
-                    break
+            under = any(g.is_under(rd_path, r) for r in roots)
+            mapped = map_into_base(rd_path, roots, base) if under else None
             if mapped and os.path.isdir(mapped):
                 lookup = mapped
             elif os.path.isdir(rd_path):
@@ -486,9 +546,10 @@ def check_command(command: str, base: str, wt_path, cwd: str):
         repo_root = repo_root_of(lookup, base)
         prog = os.path.basename(core[0])
         if prog == "just":
-            reason = check_just(core, lookup, repo_root, command)
+            reason = check_just(core, lookup, repo_root, command, roots, base)
         elif prog in NPM_TOOLS:
-            reason = check_npm(core, repo_root, command)
+            reason, more = check_npm(core, lookup, repo_root, command, roots, base)
+            notes += more
         else:
             reason = None
             words = [prog] + [_relpath_word(_expand(w, cwd) if w.startswith(("/", "~")) else w, roots)

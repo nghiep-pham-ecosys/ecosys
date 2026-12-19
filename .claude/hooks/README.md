@@ -310,20 +310,26 @@ what an issue says is missing (both in `skills/lessons/guards.md`).
 - **Block (certain).** No `Test:` line. `just <recipe>` whose recipe (or alias or module) the justfile does not
   define; the justfile is found from the command's folder up to its git root. `just` in a repo with no justfile.
   `just --justfile/--working-directory` when the justfile reads `invocation_directory()` (the root `_at-root` check):
-  that form runs from the lane's own folder; write `env -C <worktree> ~/.local/bin/mise exec -- just ci`. An npm,
-  pnpm, yarn or bun script that `package.json` does not define (`-C`, `--dir`, `--prefix`, `--cwd`, `--filter` and
-  `--opt=value` are skipped before the script name). A `feat`/`fix` brief (branch type, else the commit type on the
+  that form runs from the lane's own folder; write `env -C <worktree> ~/.local/bin/mise exec -- just ci`. An
+  `npm ...` or `<tool> run ...` script (npm, pnpm, yarn, bun) that the nearest `package.json` does not define; it is
+  found from the run folder, or the `-C`/`--dir`/`--prefix`/`--cwd` folder, up to the repo root (a `blog/` or `site/`
+  subfolder counts). Paths into a worktree that does not exist yet (`env -C`, `cd`, `--justfile`, `--prefix`) are
+  checked in the repo it will be made from. A `feat`/`fix` brief (branch type, else the commit type on the
   `Ending:` line) without a `Checked:` line of 3+ words that names the check (`git log`, grep, `rg`, `ls-files` or an
   issue/PR search). Docs, chore, test and ci lanes need no Checked line.
-- **Warn (not certain).** Any other command that the repo's README, CI workflows, justfile, Makefile and
+- **Warn (not certain).** A bare `pnpm <name>`, `yarn <name>` or `bun <name>` that is not a script (it may run a
+  binary; `bun test` is bun's own runner), a `--filter`/`-w`/`--workspace` call, and a script call with no
+  `package.json` up to the repo root. Any other command that the repo's README, CI workflows, justfile, Makefile and
   `package.json` do not hold (quotes and spacing ignored): the repo may run it in a way the hook does not read.
   Also `Test: none ...`, a Test line with no command, a worktree and repo the hook cannot find, a command that names
   no folder (it runs wherever the lane's shell is), and a command that runs outside the worktree.
 - **Why this split.** Like shell-guard and clock-guard, it blocks what files on disk decide (a recipe, a script or a
   line is there or not), and the orchestrator fixes the brief in one edit. Like mail-guard, it only warns where it
-  cannot decide. A replay of the 95 stored briefs in `.tmp-session/briefs` on 2026-12-19 (24 lane briefs): no block
-  on a Test line that runs a real repo command; the blocks were briefs written before the Checked line existed, and
-  4 briefs with no Test line.
+  cannot decide. A replay of the 95 stored briefs in `.tmp-session/briefs` on 2026-12-19 found 24 lane briefs
+  (the other 71 are not lane briefs by the rule above). 20 block: 16 only for a missing
+  `Checked:` line (all written before the line existed), 3 for a missing Test line and a missing `Checked:` line, and
+  1 for a missing Test line only. None blocks on its Test command. The same day, `env -C <l2p>/blog npm run build`,
+  `npm --prefix blog run build`, `cd <l2p>/blog && pnpm build` and a `site/` build passed against the real repos.
 
 Limits: the hook checks that a command exists, not that it passes or that it is the right one. Issue creation is not
 checked (only lane briefs): "Before creating" step 2 in `skills/core/references/issue-and-brief.md` stays a text step.
