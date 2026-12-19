@@ -450,19 +450,6 @@ dates whose guard is still text only, unless `tools/lessons/known-gaps.yaml` lis
 - Guard: tool nghiep-motion-studio src/motion_studio/cudalibs.py (CPU fallback, CUDA libraries preloaded; test
   tests/test_cudalibs.py)
 
-## Session S31 (2026-12-12)
-
-### Read a check's whole section before reporting it
-- Why: the morning report piped `just jobs-check` through `grep | head -15`, so the 30-day list showed one row and
-  nine more closure proposals were left out of the report the owner approved.
-- How: when a report quotes a check, print the whole section (for example `sed -n '/30-DAY/,/FOLLOW-UPS/p'`) and count
-  its rows; truncate only text you have already read in full.
-- Seen: S31, 2026-12-12; S32, 2026-12-13 (the morning check piped the output through `tail -30`; the hidden block held
-  one record already on hold, so no harm)
-- Guard: tool tools/jobs/check (section headers carry counts, the report ends with an END line and `--section` prints
-  one section; test tools/jobs/tests/test_check.py test_cut_output_has_no_end_line,
-  test_section_prints_one_whole_section), ecosys#144; pending ecosys#151 (block a pipe that cuts the output)
-
 ## Session S33 (2026-12-14)
 
 ### Resolve where a disk file really lives before giving cleanup steps

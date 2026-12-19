@@ -94,8 +94,8 @@ Deterministic, no LLM. Run it with `just jobs-check` (or `tools/jobs/check --hel
   actions.
 - Each section header gives its row count, and the report ends with an `END jobs check` line. Quote a section whole:
   `just jobs-check --section closures` (keys: `closures`, `followups`, `prep`, `delivery`, `next`, `stages`) prints
-  one section. Never cut the output with `head`, `tail` or `grep`; a copy without the END line, or with fewer rows
-  than its header, is incomplete.
+  one section. Never cut the output with `head`, `tail` or `grep` (hook shell-guard blocks it); a copy without the
+  END line, or with fewer rows than its header, is incomplete.
 - Before proposing a company or platform: `just jobs-check --lookup <name>` searches applications, `skipped.yaml` and
   `rules.md`; `just jobs-check --dropped` lists every withdrawn, declined or skipped record and the skipped postings.
   Paste that output into a research brief.
