@@ -27,6 +27,9 @@ Blocks (exit 2):
 - nested `flock` (`flock A flock B cmd`, `flock A sh -c 'flock B ...'`).
 - background watchers: a `while`/`until` loop with `sleep` that runs in the
   background (run_in_background, or a trailing `&`) without `timeout`.
+- a cut jobs-check report: `just jobs-check` or `tools/jobs/check` piped
+  into `head`, `tail` or `grep` (anywhere later in the same pipe); use
+  `--section <name>` to print one whole section (`--help` may be piped).
 - scratch files named after a standard module (`json.py`, `html.py`, ...):
   a new file written in the scratchpad, `/tmp`, `.tmp-session/` (not a lane
   worktree) or the call's own folder, with the Write tool or a Bash write.
@@ -600,6 +603,63 @@ def watcher_reason(payload, command, infos):
             "watchers need a timeout)")
 
 
+# ---------------------------------------------------------------- jobs-check output cut by a pipe
+
+JOBS_CUTTERS = {"head", "tail"} | GREP_PROGS
+JOBS_HELP = {"-h", "--help"}
+
+
+def _is_jobs_check_path(word: str) -> bool:
+    w = word.rstrip("/")
+    return (os.path.basename(w) == "check" and os.path.basename(os.path.dirname(w)) == "jobs"
+            and os.path.basename(os.path.dirname(os.path.dirname(w))) == "tools")
+
+
+def _jobs_check_args(core):
+    """The arguments of a jobs-check run (`just jobs-check ...`, `tools/jobs/check ...`,
+    `python3 tools/jobs/check ...`, behind `mise exec --`), else None."""
+    words = [str(w) for w in core]
+    if not words:
+        return None
+    first = os.path.basename(words[0])
+    if first == "mise" and len(words) > 1 and words[1] in ("exec", "x") and "--" in words:
+        return _jobs_check_args(core[words.index("--") + 1:])
+    if first == "just":
+        rest = [w for w in words[1:] if not w.startswith("-")]
+        if rest and rest[0] == "jobs-check":
+            return words[words.index("jobs-check") + 1:]
+        return None
+    if _is_jobs_check_path(words[0]):
+        return words[1:]
+    if g.INTERPRETER_RE.match(first):
+        rest = [w for w in words[1:] if not w.startswith("-")]
+        if rest and _is_jobs_check_path(rest[0]):
+            return words[words.index(rest[0]) + 1:]
+    return None
+
+
+def jobs_cut_reason(infos):
+    """`just jobs-check | head`, `tools/jobs/check | tail -n 5`, `... | sort | grep x`: the
+    report is cut before it is read, so rows of a section go missing (lesson: Read a check's
+    whole section before reporting it)."""
+    producer = None
+    for info in infos:
+        core = info["core"]
+        if producer is not None and info["piped"]:
+            prog = g.prog_name(core)
+            if prog in JOBS_CUTTERS:
+                return (f"`{producer} | {prog}` cuts the jobs-check report, so rows of a section go missing from "
+                        "what you read and report. Print one whole section instead: `just jobs-check --section "
+                        "<closures|followups|prep|delivery|next|stages>` (or `--validate-only`), and read it to "
+                        "its end (lesson: Read a check's whole section before reporting it)")
+            continue
+        producer = None
+        args = _jobs_check_args(core) if core else None
+        if args is not None and not JOBS_HELP.intersection(args):
+            producer = "just jobs-check" if os.path.basename(str(core[0])) in ("just", "mise") else "tools/jobs/check"
+    return None
+
+
 # ---------------------------------------------------------------- scratch names and rm
 
 STDLIB = set(getattr(sys, "stdlib_module_names", ())) | {
@@ -732,7 +792,8 @@ def check_bash(payload, project, home):
     infos = g.command_infos(command)
     for reason in (merge_verdict_reason(items, command), lane_cd_reason(payload, items, project, home),
                    gh_token_reason(command, cwd, project, home, TokenState()), zsh_split_reason(command),
-                   pgrep_reason(infos), flock_reason(infos), watcher_reason(payload, command, infos)):
+                   pgrep_reason(infos), flock_reason(infos), watcher_reason(payload, command, infos),
+                   jobs_cut_reason(infos)):
         if reason:
             return reason, []
     reason, notes = file_reasons(payload, infos, project, home)

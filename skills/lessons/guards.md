@@ -764,6 +764,19 @@ Data checks in project and private repos.
 - Guard: tool ops pack builder (private repo: compares the attachment sentence with the attached file name),
   ops#289
 
+### Read a check's whole section before reporting it
+- Why: the morning report piped `just jobs-check` through `grep | head -15`, so the 30-day list showed one row and
+  nine more closure proposals were left out of the report the owner approved.
+- How: when a report quotes a check, print the whole section (for example `sed -n '/30-DAY/,/FOLLOW-UPS/p'`) and count
+  its rows; truncate only text you have already read in full.
+- Seen: S31, 2026-12-12; S32, 2026-12-13 (the morning check piped the output through `tail -30`; the hidden block held
+  one record already on hold, so no harm)
+- Guard: hook .claude/hooks/shell-guard.py (blocks `just jobs-check` or `tools/jobs/check` piped into `head`, `tail`
+  or `grep` and points to `--section`; test .claude/hooks/tests/test_shell_guard.py JobsCheckCutTest),
+  ecosys#151; tool tools/jobs/check (section headers carry counts, the report ends with an END line and
+  `--section` prints one section; test tools/jobs/tests/test_check.py test_cut_output_has_no_end_line,
+  test_section_prints_one_whole_section), ecosys#144
+
 ## Retired
 
 Lessons that no longer apply. Kept so a reader knows why the rule went away.

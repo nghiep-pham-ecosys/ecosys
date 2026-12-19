@@ -242,6 +242,37 @@ class ProcessTest(ShellGuardBase):
         self.assertAllowed(self.run_guard({"command": "just ci", "run_in_background": True}))
 
 
+class JobsCheckCutTest(ShellGuardBase):
+    """Lesson: Read a check's whole section before reporting it (`grep | head -15`, then `tail -30`)."""
+
+    def test_cut_report_blocks(self):
+        for cmd in ("just jobs-check | head", "just jobs-check | head -15", "just jobs-check | tail -n 5",
+                    "just jobs-check | tail -30", "just jobs-check | grep x", "just jobs-check 2>&1 | grep -i acme",
+                    "just jobs-check | grep 30-DAY | head -15", "just jobs-check | sort | head -3",
+                    "just jobs-check |& tail -5", "just jobs-check --today 2026-01-05 | egrep 'Example Co'",
+                    "just jobs-check --section closures | head -5",
+                    "tools/jobs/check | head", "tools/jobs/check --data x.yaml | tail -n 5",
+                    "./tools/jobs/check | grep x", "/abs/ws/tools/jobs/check | rg x",
+                    "python3 tools/jobs/check --data x.yaml | grep x", ".venv/bin/python tools/jobs/check | head",
+                    "~/.local/bin/mise exec -- just jobs-check | tail -n 5",
+                    "git status; just jobs-check | head -15", "bash -c 'just jobs-check | head -15'"):
+            with self.subTest(cmd=cmd):
+                err = self.assertBlocked(self.bash(cmd), "--section")
+                self.assertIn("Read a check's whole section", err)
+
+    def test_whole_report_and_section_pass(self):
+        for cmd in ("just jobs-check", "just jobs-check --section closures", "just jobs-check --section followups",
+                    "just jobs-check --validate-only", "tools/jobs/check --data x.yaml --section next",
+                    "python3 tools/jobs/check --data x.yaml", "just jobs-check > .tmp-session/jobs.txt",
+                    "just jobs-check | tee .tmp-session/jobs.txt", "just jobs-check | less",
+                    "just jobs-check | sed -n '/30-DAY/,/FOLLOW-UPS/p'", "just jobs-check --help | grep section",
+                    "tools/jobs/check -h | head", "just jobs-check; tail -5 notes.md", "just ci | tail -20",
+                    "cat tools/jobs/check | head -20", "grep -n section tools/jobs/check | head",
+                    "just jobs-check && git log --oneline -3 | head -3"):
+            with self.subTest(cmd=cmd):
+                self.assertAllowed(self.bash(cmd))
+
+
 class FilesTest(ShellGuardBase):
     def test_stdlib_names_block(self):
         scratch = "/tmp/claude-1000/sess/abc/scratchpad"
