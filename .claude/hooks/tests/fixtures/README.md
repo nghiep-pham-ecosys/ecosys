@@ -53,3 +53,6 @@ What the capture showed, and the hooks rely on:
    captured `tool_input` content.
 4. Run the denylist scan on this folder and the hook tests.
 5. Remove the logging hook and delete `.tmp-session/hook-capture/`.
+
+No Agent tool call has been captured yet. `tests/test_lane_brief_guard.py` builds Agent payloads from the
+Bash envelopes above with the Agent tool's input keys (`description`, `prompt`, `subagent_type`).

@@ -399,9 +399,10 @@ Each skill: `SKILL.md` ≤ ~150 lines, a description that names its triggers and
 | `clock-guard` (PreToolUse Write/Edit/MultiEdit/Bash) | block a done-line time in the day's list later than the clock |
 | `claude-link-guard` (PreToolUse Bash, GitHub MCP tools) | block claude.ai links in commits, PR, issue and release text of **public** repos |
 | `mail-guard` (PreToolUse Gmail MCP tools) | block write tools of Google's Gmail MCP server; warn on write tools and connecting of the claude.ai Gmail connector (allowed only in the Pro Desktop session with Nghiep's approval) |
+| `lane-brief-guard` (PreToolUse Agent\|Task) | on a lane brief (`Task:`, `Worktree:` and a no-push `Ending:` line): block a Test command that is certainly missing in the target repo (just recipe, package.json script, no justfile, a `--justfile` form that fails the root check), a missing Test line, and a `feat`/`fix` brief without a `Checked:` line; warn on a command no README or CI holds |
 | `session-start-check` (SessionStart) | warn when a session starts inside a worktree |
 
-Each hook has tests built from real payload fixtures or synthetic workspaces (block cases and near-miss pass cases), run in `ecosys` CI. The working-rule hooks (shell, clock, link, mail) fail open on an internal error; details in `.claude/hooks/README.md`.
+Each hook has tests built from real payload fixtures or synthetic workspaces (block cases and near-miss pass cases), run in `ecosys` CI. The working-rule hooks (shell, clock, link, mail, lane brief) fail open on an internal error; details in `.claude/hooks/README.md`.
 
 `.claude/settings.json` (root):
 
@@ -549,7 +550,8 @@ Worktree: /home/nghiep/projects/nghiep-pham-ecosys/.tmp-session/wt/<session>-<la
 Read first: CONTEXT.md · <repo>/CLAUDE.md · lessons for <areas>
 Done when: <copied from the issue, unchanged>
 Files in scope: <paths>
-Test: just ci (in the target repo)
+Test: `env -C <worktree> ~/.local/bin/mise exec -- just ci` (a repo with a justfile; else the command copied from its README or CI workflow, after `env -C <worktree>`)
+Checked: <`git log --oneline -20` + grep or issue search showing the work is not done> (feat and fix lanes; hook lane-brief-guard)
 Provenance: public repo only. State `own work` or `derived from <generic source>`. If derived: before the first push, compare the work question by question with every graded item it could answer (any match → stop, return blocked) and run reviewer-privacy on the local commit; return the PR body's `Provenance:` line in the summary (skills/ship §1)
 Ending: commit `<type>: …` with body `Refs <repo>#<n>`; do NOT push, open PRs, merge, run workflows or open secret paths;
 return JSON {ready, blocked_reason, branch, commits, summary, followups, lessons}

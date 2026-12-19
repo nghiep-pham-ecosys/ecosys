@@ -46,7 +46,8 @@ class SettingsTest(unittest.TestCase):
         scripts = [h["command"].rsplit("/", 1)[-1] for e in self.settings["hooks"]["PreToolUse"] for h in e["hooks"]]
         self.assertEqual(scripts, ["ship-guard.py", "worktree-guard.py", "ship-guard.py", "secret-path-guard.py",
                                    "public-safe-guard.py", "workspace-boundary-guard.py", "shell-guard.py",
-                                   "clock-guard.py", "claude-link-guard.py", "mail-guard.py"])
+                                   "clock-guard.py", "claude-link-guard.py", "mail-guard.py",
+                                   "lane-brief-guard.py"])
 
     def test_working_rule_hooks(self):
         self.assertEqual(self.hook_matchers("shell-guard.py"), ["Bash|Write"])
@@ -56,6 +57,8 @@ class SettingsTest(unittest.TestCase):
         import re
         for tool in ("mcp__claude_ai_Gmail__send_email", "mcp__gmail__send_message"):
             self.assertTrue(re.fullmatch(self.hook_matchers("mail-guard.py")[0], tool), tool)
+        # The lane brief guard sees the Agent tool (and its older name, Task), nothing else.
+        self.assertEqual(self.hook_matchers("lane-brief-guard.py"), ["Agent|Task"])
 
     def test_session_start_warns_in_a_worktree(self):
         (entry,) = self.settings["hooks"]["SessionStart"]
@@ -100,7 +103,7 @@ class SettingsTest(unittest.TestCase):
     def test_hook_scripts_exist(self):
         for script in ("ship-guard.py", "worktree-guard.py", "secret-path-guard.py", "public-safe-guard.py",
                        "workspace-boundary-guard.py", "shell-guard.py", "clock-guard.py", "claude-link-guard.py",
-                       "mail-guard.py", "session-start-check.py"):
+                       "mail-guard.py", "lane-brief-guard.py", "session-start-check.py"):
             path = os.path.join(HOOKS_DIR, script)
             self.assertTrue(os.path.isfile(path), script)
             self.assertTrue(os.access(path, os.X_OK), f"{script} is not executable")

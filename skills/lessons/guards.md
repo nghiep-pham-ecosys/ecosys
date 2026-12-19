@@ -193,6 +193,29 @@ Hooks under `.claude/hooks/` that block agent shell and session slips.
   numbered daily-start step; test .claude/hooks/tests/test_daily_jobs.py), ecosys#150; text skills/daily-start
   steps 11 and 12, ecosys#93
 
+### Copy a lane's test command from the repo README or CI
+- Why: a brief composed `unittest discover -s <abs>/tests -t <abs-root>`, which fails in a repo whose `tests/` has
+  no `__init__.py` → the command was written from memory, not taken from the repo.
+- How: paste the test command exactly as the justfile, README or CI workflow runs it, after `env -C <worktree>`
+  (`env -C <worktree> ~/.local/bin/mise exec -- just ci` in a repo with a justfile).
+- Seen: process-sim-lab lane, 2026-11-18; S15 2026-11-25 (brief said `just ci` in a repo with no justfile)
+- Guard: hook .claude/hooks/lane-brief-guard.py (blocks a lane brief whose Test command is not a recipe,
+  script or README or CI command of the target repo; logic .claude/hooks/_lanebrief.py; test
+  .claude/hooks/tests/test_lane_brief_guard.py test_missing_just_recipe_refused, test_missing_package_script_refused;
+  a command no README or CI holds only warns),
+  ecosys#149
+
+### Check the repo before building what an issue says is missing
+- Why: physic-ai-for-everyone#16 said lesson 01 had no exercises, but 4 existed; only the test that runs them was
+  missing → the issue's premise was taken as fact.
+- How: grep the repo for the thing first; build only the gap and say so in the PR.
+- Seen: physic-ai-for-everyone#16, 2026-11-17; process-sim-lab#30, 2026-11-25 (an issue opened from a plan line for
+  work merged a week earlier)
+- Guard: hook .claude/hooks/lane-brief-guard.py (lane briefs only: blocks a `feat`/`fix` lane brief without a
+  `Checked:` line naming the git log and grep check; test .claude/hooks/tests/test_lane_brief_guard.py
+  test_build_brief_without_checked_refused), ecosys#149; issue creation (the second Seen case) stays text "Before
+  creating" step 2 in skills/core/references/issue-and-brief.md
+
 ## Merge and checks
 
 The merge tool, its tests and the PR checks.

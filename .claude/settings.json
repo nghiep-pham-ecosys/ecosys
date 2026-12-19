@@ -53,7 +53,9 @@
       { "matcher": "Bash|mcp__plugin_github_github__.*", "hooks": [
         { "type": "command", "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/claude-link-guard.py" } ] },
       { "matcher": "mcp__claude_ai_Gmail__.*|mcp__gmail__.*", "hooks": [
-        { "type": "command", "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/mail-guard.py" } ] }
+        { "type": "command", "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/mail-guard.py" } ] },
+      { "matcher": "Agent|Task", "hooks": [
+        { "type": "command", "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/lane-brief-guard.py" } ] }
     ],
     "SessionStart": [
       { "matcher": "startup|resume", "hooks": [
