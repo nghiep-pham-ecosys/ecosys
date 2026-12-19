@@ -29,7 +29,8 @@ Blocks (exit 2):
   background (run_in_background, or a trailing `&`) without `timeout`.
 - a cut jobs-check report: `just jobs-check` or `tools/jobs/check` piped
   into `head`, `tail` or `grep` (anywhere later in the same pipe); use
-  `--section <name>` to print one whole section (`--help` may be piped).
+  `--section <name>` to print one whole section (`--help`, `--lookup` and
+  `--dropped` may be piped).
 - scratch files named after a standard module (`json.py`, `html.py`, ...):
   a new file written in the scratchpad, `/tmp`, `.tmp-session/` (not a lane
   worktree) or the call's own folder, with the Write tool or a Bash write.
@@ -606,7 +607,11 @@ def watcher_reason(payload, command, infos):
 # ---------------------------------------------------------------- jobs-check output cut by a pipe
 
 JOBS_CUTTERS = {"head", "tail"} | GREP_PROGS
-JOBS_HELP = {"-h", "--help"}
+JOBS_EXEMPT = {"-h", "--help", "--lookup", "--dropped"}  # help, search and list modes, not the sectioned report
+JUST_VALUE_OPTS = {"-f", "--justfile", "-d", "--working-directory", "--dotenv-filename", "--dotenv-path", "-E",
+                   "--shell", "--shell-arg", "--color", "--command-color", "--chooser", "--list-heading",
+                   "--list-prefix", "--timestamp-format"}
+PY_VALUE_OPTS = {"-X", "-W", "--check-hash-based-pycs"}
 
 
 def _is_jobs_check_path(word: str) -> bool:
@@ -615,27 +620,52 @@ def _is_jobs_check_path(word: str) -> bool:
             and os.path.basename(os.path.dirname(os.path.dirname(w))) == "tools")
 
 
-def _jobs_check_args(core):
-    """The arguments of a jobs-check run (`just jobs-check ...`, `tools/jobs/check ...`,
+def _first_operand(words, value_opts, two_value=frozenset(), stop=frozenset()):
+    """Index of the first word that is not an option or an option's value, else None.
+    An option in `stop` (`python3 -c`, `-m`) means no script follows."""
+    k = 0
+    while k < len(words):
+        w = words[k]
+        if w == "--":
+            return k + 1 if k + 1 < len(words) else None
+        if not w.startswith("-") or w == "-":
+            return k
+        if w in stop:
+            return None
+        if w in two_value:
+            k += 3
+        elif w in value_opts:
+            k += 2
+        else:
+            k += 1
+    return None
+
+
+def _jobs_check_run(core):
+    """(label, arguments) of a jobs-check run (`just jobs-check ...`, `tools/jobs/check ...`,
     `python3 tools/jobs/check ...`, behind `mise exec --`), else None."""
     words = [str(w) for w in core]
     if not words:
         return None
     first = os.path.basename(words[0])
     if first == "mise" and len(words) > 1 and words[1] in ("exec", "x") and "--" in words:
-        return _jobs_check_args(core[words.index("--") + 1:])
+        return _jobs_check_run(words[words.index("--") + 1:])
     if first == "just":
-        rest = [w for w in words[1:] if not w.startswith("-")]
-        if rest and rest[0] == "jobs-check":
-            return words[words.index("jobs-check") + 1:]
+        i = _first_operand(words[1:], JUST_VALUE_OPTS, two_value={"--set"})
+        if i is not None and words[1 + i] == "jobs-check":
+            return "just jobs-check", words[2 + i:]
         return None
     if _is_jobs_check_path(words[0]):
-        return words[1:]
+        return words[0], words[1:]
     if g.INTERPRETER_RE.match(first):
-        rest = [w for w in words[1:] if not w.startswith("-")]
-        if rest and _is_jobs_check_path(rest[0]):
-            return words[words.index(rest[0]) + 1:]
+        i = _first_operand(words[1:], PY_VALUE_OPTS, stop={"-c", "-m"})
+        if i is not None and _is_jobs_check_path(words[1 + i]):
+            return words[1 + i], words[2 + i:]
     return None
+
+
+def _exempt_mode(args) -> bool:
+    return any(a.split("=", 1)[0] in JOBS_EXEMPT for a in args)
 
 
 def jobs_cut_reason(infos):
@@ -654,9 +684,9 @@ def jobs_cut_reason(infos):
                         "its end (lesson: Read a check's whole section before reporting it)")
             continue
         producer = None
-        args = _jobs_check_args(core) if core else None
-        if args is not None and not JOBS_HELP.intersection(args):
-            producer = "just jobs-check" if os.path.basename(str(core[0])) in ("just", "mise") else "tools/jobs/check"
+        run = _jobs_check_run(core) if core else None
+        if run is not None and not _exempt_mode(run[1]):
+            producer = run[0]
     return None
 
 

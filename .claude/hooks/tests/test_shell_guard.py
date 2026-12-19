@@ -255,10 +255,19 @@ class JobsCheckCutTest(ShellGuardBase):
                     "./tools/jobs/check | grep x", "/abs/ws/tools/jobs/check | rg x",
                     "python3 tools/jobs/check --data x.yaml | grep x", ".venv/bin/python tools/jobs/check | head",
                     "~/.local/bin/mise exec -- just jobs-check | tail -n 5",
-                    "git status; just jobs-check | head -15", "bash -c 'just jobs-check | head -15'"):
+                    "git status; just jobs-check | head -15", "bash -c 'just jobs-check | head -15'",
+                    "just -f justfile jobs-check | head", "just --justfile justfile jobs-check | head",
+                    "just --set python x jobs-check | tail -5", "python3 -X utf8 tools/jobs/check | head",
+                    "python3 -u tools/jobs/check --section next | grep x"):
             with self.subTest(cmd=cmd):
                 err = self.assertBlocked(self.bash(cmd), "--section")
                 self.assertIn("Read a check's whole section", err)
+
+    def test_message_quotes_the_unwrapped_command(self):
+        err = self.assertBlocked(self.bash("~/.local/bin/mise exec -- tools/jobs/check | head"), "--section")
+        self.assertIn("`tools/jobs/check | head`", err)
+        err = self.assertBlocked(self.bash("mise exec -- just jobs-check | tail -5"), "--section")
+        self.assertIn("`just jobs-check | tail`", err)
 
     def test_whole_report_and_section_pass(self):
         for cmd in ("just jobs-check", "just jobs-check --section closures", "just jobs-check --section followups",
@@ -268,7 +277,10 @@ class JobsCheckCutTest(ShellGuardBase):
                     "just jobs-check | sed -n '/30-DAY/,/FOLLOW-UPS/p'", "just jobs-check --help | grep section",
                     "tools/jobs/check -h | head", "just jobs-check; tail -5 notes.md", "just ci | tail -20",
                     "cat tools/jobs/check | head -20", "grep -n section tools/jobs/check | head",
-                    "just jobs-check && git log --oneline -3 | head -3"):
+                    "just jobs-check && git log --oneline -3 | head -3",
+                    "just jobs-check --lookup acme | head", "just jobs-check --lookup=acme | grep -i acme",
+                    "tools/jobs/check --data x.yaml --dropped | tail -20", "python3 -c 'print(1)' | head",
+                    "just -f justfile ci | tail -20"):
             with self.subTest(cmd=cmd):
                 self.assertAllowed(self.bash(cmd))
 
