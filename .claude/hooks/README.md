@@ -21,7 +21,7 @@ see and which controls catch it instead.
 | `clock-guard.py` | Write, Edit, MultiEdit, Bash | a done-line time (`✅ hh:mm`) in the day's list later than the clock |
 | `claude-link-guard.py` | Bash, GitHub MCP tools | a claude.ai link in a commit, PR, issue or release text of a public repo |
 | `mail-guard.py` | Gmail MCP tools | write tools of Google's Gmail MCP server; warns (never blocks) on write tools and connecting of the claude.ai Gmail connector |
-| `session-start-check.py` | SessionStart | never blocks; warns when a session starts inside a worktree |
+| `session-start-check.py` | SessionStart | never blocks; warns when a session starts inside a worktree, and names each standing daily job without a numbered daily-start step |
 
 Shared parsing lives in `_guardlib.py`. Tests: `python3 -m unittest discover -s tests -p 'test_*.py'`.
 
@@ -260,7 +260,20 @@ from the main clone.
   Desktop-started CLI too), and the Pro session loads these hooks and uses the connector for drafts and, after
   Nghiep's yes, sends. So the Team-seat rule stays a warning, not a block. Reads pass silently.
 - **session-start-check** (SessionStart, `startup|resume`): a session whose folder is inside `.tmp-session/wt/<lane>`
-  or `.claude/worktrees/<name>` gets a note to start at the workspace root. It never blocks.
+  or `.claude/worktrees/<name>` gets a note to start at the workspace root. It never blocks. It also prints one
+  warning line for each standing daily job in the workspace automations file (`private/ops/automations.md`) that has
+  no numbered step in `skills/daily-start/SKILL.md` (ecosys#150; lesson: Make every standing daily job a numbered
+  step of the morning ritual). No file, no section or every job matched: nothing is printed. The format rule
+  (`_dailyjobs.py`):
+  - The jobs are the rows of the first Markdown table under a heading that contains "standing daily jobs" (any case,
+    any level), up to the next heading of the same or a higher level. Other tables in the file are not read.
+  - Columns are found by their header (any case): `name` is the job (else the first column that is not `#`); a
+    column whose header starts with `daily-start` holds the text a step must contain (empty: the name); a row whose
+    `status` starts with `off`, `paused` or `retired` is skipped.
+  - A step is a numbered list item of the skill (`1. ...`, `12a) ...`) outside code fences, with its indented
+    continuation lines. The match ignores case, `*`, backticks and extra spaces.
+  - The automations file comes from the workspace root (a worktree session uses the root it belongs to); the skill
+    comes from `$CLAUDE_PROJECT_DIR` (else the session folder). Tests: `tests/test_daily_jobs.py`, synthetic files.
 - **settings.json** also asks before the `Workflow` tool (lanes are plain subagents).
 
 Limits: these hooks read text, like the others. A merge run through a script, `bash -c`, `$(...)` capture or
