@@ -47,7 +47,7 @@ Each rule names what enforces it.
 | Lanes work in worktrees under `.tmp-session/wt/` only. | hook `worktree-guard` |
 | Never touch other folders under `~/projects`; they are not part of this workspace. | hook `workspace-boundary-guard` |
 | Subagents never push, merge, open PRs or run workflows. | hook `ship-guard` |
-| Repeated shell and session slips are blocked: a lost merge verdict, a lane `cd`, `GH_TOKEN`, zsh splits, `pkill -f`, a future clock time, claude.ai links in public repos, Gmail MCP writes. | hooks `shell-guard`, `clock-guard`, `claude-link-guard`, `mail-guard`, `session-start-check` (`.claude/hooks/README.md`) |
+| Repeated shell and session slips are blocked: a lost merge verdict, a lane `cd`, `GH_TOKEN`, zsh splits, `pkill -f`, a future clock time, claude.ai links in public repos, Gmail MCP writes, a lane brief with a missing Test command or Checked line. | hooks `shell-guard`, `clock-guard`, `claude-link-guard`, `mail-guard`, `lane-brief-guard`, `session-start-check` (`.claude/hooks/README.md`) |
 | Merge only through `tools/ship/merge`. Raw `gh pr merge` is blocked. | hook `ship-guard` + deny list |
 | Never read `.env*`, keys, sops files, `~/.config/sops/**` or the local denylist. | hook `secret-path-guard` |
 | No paid API or paid service without an explicit yes, with the monthly cost stated first (P5). | ADR 0003 |

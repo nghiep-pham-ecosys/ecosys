@@ -23,8 +23,7 @@ Every issue goes on the org board with `Area`, `Status`, `Estimate (h)` and, whe
 1. Ask Nghiep first (batch several).
 2. Search for duplicates: `gh issue list -R <org>/<repo> --search "<2–3 keywords>" --state all`. A close match →
    comment on it or widen its scope instead.
-   Also check the work is not already merged: `git -C <repo> log --oneline -20` and a grep for the feature; write
-   only the missing part into Done when.
+   Check the work is not already merged (`git log` + grep); a lane brief carries it as `Checked:` (hook lane-brief-guard).
 3. Pick the repo with the table above. In a public repo, re-read the title and body for names and numbers before
    creating (public-safe rule, spec §10.2).
 
@@ -78,7 +77,8 @@ Worktree: /home/nghiep/projects/nghiep-pham-ecosys/.tmp-session/wt/<session>-<la
 Read first: CONTEXT.md · <repo>/CLAUDE.md · lessons for <areas>
 Done when: <copied from the issue, unchanged>
 Files in scope: <paths>
-Test: <copied from the repo's README or CI workflow; `just ci` only when the repo has a justfile>
+Test: `env -C <worktree> ~/.local/bin/mise exec -- just ci` (a repo with a justfile; else the command copied from its README or CI workflow, after `env -C <worktree>`)
+Checked: <`git log --oneline -20` + grep or issue search showing the work is not done> (feat and fix lanes; hook lane-brief-guard)
 Provenance: public repo only. State `own work` or `derived from <generic source>`. If derived: before the first push, compare the work question by question with every graded item it could answer (any match → stop, return blocked) and run reviewer-privacy on the local commit; return the PR body's `Provenance:` line in the summary (skills/ship §1)
 Constraints: kill test processes by PID only, never `pkill -f`; public repo: Co-Authored-By is the only commit trailer
 Ending: commit `<type>: …` with body `Refs <repo>#<n>`; do NOT push, open PRs, merge, run workflows or open secret paths;

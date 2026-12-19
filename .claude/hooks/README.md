@@ -21,7 +21,7 @@ see and which controls catch it instead.
 | `clock-guard.py` | Write, Edit, MultiEdit, Bash | a done-line time (`✅ hh:mm`) in the day's list later than the clock |
 | `claude-link-guard.py` | Bash, GitHub MCP tools | a claude.ai link in a commit, PR, issue or release text of a public repo |
 | `mail-guard.py` | Gmail MCP tools | write tools of Google's Gmail MCP server; warns (never blocks) on write tools and connecting of the claude.ai Gmail connector |
-| `lane-brief-guard.py` | Agent, Task | a lane brief (`Task: <repo>#<n>` and `Worktree:` lines) whose Test command does not exist in the target repo, or a `feat`/`fix` brief without a `Checked:` line (see [lane-brief-guard](#lane-brief-guard)) |
+| `lane-brief-guard.py` | Agent, Task | a lane brief (`Task:`, `Worktree:` and a no-push `Ending:` line) whose Test command is certainly missing in the target repo or that has no Test line, or a `feat`/`fix` brief without a `Checked:` line; warns on a command no README or CI holds (see [lane-brief-guard](#lane-brief-guard)) |
 | `session-start-check.py` | SessionStart | never blocks; warns when a session starts inside a worktree, and names each standing daily job without a numbered daily-start step |
 
 Shared parsing lives in `_guardlib.py`. Tests: `python3 -m unittest discover -s tests -p 'test_*.py'`.
@@ -293,32 +293,42 @@ that does not name the file in the command is not seen.
 before the lane starts. Lessons: Copy a lane's test command from the repo README or CI; Check the repo before building
 what an issue says is missing (both in `skills/lessons/guards.md`).
 
-- **What is a lane brief.** A prompt with a `Task: <repo>#<n>` line and a `Worktree:` line (spec Appendix C; `**`
-  and list markers around the field name are fine). Any other prompt passes untouched, and so does every read-only
-  agent type: `reviewer-*`, Explore, Plan, claude-code-guide, web-fetch, statusline-setup.
-- **Target repo.** The folder on the `Worktree:` line when it exists, else the `Task:` repo in `repos.yaml` (plus the
-  private overlay).
-- **Test line (block).** Each command on it (the backtick spans, else the text up to the first ` (`, ` — ` or `; `)
-  must exist in the target repo. `env -C <dir>`, `cd <dir> &&`, `mise exec --`, `timeout`, `VAR=value`, redirects
-  and the part after a pipe are stripped, and paths into the worktree are made relative. Then: `just <recipe>` needs
-  the recipe (or an alias or module) in the justfile found from the command's folder up to its git root; `npm`,
-  `pnpm`, `yarn`, `bun` scripts need a `package.json` script; any other command must appear, quotes and spacing
-  ignored, in the repo's README, a CI workflow, the justfile, the Makefile or `package.json`. A missing `Test:` line
-  blocks. `just --justfile/--working-directory` blocks when the justfile reads `invocation_directory()` (the root
-  `_at-root` check): that form runs from the lane's own folder. Write
-  `env -C <worktree> ~/.local/bin/mise exec -- just ci` instead.
-- **Checked line (block).** A build brief (branch type, else the commit type on the `Ending:` line, `feat` or `fix`)
-  needs a `Checked:` line of 3+ words that names the check (`git log`, grep, `rg`, `ls-files` or an issue/PR
-  search). Docs, chore, test and ci lanes need none.
-- **Warnings.** `Test: none ...`; a worktree and repo the hook cannot find; a command that names no folder (it runs
-  wherever the lane's shell is); a command that runs outside the worktree.
-- **Why block.** Like shell-guard and clock-guard, it blocks what it can decide from files on disk (a recipe, a script
-  or a line that is there or not), and the orchestrator fixes the brief in one edit. It only warns where it cannot
-  decide, as mail-guard does.
+- **What is a lane brief.** A prompt with three field lines of the spec Appendix C template: `Task: <repo>#<n>`,
+  `Worktree:` and an `Ending:` line that says not to push (`do NOT push`, `never push`, ...). A field counts only at
+  the start of a line (`**` around the name is fine), not indented and not as a list item, so a `- Test:` bullet
+  under Done when is not the Test line. Lines inside ``` or ~~~ code fences are ignored, so a brief quoted for review
+  is not a brief. Any other prompt passes untouched, and so does every read-only agent type: `reviewer-*`, Explore,
+  Plan, claude-code-guide, web-fetch, statusline-setup.
+- **Target repo.** The first path on the `Worktree:` line when it exists, else the `Task:` repo in `repos.yaml`
+  (plus the private overlay).
+- **Reading the Test line.** The commands are the backtick spans, else the text up to the first ` (`, ` — ` or `; `.
+  Each is split into statements on unquoted `;`, `&&`, `||`, `(`, `)` and `&`; only the first command of a pipe
+  counts. `cd <dir>`, `env -C <dir>` (and `-u`, `VAR=value`), `mise exec [-C <dir>] --`, `timeout` with its options
+  (`-s KILL`, `-k 5`) and redirects are stripped, and paths into the worktree are made relative. A fragment that
+  starts with `-`, or whose first word is not a path to a program, a known tool or a program on PATH (`run each
+  figure script`, `tests/test_x.py`), is not a command and is skipped.
+- **Block (certain).** No `Test:` line. `just <recipe>` whose recipe (or alias or module) the justfile does not
+  define; the justfile is found from the command's folder up to its git root. `just` in a repo with no justfile.
+  `just --justfile/--working-directory` when the justfile reads `invocation_directory()` (the root `_at-root` check):
+  that form runs from the lane's own folder; write `env -C <worktree> ~/.local/bin/mise exec -- just ci`. An npm,
+  pnpm, yarn or bun script that `package.json` does not define (`-C`, `--dir`, `--prefix`, `--cwd`, `--filter` and
+  `--opt=value` are skipped before the script name). A `feat`/`fix` brief (branch type, else the commit type on the
+  `Ending:` line) without a `Checked:` line of 3+ words that names the check (`git log`, grep, `rg`, `ls-files` or an
+  issue/PR search). Docs, chore, test and ci lanes need no Checked line.
+- **Warn (not certain).** Any other command that the repo's README, CI workflows, justfile, Makefile and
+  `package.json` do not hold (quotes and spacing ignored): the repo may run it in a way the hook does not read.
+  Also `Test: none ...`, a Test line with no command, a worktree and repo the hook cannot find, a command that names
+  no folder (it runs wherever the lane's shell is), and a command that runs outside the worktree.
+- **Why this split.** Like shell-guard and clock-guard, it blocks what files on disk decide (a recipe, a script or a
+  line is there or not), and the orchestrator fixes the brief in one edit. Like mail-guard, it only warns where it
+  cannot decide. A replay of the 95 stored briefs in `.tmp-session/briefs` on 2026-12-19 (24 lane briefs): no block
+  on a Test line that runs a real repo command; the blocks were briefs written before the Checked line existed, and
+  4 briefs with no Test line.
 
-Limits: the hook checks that a command exists, not that it passes or that it is the right one. Free text in backticks
-on the Test line is read as a command, so keep the line to commands. A command run by a script the README names under
-another spelling (`python` for `python3`) is refused: copy it exactly.
+Limits: the hook checks that a command exists, not that it passes or that it is the right one. Issue creation is not
+checked (only lane briefs): "Before creating" step 2 in `skills/core/references/issue-and-brief.md` stays a text step.
+No Agent call has been captured as a fixture yet; the tests use the captured envelope of the Bash fixtures with the
+Agent tool's input keys.
 
 ## Limits
 

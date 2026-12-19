@@ -8,17 +8,17 @@ Lessons (seen twice each, now in skills/lessons/guards.md):
 - "Check the repo before building what an issue says is missing": a build lane
   started on work that already existed.
 
-Only a lane brief is checked: a prompt with a `Task: <repo>#<n>` line and a
-`Worktree:` line (spec Appendix C). Any other prompt, and every read-only agent
-type (`reviewer-*`, Explore, Plan, claude-code-guide, web-fetch,
-statusline-setup), passes untouched.
+Only a lane brief is checked: a prompt with unindented `Task: <repo>#<n>`,
+`Worktree:` and no-push `Ending:` lines outside code fences (spec Appendix C).
+Any other prompt, and every read-only agent type (`reviewer-*`, Explore, Plan,
+claude-code-guide, web-fetch, statusline-setup), passes untouched.
 
-Blocks a lane brief whose Test command does not exist in the target repo (a
-missing just recipe or package.json script, or a command that no README, CI
-workflow, justfile, Makefile or package.json holds), and a build brief
-(`feat`/`fix`) without a `Checked:` line. Warns when it cannot check (no
-worktree and no repo found, `Test: none`) or when the command names no folder.
-Logic: `_lanebrief.py`. Bad input blocks; an internal error allows the call
+Blocks only certain cases: no Test line, a just recipe or package.json script
+the repo does not define, `just` in a repo with no justfile, a
+`--justfile/--working-directory` form that fails the root `_at-root` check,
+and a build brief (`feat`/`fix`) without a `Checked:` line. Warns on a command
+that no README, CI workflow, justfile, Makefile or package.json holds, and when
+it cannot check. Logic: `_lanebrief.py`. Bad input blocks; an internal error allows the call
 with a note on stderr.
 """
 

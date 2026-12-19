@@ -9,7 +9,7 @@ import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from _harness import HOOKS_DIR, run_clean  # noqa: E402
+from _harness import HOOKS_DIR, build_payload, run_clean  # noqa: E402
 
 if HOOKS_DIR not in sys.path:
     sys.path.insert(0, HOOKS_DIR)
@@ -150,6 +150,24 @@ class LaneBriefGuardTest(unittest.TestCase):
             with self.subTest(prompt=prompt):
                 self.assertPass(prompt)
 
+    def test_task_and_worktree_without_ending_is_not_a_brief(self):
+        prompt = f"Task: acme-lab#7: x\nWorktree: {self.acme_wt}\nTest: `just nothing`"
+        self.assertPass(prompt)
+        self.assertPass(prompt + "\nEnding: return a short summary")  # no "do not push": not the template
+
+    def test_brief_quoted_in_a_code_fence_passes(self):
+        bad = self.brief("`just nothing`", checked=False)
+        self.assertPass("Here is the template for review:\n```markdown\n" + bad + "\n```\nComment on it.")
+        self.assertPass("~~~\n" + bad + "\n~~~")
+
+    def test_bullet_test_line_does_not_count(self):
+        good = f"`env -C {self.acme_wt} just ci`"
+        done_when = "\nDone when:\n- Test: `just nothing` names a missing recipe\n  Test: `just nothing`\n"
+        self.assertPass(self.brief(good, extra=done_when))
+        # Only the bullet: the brief has no Test line.
+        self.assertRefused(self.brief(None, extra=done_when), "no `Test:` line")
+        self.assertRefused(self.brief(None, extra="\n- Checked: git log and grep: nothing"), "no `Test:` line")
+
     def test_read_only_agent_types_pass(self):
         bad = self.brief("`just nothing`", checked=False)
         for t in ("reviewer-correctness", "reviewer-privacy", "Explore", "Plan", "claude-code-guide", "web-fetch"):
@@ -181,13 +199,38 @@ class LaneBriefGuardTest(unittest.TestCase):
         self.assertRefused(self.brief(f"`just --justfile {self.acme_wt}/justfile --working-directory "
                                       f"{self.acme_wt} ci`"), "env -C <worktree>")
 
-    def test_command_from_memory_refused(self):
-        # The lesson's case: unittest flags written from memory, not copied from the repo.
-        self.assertRefused(self.brief(f"`cd {self.docs} && python3 -m unittest discover -s {self.docs}/tests -t "
-                                      f"{self.docs}`", repo="example-docs", worktree=self.docs),
-                           "is not in", "README")
-        self.assertRefused(self.brief(f"`env -C {self.docs} npm run test`", repo="example-docs", worktree=self.docs),
-                           "`test`", "package.json")
+    def test_command_not_in_repo_warns(self):
+        # The lesson's case: unittest flags written from memory. The hook cannot be sure a command that no README
+        # or CI holds is wrong, so it warns and lets the lane start.
+        err, out = self.assertPass(self.brief(f"`cd {self.docs} && python3 -m unittest discover -s {self.docs}/tests "
+                                              f"-t {self.docs}`", repo="example-docs", worktree=self.docs), quiet=False)
+        self.assertIn("is not in", json.loads(out)["systemMessage"])
+
+    def test_missing_package_script_refused(self):
+        for test in (f"`env -C {self.docs} npm run test`", f"`pnpm -C {self.docs} test`",
+                     f"`npm --prefix {self.docs} run test`"):
+            with self.subTest(test=test):
+                self.assertRefused(self.brief(test, repo="example-docs", worktree=self.docs), "`test`",
+                                   "package.json")
+
+    def test_package_manager_option_values_are_skipped(self):
+        for test in (f"`pnpm --dir {self.docs} build`", f"`pnpm -C {self.docs} lint`",
+                     f"`npm --prefix {self.docs} run build`", f"`pnpm --filter=web --dir={self.docs} lint`",
+                     f"`yarn --cwd {self.docs} build`"):
+            with self.subTest(test=test):
+                self.assertPass(self.brief(test, repo="example-docs", worktree=self.docs))
+
+    def test_timeout_option_values_are_skipped(self):
+        self.assertPass(self.brief(f"`env -C {self.acme_wt} timeout -s KILL -k 5 600 just ci`"))
+        self.assertRefused(self.brief(f"`env -C {self.acme_wt} timeout --signal KILL 600 just lint`"), "`lint`")
+
+    def test_fragments_that_are_not_commands_are_skipped(self):
+        for test in (f"`env -C {self.acme_wt} just ci` with `--strict` on", f"`env -C {self.acme_wt} just ci` and "
+                     "`tests/test_widget.py` stays green"):
+            with self.subTest(test=test):
+                self.assertPass(self.brief(test))
+        err, out = self.assertPass(self.brief("run each figure script; count the words"), quiet=False)
+        self.assertIn("names no command", out)
 
     def test_missing_test_line_refused(self):
         self.assertRefused(self.brief(None), "no `Test:` line")
@@ -220,6 +263,28 @@ class LaneBriefGuardTest(unittest.TestCase):
         err, out = self.assertPass(self.brief("none (docs only)"), quiet=False)
         self.assertIn("checked by hand", out)
 
+    def test_internal_error_fails_open(self):
+        payload = {"tool_name": "Agent", "cwd": 123,
+                   "tool_input": {"prompt": self.brief("`just ci`"), "subagent_type": "general-purpose"}}
+        code, err, out = run_clean(HOOK, payload)
+        self.assertEqual(code, 0, err)
+        self.assertIn("guard error", err)
+
+    def test_captured_payload_envelope(self):
+        # The envelope (key set and order) of the captured PreToolUse fixtures, with the Agent tool's input keys
+        # (description, prompt, subagent_type). No Agent call was captured yet: see fixtures/README.md.
+        for key in ("main-bash", "sub-bash"):
+            with self.subTest(key=key):
+                payload = build_payload(key, tool_name="Agent", cwd=self.ws, tool_input={
+                    "description": "lane", "subagent_type": "general-purpose",
+                    "prompt": self.brief(f"`env -C {self.acme_wt} just lint`")})
+                code, err, _ = run_clean(HOOK, payload, {"HOME": os.path.join(self.tmp, "home")})
+                self.assertEqual(code, 2, err)
+                self.assertIn("`lint`", err)
+                payload["tool_input"]["prompt"] = "Summarise the README of acme-lab."
+                code, err, out = run_clean(HOOK, payload)
+                self.assertEqual((code, out.strip()), (0, ""), err)
+
     def test_bad_input_blocks(self):
         import subprocess
         proc = subprocess.run([sys.executable, os.path.join(HOOKS_DIR, HOOK)], input="not json",
@@ -230,10 +295,20 @@ class LaneBriefGuardTest(unittest.TestCase):
 class ParseTest(unittest.TestCase):
     def test_fields(self):
         b = lb.parse_brief("**Task:** `acme-lab#12`: x\nWorktree: `/w/s1-a` · Branch: fix/12-y from origin/main\n"
-                           "Test: `just ci` and `npm test`")
+                           "Test: `just ci` and `npm test`\nEnding: commit `fix: y`; do NOT push")
         self.assertEqual((b["repo"], b["issue"], b["worktree"], b["type"]), ("acme-lab", "12", "/w/s1-a", "fix"))
         self.assertEqual(lb.test_commands(b["test"]), ["just ci", "npm test"])
         self.assertEqual(lb.test_commands("just ci (in the target repo)"), ["just ci"])
+
+    def test_statements_split_outside_quotes(self):
+        self.assertEqual(lb._statements("python3 -c 'import a; a.b()' && just ci 2>&1 | tail -3; echo 'x|y' || true"),
+                         ["python3 -c 'import a; a.b()'", "just ci 2>&1", "echo 'x|y'", "true"])
+        self.assertEqual(lb._statements("(cd /w && just ci) &> log.txt"), ["cd /w", "just ci", "&> log.txt"])
+
+    def test_npm_script(self):
+        self.assertEqual(lb.npm_script(["pnpm", "--filter", "web", "-C", "/w", "build"]), "build")
+        self.assertEqual(lb.npm_script(["npm", "--prefix=/w", "run", "lint"]), "lint")
+        self.assertIsNone(lb.npm_script(["npm", "ci"]))
 
     def test_wrappers(self):
         core, d = lb._strip_wrappers(["env", "-u", "GH_TOKEN", "-C", "/w", "FOO=1", "/home/x/.local/bin/mise", "exec",
