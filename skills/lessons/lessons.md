@@ -553,7 +553,8 @@ dates whose guard is still text only, unless `tools/lessons/known-gaps.yaml` lis
 - Why: `tools/ship/merge <org/repo> <n> > log; cat log` ran in the background; argparse refused the positional repo,
   but the task exited 0 from `cat`, so it looked successful → a `;` chain reports its last command's status.
 - How: call `tools/ship/merge --repo <org/repo> <n>`; end the command with `grep -q 'VERDICT: MERGED' <log>`.
-- Seen: S38, 2026-12-19
+- Seen: S38, 2026-12-19; again at the S38 day close (a worktree was removed after a REFUSED verdict,
+  because the cleanup ran after `;`)
 - Guard: pending ecosys#159
 
 ### Run a long merge wait unbuffered and rerun a stale check early
