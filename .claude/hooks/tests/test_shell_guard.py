@@ -328,7 +328,13 @@ class YoutubeDispatchTest(ShellGuardBase):
                     "gh workflow enable youtube-upload.yml", "gh workflow list",
                     "gh api repos/example-org/acme/actions/workflows/youtube-upload.yml/runs",
                     "echo 'gh workflow run youtube-upload.yml'", "grep -n 'gh workflow run youtube-upload' README.md",
-                    "git commit -m 'docs: never gh workflow run youtube-upload.yml by hand'"):
+                    "git commit -m 'docs: never gh workflow run youtube-upload.yml by hand'",
+                    "gh workflow run youtube-upload.yml --help", "gh workflow run -h youtube-upload",
+                    "gh api --help repos/example-org/acme/actions/workflows/youtube-upload.yml/dispatches",
+                    "gh api graphql -f query='query { x(path: \"actions/workflows/youtube-upload.yml/dispatches\") }'",
+                    "gh api repos/example-org/acme/issues -f body='see actions/workflows/youtube-upload.yml/dispatches'",
+                    "gh api repos/example-org/acme/actions/workflows/youtube-upload.yml/runs "
+                    "--jq '.url + \"/actions/workflows/youtube-upload.yml/dispatches\"'"):
             with self.subTest(cmd=cmd):
                 self.assertAllowed(self.bash(cmd))
 

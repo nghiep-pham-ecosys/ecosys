@@ -35,7 +35,7 @@ Blocks (exit 2):
   flag order, `-R`/`--repo` before or after) or a `gh api` POST to its
   `actions/workflows/youtube-upload.yml/dispatches`; dispatch through lab-to-prod's
   `publish/youtube_dispatch.py` instead (`gh run list`, `gh workflow view` and
-  other workflows pass).
+  other workflows and `--help` pass).
 - scratch files named after a standard module (`json.py`, `html.py`, ...):
   a new file written in the scratchpad, `/tmp`, `.tmp-session/` (not a lane
   worktree) or the call's own folder, with the Write tool or a Bash write.
@@ -738,11 +738,14 @@ def yt_dispatch_reason(infos):
         if not parts:
             continue
         group, sub, args = parts
+        if any(str(a) in ("-h", "--help") for a in args):
+            continue
         if group == "workflow" and sub == "run":
             wf = _workflow_operand(args)
             hit = wf is not None and _is_yt_workflow(wf)
         elif group == "api":
-            hit = any(YT_DISPATCH_API_RE.search(str(a)) for a in args)
+            endpoint = g.gh_api_request(args)["endpoint"]
+            hit = endpoint is not None and bool(YT_DISPATCH_API_RE.search(str(endpoint)))
         else:
             hit = False
         if hit:
