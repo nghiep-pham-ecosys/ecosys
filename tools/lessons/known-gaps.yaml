@@ -10,6 +10,3 @@ gaps:
   - lesson: "Check the repo before building what an issue says is missing"
     followup: "ecosys: lane brief guard asks for a Checked: line (git log and grep result) before a build lane starts"
     issue: ecosys#149
-  - lesson: "Make every standing daily job a numbered step of the morning ritual"
-    followup: "ecosys: session-start check that every standing daily job in ops automations.md has a numbered step in skills/daily-start/SKILL.md"
-    issue: ecosys#150

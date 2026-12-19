@@ -315,13 +315,6 @@ dates whose guard is still text only, unless `tools/lessons/known-gaps.yaml` lis
 
 ## Session S21 (2026-12-02)
 
-### Make every standing daily job a numbered step of the morning ritual
-- Why: the daily video lanes were not queued on two days in a row because the decision lived only in a memory note
-  and a session log, and the morning ritual had no step for it.
-- How: when a recurring job is agreed, add it as a numbered step in `skills/daily-start` in the same session.
-- Seen: S21, 2026-12-02 (videos missed on 2026-12-01 and 2026-12-02)
-- Guard: text daily-start steps 11 and 12, ecosys#93 (known gap ecosys#150 in tools/lessons/known-gaps.yaml)
-
 ### Drive a page through its own DOM when the browser window is hidden
 - Why: with the browser window behind other windows, screenshots came back grey, element refs went stale between
   calls and coordinate clicks did nothing, so comment boxes and menus never opened.

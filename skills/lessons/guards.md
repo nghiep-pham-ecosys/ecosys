@@ -183,6 +183,16 @@ Hooks under `.claude/hooks/` that block agent shell and session slips.
 - Guard: hook .claude/hooks/workspace-boundary-guard.py (blocks paths in another project folder and wide searches;
   test .claude/hooks/tests/test_workspace_boundary_guard.py), ecosys#141
 
+### Make every standing daily job a numbered step of the morning ritual
+- Why: the daily video lanes were not queued on two days in a row because the decision lived only in a memory note
+  and a session log, and the morning ritual had no step for it.
+- How: when a recurring job is agreed, list it under "Standing daily jobs" in the ops automations file and add it as
+  a numbered step in `skills/daily-start` in the same session.
+- Seen: S21, 2026-12-02 (videos missed on 2026-12-01 and 2026-12-02)
+- Guard: hook .claude/hooks/session-start-check.py (warns at session start, one line per standing daily job with no
+  numbered daily-start step; test .claude/hooks/tests/test_daily_jobs.py), ecosys#150; text skills/daily-start
+  steps 11 and 12, ecosys#93
+
 ## Merge and checks
 
 The merge tool, its tests and the PR checks.
