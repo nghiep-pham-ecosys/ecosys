@@ -1,6 +1,6 @@
 ---
 name: ship
-description: The path from a branch to "Done" in the nghiep-pham-ecosys org. Covers branch and worktree naming, the commit and PR title format with a "Refs repo#number" line, checks before merge, merging only through tools/ship/merge, the difference between public repos (rulesets) and private repos on the Free plan (pre-push hook plus merge tool), verifying after merge, marking a board item Done with evidence, and rollback. Use it when a PR is ready, a check is red, before any merge, or before moving an item to Done. It does not cover writing issues or lane briefs (core), session rituals (session), or publishing posts and submitting applications, which always need Nghiep (content, jobs).
+description: The path from a branch to "Done" in the nghiep-pham-ecosys org. Covers branch and worktree naming, the commit and PR title format with a "Refs repo#number" line, checks before merge, merging only through tools/ship/merge, the difference between public repos (rulesets) and private repos on the Free plan (pre-push hook plus merge tool), verifying after merge, marking a board item Done with evidence, rollback, and dispatching a lab-to-prod YouTube upload through its helper (publish/youtube_dispatch.py). Use it when a PR is ready, a check is red, before any merge, before moving an item to Done, or before dispatching a YouTube upload. It does not cover writing issues or lane briefs (core), session rituals (session), or publishing posts and submitting applications, which always need Nghiep (content, jobs).
 ---
 
 # ship
@@ -184,6 +184,26 @@ Then close the issue by hand (`gh issue close <n> -R <org>/<repo> --reason compl
 
 - Revert through the same flow: `git revert <sha>` on a new branch → PR → checks → `tools/ship/merge` → verify.
 - Never force-push `main`. A force-push of any other branch needs Nghiep to name that branch.
+
+## 7. Dispatching a YouTube upload
+
+lab-to-prod's `youtube-upload` workflow is dispatched by hand (main session only) **only** through its helper
+`publish/youtube_dispatch.py`, one run at a time. Run it from the lab-to-prod clone:
+
+```bash
+uv run --with-requirements tools/requirements.txt python -m publish.youtube_dispatch --tag yt-<job>-<lang> --live --go
+```
+
+- Without `--go` it runs the checks and only prints the `gh workflow run` command. Without `--live` the run is a dry
+  run. `--no-wait` skips watching the run; leave it off, so the next dispatch starts only after this run ends.
+- It refuses (exit 1) while any run of the `youtube-upload` concurrency group is queued or in progress (a second
+  pending run cancels the first), and when the videos uploaded today plus the batch pass the daily limit (10, Pacific
+  day): restage the batch with tomorrow's times instead. A `PAUSE` file stops it. Exit 2 means bad arguments or a gh
+  error.
+- With `--go` it dispatches and watches the run with `gh run watch`.
+
+Hook `shell-guard` blocks a raw `gh workflow run youtube-upload` (any spelling, `-R` before or after) and a REST
+dispatch of it, and points here. Reading runs (`gh run list --workflow youtube-upload.yml`, `gh run view`) is fine.
 
 ## Maintenance
 

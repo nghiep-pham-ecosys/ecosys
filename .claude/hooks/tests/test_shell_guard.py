@@ -285,6 +285,60 @@ class JobsCheckCutTest(ShellGuardBase):
                 self.assertAllowed(self.bash(cmd))
 
 
+class YoutubeDispatchTest(ShellGuardBase):
+    """Lessons: Dispatch one run at a time in a concurrency group; Dispatch youtube-upload runs one at a time."""
+
+    def test_raw_dispatch_blocks(self):
+        for cmd in ("gh workflow run youtube-upload.yml", "gh workflow run youtube-upload",
+                    "gh workflow run youtube-upload.yaml -f tag=yt-demo-en -f live=true",
+                    "gh workflow run .github/workflows/youtube-upload.yml",
+                    "gh workflow run YouTube-Upload.yml",
+                    "gh workflow run youtube-upload.yml -R example-org/acme",
+                    "gh workflow run youtube-upload.yml --repo example-org/acme -f live=false",
+                    "gh workflow run youtube-upload.yml --repo=example-org/acme",
+                    "gh -R example-org/acme workflow run youtube-upload.yml",
+                    "gh --repo example-org/acme workflow run youtube-upload",
+                    "gh workflow --repo example-org/acme run youtube-upload.yml",
+                    "gh workflow run --repo example-org/acme youtube-upload.yml",
+                    "gh workflow run --ref main youtube-upload", "gh workflow run -r main youtube-upload.yml",
+                    "gh workflow run --ref=main youtube-upload.yml",
+                    "gh workflow run -f tag=yt-demo-en -F live=true youtube-upload.yml",
+                    "gh workflow run --json youtube-upload.yml",
+                    "env -u GH_TOKEN gh workflow run youtube-upload.yml -f live=true",
+                    "git status; gh workflow run youtube-upload.yml",
+                    "bash -c 'gh workflow run youtube-upload.yml'", "WF=youtube-upload.yml; gh workflow run $WF",
+                    "/usr/bin/gh workflow run youtube-upload.yml",
+                    "gh api -X POST repos/example-org/acme/actions/workflows/youtube-upload.yml/dispatches "
+                    "-f ref=main",
+                    "gh api --method POST /repos/example-org/acme/actions/workflows/youtube-upload/dispatches"):
+            with self.subTest(cmd=cmd):
+                err = self.assertBlocked(self.bash(cmd), "publish.youtube_dispatch")
+                self.assertIn("Dispatch youtube-upload runs one at a time", err)
+
+    def test_helper_reads_and_other_workflows_pass(self):
+        for cmd in ("python publish/youtube_dispatch.py --tag yt-demo-en",
+                    "python -m publish.youtube_dispatch --tag yt-demo-en --live --go",
+                    "uv run --with-requirements tools/requirements.txt python -m publish.youtube_dispatch "
+                    "--tag yt-demo-en --live --go",
+                    "gh run list --workflow youtube-upload.yml", "gh run list -w youtube-upload.yml --limit 5",
+                    "gh workflow view youtube-upload.yml", "gh workflow view youtube-upload.yml --yaml",
+                    "gh run watch 123 --exit-status", "gh workflow run publish.yml",
+                    "gh workflow run youtube-metadata.yml -R example-org/acme",
+                    "gh workflow run ci.yml --ref youtube-upload", "gh workflow run -f tag=youtube-upload ci.yml",
+                    "gh workflow enable youtube-upload.yml", "gh workflow list",
+                    "gh api repos/example-org/acme/actions/workflows/youtube-upload.yml/runs",
+                    "echo 'gh workflow run youtube-upload.yml'", "grep -n 'gh workflow run youtube-upload' README.md",
+                    "git commit -m 'docs: never gh workflow run youtube-upload.yml by hand'",
+                    "gh workflow run youtube-upload.yml --help", "gh workflow run -h youtube-upload",
+                    "gh api --help repos/example-org/acme/actions/workflows/youtube-upload.yml/dispatches",
+                    "gh api graphql -f query='query { x(path: \"actions/workflows/youtube-upload.yml/dispatches\") }'",
+                    "gh api repos/example-org/acme/issues -f body='see actions/workflows/youtube-upload.yml/dispatches'",
+                    "gh api repos/example-org/acme/actions/workflows/youtube-upload.yml/runs "
+                    "--jq '.url + \"/actions/workflows/youtube-upload.yml/dispatches\"'"):
+            with self.subTest(cmd=cmd):
+                self.assertAllowed(self.bash(cmd))
+
+
 class FilesTest(ShellGuardBase):
     def test_stdlib_names_block(self):
         scratch = "/tmp/claude-1000/sess/abc/scratchpad"

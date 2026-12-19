@@ -13,7 +13,7 @@ the orchestrator terminal) dispatches runs and posts. Approval rules do not chan
 | 2. Fact check | `<job>/.../factcheck.md` | lane drafts, Nghiep approves once a week | every claim line is ticked |
 | 3. Gate | `just gate` | lane | `<name>.<lang>.gate.json` passes |
 | 4. Stage | `just stage-upload` | lane | a draft release `yt-<job>-<lang>` holds `manifest.json` |
-| 5. Upload | `youtube-upload` workflow | cron, or a dispatch | the run summary lists the video ids |
+| 5. Upload | `youtube-upload` workflow | cron, or a dispatch through the helper (§5) | the run summary lists the video ids |
 | 6. Finish | `just finish-upload` | lane or orchestrator | `<job>/upload.json` is written and the job is cleaned |
 | 7. Channel copy | community post, playlists, About | main session | the post is up; playlists and About match the series |
 
@@ -103,9 +103,11 @@ public at `publish_at`.
 - The workflow runs daily at 08:30 UTC and drains the queue of staged drafts, oldest first. When a daily limit is
   used up it stops, lists what is left, and ends green; the next day continues.
 - GitHub may start the cron late or not at all (lab-to-prod#32). If today's batch is still staged in the morning,
-  dispatch it: `gh workflow run youtube-upload.yml -R nghiep-pham-ecosys/lab-to-prod -f tag=<tag> -f live=true`.
-- Dispatch one run at a time and wait with `gh run watch`: the concurrency group keeps only one pending run, so a
-  third dispatch cancels the second.
+  dispatch it through lab-to-prod's helper (skill `ship` §7), from `projects/lab-to-prod`:
+  `uv run --with-requirements tools/requirements.txt python -m publish.youtube_dispatch --tag <tag> --live --go`.
+  It refuses while another run of the concurrency group is queued or in progress (a second pending run cancels
+  the first) and when today's uploads plus the batch pass the daily limit, then watches the run to its end.
+  Hook `shell-guard` blocks a raw `gh workflow run youtube-upload`.
 - **Playlist 409.** The first playlist insert after a new playlist is created can answer HTTP 409 ("The operation was
   aborted"); the video is up but the run says "Complete: no". Re-run the same tag once: finished items are kept, so
   nothing is uploaded twice (fix in lab-to-prod#81).

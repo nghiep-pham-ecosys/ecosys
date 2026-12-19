@@ -503,7 +503,9 @@ lab-to-prod publish tools.
 - Seen: S22, 2026-12-03
 - Guard: tool lab-to-prod publish/youtube_dispatch.py (refuses while an upload run in the same concurrency group is
   queued or running; test tests/test_youtube_dispatch.py test_refuses_while_another_run_is_queued_or_running),
-  lab-to-prod#113; pending ecosys#152 (docs point to the helper and a raw `gh workflow run youtube-upload` is blocked)
+  lab-to-prod#113; hook .claude/hooks/shell-guard.py (blocks a raw `gh workflow run youtube-upload` in any spelling
+  and a REST dispatch of it, and points to the helper; test .claude/hooks/tests/test_shell_guard.py
+  YoutubeDispatchTest), ecosys#152
 
 ### Re-run an upload once after a playlist 409
 - Why: YouTube answers the playlist insert for a batch's main video with HTTP 409 "The operation was aborted";
@@ -519,7 +521,9 @@ lab-to-prod publish tools.
 - Seen: S28, 2026-12-09
 - Guard: tool lab-to-prod publish/youtube_dispatch.py (refuses while an upload run in the same concurrency group is
   queued or running; test tests/test_youtube_dispatch.py test_refuses_while_another_run_is_queued_or_running),
-  lab-to-prod#113; pending ecosys#152 (docs point to the helper and a raw `gh workflow run youtube-upload` is blocked)
+  lab-to-prod#113; hook .claude/hooks/shell-guard.py (blocks a raw `gh workflow run youtube-upload` in any spelling
+  and a REST dispatch of it, and points to the helper; test .claude/hooks/tests/test_shell_guard.py
+  YoutubeDispatchTest), ecosys#152
 
 ## Video and render
 
