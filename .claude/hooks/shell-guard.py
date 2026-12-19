@@ -31,6 +31,11 @@ Blocks (exit 2):
   into `head`, `tail` or `grep` (anywhere later in the same pipe); use
   `--section <name>` to print one whole section (`--help`, `--lookup` and
   `--dropped` may be piped).
+- a raw youtube-upload dispatch: `gh workflow run youtube-upload[.yml]` (any
+  flag order, `-R`/`--repo` before or after) or a `gh api` POST to its
+  `actions/workflows/youtube-upload.yml/dispatches`; dispatch through lab-to-prod's
+  `publish/youtube_dispatch.py` instead (`gh run list`, `gh workflow view` and
+  other workflows pass).
 - scratch files named after a standard module (`json.py`, `html.py`, ...):
   a new file written in the scratchpad, `/tmp`, `.tmp-session/` (not a lane
   worktree) or the call's own folder, with the Write tool or a Bash write.
@@ -690,6 +695,66 @@ def jobs_cut_reason(infos):
     return None
 
 
+# ---------------------------------------------------------------- raw youtube-upload dispatch
+
+YT_WORKFLOW = "youtube-upload"
+WORKFLOW_RUN_VALUE_OPTS = {"-r", "--ref", "-f", "--raw-field", "-F", "--field", "-R", "--repo", "--hostname"}
+YT_DISPATCH_API_RE = re.compile(r"actions/workflows/youtube-upload(?:\.ya?ml)?/dispatches(?:[/?]|$)", re.I)
+YT_HELPER = ("from projects/lab-to-prod run `uv run --with-requirements tools/requirements.txt python -m "
+             "publish.youtube_dispatch --tag <tag> --live --go` (without `--go` it only runs the checks and prints "
+             "the command)")
+
+
+def _is_yt_workflow(word) -> bool:
+    name = os.path.basename(str(word).rstrip("/")).lower()
+    for ext in (".yml", ".yaml"):
+        if name.endswith(ext):
+            name = name[: -len(ext)]
+    return name == YT_WORKFLOW
+
+
+def _workflow_operand(args):
+    """The workflow named by `gh workflow run [flags] <workflow> [flags]`, else None."""
+    k = 0
+    while k < len(args):
+        w = str(args[k])
+        if w == "--":
+            return args[k + 1] if k + 1 < len(args) else None
+        if w.startswith("-") and w != "-":
+            k += 2 if w in WORKFLOW_RUN_VALUE_OPTS else 1
+            continue
+        return args[k]
+    return None
+
+
+def yt_dispatch_reason(infos):
+    """`gh workflow run youtube-upload[.yml]` (any flag order, `-R` before or after) or a REST dispatch of it: the
+    raw dispatch skips the checks of lab-to-prod's helper, so a second pending run cancels the first in the
+    concurrency group (lessons: Dispatch one run at a time in a concurrency group; Dispatch youtube-upload runs one
+    at a time)."""
+    for info in infos:
+        core = info["core"]
+        parts = g.gh_parts(core) if core else None
+        if not parts:
+            continue
+        group, sub, args = parts
+        if group == "workflow" and sub == "run":
+            wf = _workflow_operand(args)
+            hit = wf is not None and _is_yt_workflow(wf)
+        elif group == "api":
+            hit = any(YT_DISPATCH_API_RE.search(str(a)) for a in args)
+        else:
+            hit = False
+        if hit:
+            return ("a raw dispatch of the youtube-upload workflow skips the safety checks: the workflow's concurrency "
+                    "group keeps one pending run, so a second dispatch cancels the queued one, and the channel's "
+                    "daily upload limit is not counted. Dispatch only through lab-to-prod's helper "
+                    f"publish/youtube_dispatch.py: {YT_HELPER}; it refuses while a run is queued or in progress and "
+                    "when the day's uploads plus the batch pass the limit, then watches the run to its end (lessons: "
+                    "Dispatch one run at a time in a concurrency group; Dispatch youtube-upload runs one at a time)")
+    return None
+
+
 # ---------------------------------------------------------------- scratch names and rm
 
 STDLIB = set(getattr(sys, "stdlib_module_names", ())) | {
@@ -823,7 +888,7 @@ def check_bash(payload, project, home):
     for reason in (merge_verdict_reason(items, command), lane_cd_reason(payload, items, project, home),
                    gh_token_reason(command, cwd, project, home, TokenState()), zsh_split_reason(command),
                    pgrep_reason(infos), flock_reason(infos), watcher_reason(payload, command, infos),
-                   jobs_cut_reason(infos)):
+                   jobs_cut_reason(infos), yt_dispatch_reason(infos)):
         if reason:
             return reason, []
     reason, notes = file_reasons(payload, infos, project, home)
