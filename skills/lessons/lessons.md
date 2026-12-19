@@ -15,14 +15,6 @@ dates whose guard is still text only, unless `tools/lessons/known-gaps.yaml` lis
 - Seen: workspace session 1 (brand lane), 2026-11
 - Guard: text the lane brief template, skills/core/references/issue-and-brief.md
 
-### Copy a lane's test command from the repo README or CI
-- Why: a brief composed `unittest discover -s <abs>/tests -t <abs-root>`, which fails in a repo whose `tests/` has
-  no `__init__.py` → the command was written from memory, not taken from the repo.
-- How: paste the test command exactly as the README or the CI workflow runs it, with `cd <worktree>` in a subshell.
-- Seen: process-sim-lab lane, 2026-11-18; S15 2026-11-25 (brief said `just ci` in a repo with no justfile)
-- Guard: text the lane brief template's `Test:` line, skills/core/references/issue-and-brief.md (known gap ecosys#149
-  in tools/lessons/known-gaps.yaml)
-
 ### Check which Notion workspace a session reaches before the first Notion call
 - Why: at session start the inbox page returned 404 and no routines were listed → the client was signed into another
   claude.ai account, and a claude.ai connector (and the routine list) follows that account; one Notion connection
@@ -33,15 +25,6 @@ dates whose guard is still text only, unless `tools/lessons/known-gaps.yaml` lis
 - Seen: ecosys#35, 2026-11-16
 - Guard: test .claude/hooks/tests/test_settings.py (keeps only the `notion-ecosys` server); the workspace check itself
   is session Start step 0 (text)
-
-### Check the repo before building what an issue says is missing
-- Why: physic-ai-for-everyone#16 said lesson 01 had no exercises, but 4 existed; only the test that runs them was
-  missing → the issue's premise was taken as fact.
-- How: grep the repo for the thing first; build only the gap and say so in the PR.
-- Seen: physic-ai-for-everyone#16, 2026-11-17; process-sim-lab#30, 2026-11-25 (an issue opened from a plan line for
-  work merged a week earlier)
-- Guard: text "Before creating" step 2 in skills/core/references/issue-and-brief.md (known gap ecosys#149 in
-  tools/lessons/known-gaps.yaml)
 
 ### A rule that sorts items by a field names where the field lives
 - Why: the two-budget rule split items by owner, but no board field or issue section held an owner → an agent could

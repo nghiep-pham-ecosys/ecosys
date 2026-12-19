@@ -549,7 +549,7 @@ Worktree: /home/nghiep/projects/nghiep-pham-ecosys/.tmp-session/wt/<session>-<la
 Read first: CONTEXT.md · <repo>/CLAUDE.md · lessons for <areas>
 Done when: <copied from the issue, unchanged>
 Files in scope: <paths>
-Test: just ci (in the target repo)
+Test: `env -C <worktree> ~/.local/bin/mise exec -- just ci` (a repo with a justfile; else the command copied from its README or CI workflow, after `env -C <worktree>`)
 Provenance: public repo only. State `own work` or `derived from <generic source>`. If derived: before the first push, compare the work question by question with every graded item it could answer (any match → stop, return blocked) and run reviewer-privacy on the local commit; return the PR body's `Provenance:` line in the summary (skills/ship §1)
 Ending: commit `<type>: …` with body `Refs <repo>#<n>`; do NOT push, open PRs, merge, run workflows or open secret paths;
 return JSON {ready, blocked_reason, branch, commits, summary, followups, lessons}

@@ -21,6 +21,7 @@ see and which controls catch it instead.
 | `clock-guard.py` | Write, Edit, MultiEdit, Bash | a done-line time (`✅ hh:mm`) in the day's list later than the clock |
 | `claude-link-guard.py` | Bash, GitHub MCP tools | a claude.ai link in a commit, PR, issue or release text of a public repo |
 | `mail-guard.py` | Gmail MCP tools | write tools of Google's Gmail MCP server; warns (never blocks) on write tools and connecting of the claude.ai Gmail connector |
+| `lane-brief-guard.py` | Agent, Task | a lane brief (`Task: <repo>#<n>` and `Worktree:` lines) whose Test command does not exist in the target repo, or a `feat`/`fix` brief without a `Checked:` line (see [lane-brief-guard](#lane-brief-guard)) |
 | `session-start-check.py` | SessionStart | never blocks; warns when a session starts inside a worktree, and names each standing daily job without a numbered daily-start step |
 
 Shared parsing lives in `_guardlib.py`. Tests: `python3 -m unittest discover -s tests -p 'test_*.py'`.
@@ -285,6 +286,39 @@ Limits: these hooks read text, like the others. A merge run through a script, `b
 `cd tools/ship && ./merge` is not checked for its verdict; a `cd` through a variable is not followed; `just`
 recipes that call gh are not seen by the GH_TOKEN rule (`env -u GH_TOKEN just ...`); a time written by a program
 that does not name the file in the command is not seen.
+
+### lane-brief-guard
+
+`lane-brief-guard.py` (Agent and its older name Task; logic in `_lanebrief.py`, ecosys#149) checks a lane brief
+before the lane starts. Lessons: Copy a lane's test command from the repo README or CI; Check the repo before building
+what an issue says is missing (both in `skills/lessons/guards.md`).
+
+- **What is a lane brief.** A prompt with a `Task: <repo>#<n>` line and a `Worktree:` line (spec Appendix C; `**`
+  and list markers around the field name are fine). Any other prompt passes untouched, and so does every read-only
+  agent type: `reviewer-*`, Explore, Plan, claude-code-guide, web-fetch, statusline-setup.
+- **Target repo.** The folder on the `Worktree:` line when it exists, else the `Task:` repo in `repos.yaml` (plus the
+  private overlay).
+- **Test line (block).** Each command on it (the backtick spans, else the text up to the first ` (`, ` — ` or `; `)
+  must exist in the target repo. `env -C <dir>`, `cd <dir> &&`, `mise exec --`, `timeout`, `VAR=value`, redirects
+  and the part after a pipe are stripped, and paths into the worktree are made relative. Then: `just <recipe>` needs
+  the recipe (or an alias or module) in the justfile found from the command's folder up to its git root; `npm`,
+  `pnpm`, `yarn`, `bun` scripts need a `package.json` script; any other command must appear, quotes and spacing
+  ignored, in the repo's README, a CI workflow, the justfile, the Makefile or `package.json`. A missing `Test:` line
+  blocks. `just --justfile/--working-directory` blocks when the justfile reads `invocation_directory()` (the root
+  `_at-root` check): that form runs from the lane's own folder. Write
+  `env -C <worktree> ~/.local/bin/mise exec -- just ci` instead.
+- **Checked line (block).** A build brief (branch type, else the commit type on the `Ending:` line, `feat` or `fix`)
+  needs a `Checked:` line of 3+ words that names the check (`git log`, grep, `rg`, `ls-files` or an issue/PR
+  search). Docs, chore, test and ci lanes need none.
+- **Warnings.** `Test: none ...`; a worktree and repo the hook cannot find; a command that names no folder (it runs
+  wherever the lane's shell is); a command that runs outside the worktree.
+- **Why block.** Like shell-guard and clock-guard, it blocks what it can decide from files on disk (a recipe, a script
+  or a line that is there or not), and the orchestrator fixes the brief in one edit. It only warns where it cannot
+  decide, as mail-guard does.
+
+Limits: the hook checks that a command exists, not that it passes or that it is the right one. Free text in backticks
+on the Test line is read as a command, so keep the line to commands. A command run by a script the README names under
+another spelling (`python` for `python3`) is refused: copy it exactly.
 
 ## Limits
 

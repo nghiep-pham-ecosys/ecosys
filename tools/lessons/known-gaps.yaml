@@ -3,10 +3,4 @@
 # fails (guarded, renamed or gone) fails the check, so remove the entry in the PR that adds the guard.
 # lesson: the exact `###` heading in skills/lessons/lessons.md
 # followup: the issue to open (repo: title); issue: <repo>#<n> once it exists
-gaps:
-  - lesson: "Copy a lane's test command from the repo README or CI"
-    followup: "ecosys: lane brief guard, a PreToolUse hook on Agent that checks a lane brief's Test: line against the repo's README, CI or justfile"
-    issue: ecosys#149
-  - lesson: "Check the repo before building what an issue says is missing"
-    followup: "ecosys: lane brief guard asks for a Checked: line (git log and grep result) before a build lane starts"
-    issue: ecosys#149
+gaps: []
