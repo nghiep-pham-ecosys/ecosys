@@ -288,14 +288,6 @@ dates whose guard is still text only, unless `tools/lessons/known-gaps.yaml` lis
 - Seen: S20, 2026-12-01
 - Guard: not automatable — the slide builder lives outside the repos; open the page headless and read the console
 
-### Keep long-job inputs out of /tmp on WSL
-- Why: a WSL out-of-memory restart wiped `/tmp` in the middle of a multi-hour render, with its venv and inputs.
-- How: keep venvs, inputs and render scripts for long jobs in `~/.cache/<job>/` and write outputs straight to their
-  final folder; run one heavy job at a time.
-- Seen: S20, 2026-12-01
-- Guard: pending nghiep-motion-studio#125 (refuse long-job inputs under `/tmp`); text memory note "one heavy job at a
-  time"
-
 ## Session S21 (2026-12-02)
 
 ### Drive a page through its own DOM when the browser window is hidden
@@ -306,14 +298,6 @@ dates whose guard is still text only, unless `tools/lessons/known-gaps.yaml` lis
   final send.
 - Seen: S21, 2026-12-02
 - Guard: not automatable — an external web page driven through the browser
-
-### Count the day's video uploads before staging more
-- Why: the channel refused uploads after about ten videos in one day, so two videos missed their evening slot.
-- How: count the videos and Shorts already uploaded today; stage the rest with tomorrow's publish times.
-- Seen: S16 2026-11-27, S21 2026-12-02
-- Guard: tool lab-to-prod publish/youtube_dispatch.py (refuses a batch that would pass 10 uploads in the Pacific day;
-  test tests/test_youtube_dispatch.py test_refuses_when_the_batch_would_pass_the_daily_limit), lab-to-prod#113;
-  pending nghiep-motion-studio#125 (stage-upload counts the day's uploads)
 
 ## Session S22 (2026-12-03)
 

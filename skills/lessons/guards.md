@@ -734,6 +734,25 @@ nghiep-motion-studio pipeline and gate checks.
   tests/test_guard.py Device, SelfCheck and tests/test_pipeline_guard.py Devices, CpuProbe), nghiep-motion-studio#118,
   nghiep-motion-studio#124
 
+### Keep long-job inputs out of /tmp on WSL
+- Why: a WSL out-of-memory restart wiped `/tmp` in the middle of a multi-hour render, with its venv and inputs.
+- How: keep venvs, inputs and render scripts for long jobs in `~/.cache/<job>/` and write outputs straight to their
+  final folder; run one heavy job at a time.
+- Seen: S20, 2026-12-01
+- Guard: tool nghiep-motion-studio src/motion_studio/guard.py (check_not_tmp refuses long-job inputs, venv
+  interpreters and work dirs under /tmp, /var/tmp or a TMPDIR under /tmp, checked as written and resolved; test
+  tests/test_guard.py NotUnderTmp), nghiep-motion-studio#126; text memory note "one heavy job at a time"
+
+### Count the day's video uploads before staging more
+- Why: the channel refused uploads after about ten videos in one day, so two videos missed their evening slot.
+- How: count the videos and Shorts already uploaded today; stage the rest with tomorrow's publish times.
+- Seen: S16 2026-11-27, S21 2026-12-02
+- Guard: tool lab-to-prod publish/youtube_dispatch.py (refuses a batch that would pass 10 uploads in the Pacific day;
+  test tests/test_youtube_dispatch.py test_refuses_when_the_batch_would_pass_the_daily_limit), lab-to-prod#113;
+  tool nghiep-motion-studio src/motion_studio/publish.py (stage-upload counts the Pacific day's uploads and staged
+  batches and refuses past 10; test tests/test_publish.py test_nine_and_ten_stage_eleven_is_refused_with_the_reset_time),
+  nghiep-motion-studio#126
+
 ## Benchmark harness
 
 ple-harness run kit checks.
