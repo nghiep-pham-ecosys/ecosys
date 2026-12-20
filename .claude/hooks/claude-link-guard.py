@@ -38,7 +38,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import _guardlib as g  # noqa: E402
 
 NAME = "claude-link-guard"
-LINK_RE = re.compile(r"(?i)(?<![\w-])(?:https?://)?(?:[\w-]+\.)*claude\.ai/[^\s\"'<>)\]]*")
+LINK_RE = g.CLAUDE_LINK_RE
 GIT_TEXT_SUBS = {"commit", "commit-tree", "tag", "notes", "merge"}
 GH_TEXT_SUBS = {
     "pr": {"create", "edit", "comment", "review", "close"},

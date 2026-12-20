@@ -21,6 +21,7 @@ see and which controls catch it instead.
 | `clock-guard.py` | Write, Edit, MultiEdit, Bash | a done-line time (`✅ hh:mm`) in the day's list later than the clock |
 | `claude-link-guard.py` | Bash, GitHub MCP tools | a claude.ai link in a commit, PR, issue or release text of a public repo |
 | `mail-guard.py` | Gmail MCP tools | write tools of Google's Gmail MCP server; warns (never blocks) on write tools and connecting of the claude.ai Gmail connector |
+| `notion-guard.py` | Notion MCP write tools | a local-denylist term, a pay figure or a claude.ai link in the new text of a Notion write (see [notion-guard](#notion-guard)) |
 | `lane-brief-guard.py` | Agent, Task | a lane brief (`Task:`, `Worktree:` and a no-push `Ending:` line) whose Test command is certainly missing in the target repo or that has no Test line, or a `feat`/`fix` brief without a `Checked:` line; warns on a command no README or CI holds (see [lane-brief-guard](#lane-brief-guard)) |
 | `session-start-check.py` | SessionStart | never blocks; warns when a session starts inside a worktree, and names each standing daily job without a numbered daily-start step |
 
@@ -174,6 +175,32 @@ blocks the line (split it). Text the hook cannot see gets through: `cp` or `mv` 
 `git commit -F file` or an editor message, `gh ... --body-file`, a term built by the shell (`"Ac""me"`), files
 written by a program the hook does not model (`python3 -c`). The pre-push denylist scan and `just denylist` are the
 backstops for those.
+
+## notion-guard
+
+`notion-guard.py` keeps private data out of Notion (ecosys#163). Notion is a mirror: it takes only public-safe text
+and totals (data rules, `private/ops/notion.yaml`). It runs for everyone and fails closed, like public-safe-guard.
+
+- **Tools.** The text-writing tools of the project server `notion-ecosys` (`WRITE_TOOLS` in the hook: create/update
+  pages, comments, databases, data sources, views, folders, meeting notes, suggested edits, duplicate, move, skill
+  upload). settings.json uses the same list, and `tests/test_settings.py` checks that they agree. Reads pass.
+- **What blocks.** In any string or object key of `tool_input`, at any depth (`properties`, `content`, `new_str`,
+  `content_updates[].new_str`, `pages[].content`, comment `rich_text`):
+  * a term from the local denylist (same file, env var and matcher as public-safe-guard, shared in `_guardlib`);
+  * a pay figure: a number with `triệu`, `tr`, `USD`, `VND`, `vnđ`, `đồng`, `đ` or `$` after it, or `$`, `USD` or
+    `VND` before it, also a range (`40–70 triệu`, `1.000–2.000 USD`, `$40-70k`). `$` before one digit (`$1`) is a
+    shell field, not money;
+  * a claude.ai link (the claude-link-guard pattern).
+- **Only new text.** Values under `old_str`, `old_string`, `old_text` and `selection_with_ellipsis` are skipped: an
+  edit that removes private text may quote it there.
+- **The message** names each category and the field (`pages[1].properties.Company`; a property name that holds a hit
+  shows as `<a property name>`), never the matched text, and gives the replacement tokens: `[công ty]` or `#<id>`,
+  `[người liên hệ]`, `[mức lương]`, `[day job]`.
+- **Missing denylist.** A missing, unreadable or empty denylist skips the term check with a one-line notice; the pay
+  and link checks still run.
+
+Limits: any money figure blocks, a service price (`$20/month`) too. A name not in the denylist, a figure written in
+words, or text in a file the tool uploads is not seen.
 
 ## workspace-boundary-guard
 

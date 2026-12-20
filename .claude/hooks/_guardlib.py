@@ -2393,3 +2393,44 @@ def visibility_of_name(repo: str, project: str):
         if entry.lower() == name.lower():
             return vis, entry
     return "public", name
+
+
+# ---------------------------------------------------------------- local denylist and claude.ai links
+# Shared by public-safe-guard, notion-guard and claude-link-guard. The denylist is read, never printed.
+
+DENYLIST_ENV = "PUBLIC_SAFE_GUARD_DENYLIST"
+DENYLIST_REL = os.path.join(".config", "nghiep-pham-ecosys", "denylist.txt")
+CLAUDE_LINK_RE = re.compile(r"(?i)(?<![\w-])(?:https?://)?(?:[\w-]+\.)*claude\.ai/[^\s\"'<>)\]]*")
+
+
+def denylist_path() -> str:
+    return os.environ.get(DENYLIST_ENV) or os.path.join(home_dir(), DENYLIST_REL)
+
+
+def load_denylist(name: str):
+    """Casefolded terms, or None with a one-line notice (prefixed by `name`) when the file is
+    missing, unreadable or empty."""
+    path = denylist_path()
+    if not os.path.isfile(path):
+        sys.stderr.write(f"{name}: no local denylist file; check skipped\n")
+        return None
+    try:
+        with open(path, encoding="utf-8", errors="replace") as fh:
+            lines = fh.read().splitlines()
+    except OSError:
+        sys.stderr.write(f"{name}: cannot read the local denylist; check skipped\n")
+        return None
+    terms = []
+    for line in lines:
+        term = line.strip()
+        if term and not term.startswith("#"):
+            terms.append(term.casefold())
+    if not terms:
+        sys.stderr.write(f"{name}: the local denylist is empty; check skipped\n")
+        return None
+    return terms
+
+
+def has_denylist_term(text, terms) -> bool:
+    folded = str(text).casefold()
+    return any(t in folded for t in terms)
