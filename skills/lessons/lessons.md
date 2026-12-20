@@ -630,3 +630,33 @@ dates whose guard is still text only, unless `tools/lessons/known-gaps.yaml` lis
 - How: use ASR to rank lines for review, send the lines to the owner, and stage the upload only after his reply.
 - Seen: S38, 2026-12-19
 - Guard: pending nghiep-motion-studio#132
+
+## Session S39 (2026-12-20)
+
+### Check the gate record right after every render, `--from shorts` included
+- Why: a render resumed with `--from shorts` skipped the gate, so the job had no `.gate.json`; the gap showed only at
+  stage-upload, days later → the gate runs only in a full render, and nothing checked its record before staging.
+- How: right after a render, check that the job folder holds a passing `.gate.json`; if not, run `just gate` before
+  the job counts as rendered.
+- Seen: S39, 2026-12-20
+- Guard: pending nghiep-motion-studio#134
+
+### Check every uploaded item live before reporting the upload done
+- Why: uploads were reported done from a green run, with no look at the titles and descriptions of the live items →
+  a finished run proves the API calls, not what viewers see.
+- How: after finish-upload, read each item back (status, publish time, title, every description part, playlist,
+  thumbnail) and report done only when all match the staged record.
+- Seen: S34, 2026-12-15; S39, 2026-12-20
+- Guard: pending nghiep-motion-studio#135
+
+### Write only public-safe text to the Notion mirror
+- Why: inbox lines and archive pages in the Notion mirror held employer names from the job search, people's names,
+  pay figures and day-job names for several weeks, written by both the coding session and the chat assistant → the
+  rule was only text in the Notion config and the data rules; nothing checked a write made through MCP.
+- How: write totals and `<repo>#<n>` refs, never names or figures; a detail that needs a name stays in private ops,
+  and the line points there.
+- Seen: S39, 2026-12-20 (found in a review of the whole workspace; the line that opened the session was one of them)
+- Guard: hook .claude/hooks/notion-guard.py (blocks a local-denylist term, a pay figure or a claude.ai link in any
+  Notion write from Claude Code, project server and claude.ai connector; test .claude/hooks/tests/test_notion_guard.py
+  test_denylist_term_blocks, test_pay_figures_block), ecosys#164; text the chat assistant's instructions in private
+  ops (it writes through its own connector, which no hook sees)
