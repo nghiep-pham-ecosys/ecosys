@@ -38,8 +38,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import _guardlib as g  # noqa: E402
 
 NAME = "public-safe-guard"
-DENYLIST_ENV = "PUBLIC_SAFE_GUARD_DENYLIST"
-DENYLIST_REL = os.path.join(".config", "nghiep-pham-ecosys", "denylist.txt")
+DENYLIST_ENV = g.DENYLIST_ENV
+DENYLIST_REL = g.DENYLIST_REL
 MANIFEST = "repos.yaml"
 FILE_TOOLS = {"Write", "Edit", "MultiEdit", "NotebookEdit"}
 HOW = "rewrite it in public-safe words (docs/standards/public-safe-writing.md)"
@@ -63,35 +63,16 @@ UNKNOWN = "(repos.yaml unreadable, so every repo counts as public)"
 
 
 def denylist_path() -> str:
-    return os.environ.get(DENYLIST_ENV) or os.path.join(g.home_dir(), DENYLIST_REL)
+    return g.denylist_path()
 
 
 def load_terms():
     """Casefolded terms, or None with a notice when the file is missing or unreadable."""
-    path = denylist_path()
-    if not os.path.isfile(path):
-        sys.stderr.write(f"{NAME}: no local denylist file; check skipped\n")
-        return None
-    try:
-        with open(path, encoding="utf-8", errors="replace") as fh:
-            lines = fh.read().splitlines()
-    except OSError:
-        sys.stderr.write(f"{NAME}: cannot read the local denylist; check skipped\n")
-        return None
-    terms = []
-    for line in lines:
-        term = line.strip()
-        if term and not term.startswith("#"):
-            terms.append(term.casefold())
-    if not terms:
-        sys.stderr.write(f"{NAME}: the local denylist is empty; check skipped\n")
-        return None
-    return terms
+    return g.load_denylist(NAME)
 
 
 def has_term(text, terms) -> bool:
-    folded = str(text).casefold()
-    return any(t in folded for t in terms)
+    return g.has_denylist_term(text, terms)
 
 
 def mask(text: str, terms) -> str:

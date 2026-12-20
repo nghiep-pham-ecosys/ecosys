@@ -1,5 +1,7 @@
+import importlib.util
 import json
 import os
+import re
 import sys
 import unittest
 
@@ -47,7 +49,7 @@ class SettingsTest(unittest.TestCase):
         self.assertEqual(scripts, ["ship-guard.py", "worktree-guard.py", "ship-guard.py", "secret-path-guard.py",
                                    "public-safe-guard.py", "workspace-boundary-guard.py", "shell-guard.py",
                                    "clock-guard.py", "claude-link-guard.py", "mail-guard.py",
-                                   "lane-brief-guard.py"])
+                                   "notion-guard.py", "lane-brief-guard.py"])
 
     def test_working_rule_hooks(self):
         self.assertEqual(self.hook_matchers("shell-guard.py"), ["Bash|Write"])
@@ -57,6 +59,21 @@ class SettingsTest(unittest.TestCase):
         import re
         for tool in ("mcp__claude_ai_Gmail__send_email", "mcp__gmail__send_message"):
             self.assertTrue(re.fullmatch(self.hook_matchers("mail-guard.py")[0], tool), tool)
+        # notion-guard sees every tool of both Notion prefixes; the hook skips read tools and checks the rest,
+        # so a new write tool is covered without a settings change.
+        self.assertEqual(self.hook_matchers("notion-guard.py"), ["mcp__notion-ecosys__.*|mcp__claude_ai_Notion__.*"])
+        (matcher,) = self.hook_matchers("notion-guard.py")
+        spec = importlib.util.spec_from_file_location("notion_guard", os.path.join(HOOKS_DIR, "notion-guard.py"))
+        notion = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(notion)
+        for prefix in notion.PREFIXES:
+            for short in ("notion-fetch", "notion-create-pages", "notion-some-new-tool"):
+                self.assertTrue(re.fullmatch(matcher, prefix + short), prefix + short)
+            self.assertTrue(notion.is_read(prefix + "notion-fetch"))
+            self.assertTrue(notion.is_read(prefix + "notion-get-comments"))
+            self.assertFalse(notion.is_read(prefix + "notion-create-pages"))
+            self.assertFalse(notion.is_read(prefix + "notion-some-new-tool"), "an unknown tool is checked")
+        self.assertFalse(re.fullmatch(matcher, "mcp__plugin_github_github__issue_write"))
         # The lane brief guard sees the Agent tool (and its older name, Task), nothing else.
         self.assertEqual(self.hook_matchers("lane-brief-guard.py"), ["Agent|Task"])
 
@@ -103,7 +120,7 @@ class SettingsTest(unittest.TestCase):
     def test_hook_scripts_exist(self):
         for script in ("ship-guard.py", "worktree-guard.py", "secret-path-guard.py", "public-safe-guard.py",
                        "workspace-boundary-guard.py", "shell-guard.py", "clock-guard.py", "claude-link-guard.py",
-                       "mail-guard.py", "lane-brief-guard.py", "session-start-check.py"):
+                       "mail-guard.py", "notion-guard.py", "lane-brief-guard.py", "session-start-check.py"):
             path = os.path.join(HOOKS_DIR, script)
             self.assertTrue(os.path.isfile(path), script)
             self.assertTrue(os.access(path, os.X_OK), f"{script} is not executable")

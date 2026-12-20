@@ -21,6 +21,7 @@ see and which controls catch it instead.
 | `clock-guard.py` | Write, Edit, MultiEdit, Bash | a done-line time (`✅ hh:mm`) in the day's list later than the clock |
 | `claude-link-guard.py` | Bash, GitHub MCP tools | a claude.ai link in a commit, PR, issue or release text of a public repo |
 | `mail-guard.py` | Gmail MCP tools | write tools of Google's Gmail MCP server; warns (never blocks) on write tools and connecting of the claude.ai Gmail connector |
+| `notion-guard.py` | Notion MCP tools (project server and claude.ai connector) | a local-denylist term, a pay figure or a claude.ai link in the new text of any Notion tool that is not a read (see [notion-guard](#notion-guard)) |
 | `lane-brief-guard.py` | Agent, Task | a lane brief (`Task:`, `Worktree:` and a no-push `Ending:` line) whose Test command is certainly missing in the target repo or that has no Test line, or a `feat`/`fix` brief without a `Checked:` line; warns on a command no README or CI holds (see [lane-brief-guard](#lane-brief-guard)) |
 | `session-start-check.py` | SessionStart | never blocks; warns when a session starts inside a worktree, and names each standing daily job without a numbered daily-start step |
 
@@ -174,6 +175,46 @@ blocks the line (split it). Text the hook cannot see gets through: `cp` or `mv` 
 `git commit -F file` or an editor message, `gh ... --body-file`, a term built by the shell (`"Ac""me"`), files
 written by a program the hook does not model (`python3 -c`). The pre-push denylist scan and `just denylist` are the
 backstops for those.
+
+## notion-guard
+
+`notion-guard.py` keeps private data out of Notion (ecosys#163). Notion is a mirror: it takes only public-safe text
+and totals (data rules, `private/ops/notion.yaml`). It runs for everyone and fails closed, like public-safe-guard.
+
+- **Tools.** settings.json sends it every tool of the project server (`mcp__notion-ecosys__.*`) and of the claude.ai
+  Notion connector (`mcp__claude_ai_Notion__.*`). Read tools pass without a scan (`READ_RE` in the hook: `fetch`,
+  `search`, `memory-search`, `view-version`, `get-*`, `query-*`, `list-*`, `download-*`, `calendar-list-*`, with or
+  without the `notion-` part of the name). Notion Calendar tools (any name with `calendar-`) pass too. Every other
+  tool is checked, a new tool name too, so the list cannot fall
+  behind the server.
+- **What blocks.** In any string or object key of `tool_input`, at any depth (`properties`, `content`, `new_str`,
+  `content_updates[].new_str`, `pages[].content`, comment `rich_text`), and in a `tool_input` that is a bare string:
+  * a term from the local denylist (same file, env var and matcher as public-safe-guard, shared in `_guardlib`);
+  * a pay figure: a number with `triệu`, `tr` (also `25tr5`), `tỷ`, `đô`, `nghìn đô`/`ngàn đô`, `USD`, `VND`,
+    `vnđ`, `đồng`, `đ` or `$` after it, or `$`, `USD` or `VND` before it, also a range (`40–70 triệu`,
+    `1.000–2.000 USD`, `$40-70k`); a number or range with an `M` suffix before `gross`, `net` or `lương`
+    (`35M gross`), or at the end of a range (`40-50M`). Spaces may be plain, tab, `U+00A0` or `U+202F`. Not a unit:
+    `tr.` (a page reference), `đồng ý` ("agree"), `$` before one digit (`$1`, a shell field);
+  * a claude.ai link (the claude-link-guard pattern, shared in `_guardlib`).
+- **Only new text.** `old_str`, `old_string` and `old_text` are skipped only inside an object that also holds the
+  matching `new_str`, `new_string` or `new_text` (a `content_updates` item), and `selection_with_ellipsis` only at
+  the top level of `tool_input`: these quote the text an edit removes or locates. Anywhere else (a property named
+  `old_str`, for example) they are scanned like any key.
+- **The message** names each category and the field (`pages[1].properties.Company`; a property name that holds a hit
+  shows as `<a property name>`), never the matched text, and gives the replacement tokens: `[công ty]` or `#<id>`,
+  `[người liên hệ]`, `[mức lương]`, `[chi phí]`, `[day job]`.
+- **Missing denylist.** A missing, unreadable or empty denylist skips the term check with a one-line notice; the pay
+  and link checks still run.
+
+Limits:
+
+- Any money figure blocks, a service price too (`$20/month`). Write `[chi phí]` in Notion; the figure stays in
+  private/ops.
+- Only text is read: a number value under a pay-named key (`{"Lương": 40000000}`) is not checked, nor a figure
+  written in words, a name that is not in the denylist, or the content of a file the tool uploads.
+- Notion Calendar tools (any name with `calendar-`, under either prefix) are not scanned on purpose: they write to the
+  owner's private calendar, not to the Notion mirror, and an interview event that names the employer belongs there.
+- Claude Chat on the web and Kiro write to Notion through their own connections, outside this hook.
 
 ## workspace-boundary-guard
 
