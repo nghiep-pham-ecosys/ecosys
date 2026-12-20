@@ -95,7 +95,7 @@ Hooks under `.claude/hooks/` that block agent shell and session slips.
 - Why: a `cd` into a lane worktree moved the main session's working directory there, and ship-guard then treated
   the main session as a lane and blocked `gh issue create` and `git push`, even in commands that `cd` back first.
 - How: edit worktrees with absolute paths or `git -C`; if the session's directory moved, run a lone `cd <root>`.
-- Seen: S22, 2026-12-03 (twice)
+- Seen: S22, 2026-12-03 (twice); S39, 2026-12-20 (the main session's `cd` into a lane worktree was blocked)
 - Guard: hook .claude/hooks/ship-guard.py (blocks the push from a shell left in a lane worktree and tells the main
   session to `cd` back; test .claude/hooks/tests/test_ship_guard.py test_shell_left_in_a_worktree); hook
   .claude/hooks/shell-guard.py (blocks a main-session lone `cd` into a lane worktree; test
@@ -143,8 +143,10 @@ Hooks under `.claude/hooks/` that block agent shell and session slips.
 
 ### A session GH_TOKEN can override the gh login
 - Why: `git push` and private-repo calls returned 403 because a fine-grained token in the session environment took precedence over the signed-in account.
-- How: run git and gh with `env -u GH_TOKEN`, and push from the main clone, not a lane worktree.
-- Seen: S29, 2026-12-10; S30, 2026-12-11 (every push and private-repo call of the day); lab-to-prod `tools/state_sync.py push`, 2026-12-18 (three failed pushes with no error text)
+- How: run git and gh with `env -u GH_TOKEN`, and push from the main clone, not a lane worktree. Remove a
+  `GH_TOKEN` export from the shell startup files.
+- Seen: S29, 2026-12-10; S30, 2026-12-11 (every push and private-repo call of the day); lab-to-prod `tools/state_sync.py push`, 2026-12-18 (three failed pushes with no error text);
+  S39, 2026-12-20 (blocked; the token was still exported from `~/.zshenv`)
 - Guard: hook .claude/hooks/shell-guard.py (blocks git and gh against the org while `GH_TOKEN` is set and shows the
   `env -u GH_TOKEN` form; test .claude/hooks/tests/test_shell_guard.py GhTokenTest
   test_push_and_gh_without_unset_block), ecosys#146; tool lab-to-prod tools/state_sync.py (git runs without GH_TOKEN
@@ -171,9 +173,12 @@ Hooks under `.claude/hooks/` that block agent shell and session slips.
   the time had been estimated from how much work seemed done (fixed before merge).
 - How: run `date '+%H:%M'` right before writing an hh:mm into a log, checklist, agenda, review or inbox line.
 - Seen: S32, 2026-12-13; S33, 2026-12-14 (checklist got 10:5x and 11:0x for work done at about 10:2x); S34, 2026-12-15
-  (a lane start written as 12:1x when the lane log said 11:08; corrected the same afternoon)
+  (a lane start written as 12:1x when the lane log said 11:08; corrected the same afternoon); S39, 2026-12-20 (the
+  day's list and the weekly review got 18:xx labels when the clock said 17:1x–17:2x; the hook passed them, because
+  it checks only `✅ hh:mm` done-lines with exact minutes in the day's list, not placeholder labels or review files)
 - Guard: hook .claude/hooks/clock-guard.py (blocks a done-line time in the day's list later than the clock; test
-  .claude/hooks/tests/test_clock_guard.py test_future_done_line_blocks), ecosys#146
+  .claude/hooks/tests/test_clock_guard.py test_future_done_line_blocks), ecosys#146; text known gap: a placeholder
+  label with a future hour and the review files are not checked yet (follow-up issue to open)
 
 ### Keep every read and search inside the workspace root
 - Why: a tool call reached another project folder under `~/projects` (a search rooted too wide, or a path outside the
@@ -323,7 +328,8 @@ The merge tool, its tests and the PR checks.
   that of `tail`. The worktree and the local branch were removed before the merge; the pushed branch saved the work.
 - How: start such a command with `set -o pipefail`, or check for `VERDICT: MERGED` before any cleanup. For
   lab-to-prod pass `--require validate`.
-- Seen: S35, 2026-12-16 (the missing `--require validate` is a repeat of an earlier lesson)
+- Seen: S35, 2026-12-16 (the missing `--require validate` is a repeat of an earlier lesson); S39, 2026-12-20 (a pipe
+  on the merge tool was blocked)
 - Guard: hook .claude/hooks/shell-guard.py (blocks a merge tool call whose VERDICT line or exit status is lost: a
   pipe, `;` or a gate on the wrong line; test .claude/hooks/tests/test_shell_guard.py MergeVerdictTest), ecosys#146;
   tool tools/ship/merge (required checks per repo from repos.yaml; test tools/ship/tests/test_merge.py
@@ -754,6 +760,17 @@ nghiep-motion-studio pipeline and gate checks.
   tool nghiep-motion-studio src/motion_studio/publish.py (stage-upload counts the Pacific day's uploads and staged
   batches and refuses past 10; test tests/test_publish.py test_nine_and_ten_stage_eleven_is_refused_with_the_reset_time),
   nghiep-motion-studio#126
+
+### Cut Shorts only from chapters with a short title
+- Why: two daily explainers went up, or nearly did, with Shorts cut from chapters without a `Short:` line → the pick
+  scored windows only by time, and the missing title showed up only at stage-upload.
+- How: give each chapter meant for a Short its `Short:` line (short title and its Vietnamese line); pass
+  `--allow-untitled` only on purpose.
+- Seen: S39, 2026-12-20
+- Guard: tool nghiep-motion-studio src/motion_studio/shorts.py (windows with a short title rank first; a job that
+  needs Short lines stops the shorts step at an untitled window and names its chapter; test tests/test_shorts.py
+  test_untitled_windows_are_refused_unless_allowed, test_titles_are_required_by_the_job_not_only_by_the_scenes),
+  nghiep-motion-studio#136; pending nghiep-motion-studio#137 (count each short title once per set)
 
 ## Benchmark harness
 
