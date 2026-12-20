@@ -8,8 +8,10 @@ and a text rule did not stop it (P7).
 
 The hook sees every tool of the project Notion server (`mcp__notion-ecosys__`)
 and of the claude.ai Notion connector (`mcp__claude_ai_Notion__`). Read tools
-(READ_RE: fetch, search, get-*, query-*, list-*, download-*, ...) pass without
-a scan; every other tool, an unknown new one too, is checked. It blocks the
+(READ_RE: fetch, search, get-*, query-*, list-*, download-*, ...) and the
+Notion Calendar tools (any name with `calendar-`: they write to the owner's
+private calendar, not to the mirror) pass without a scan; every other tool,
+an unknown new one too, is checked. It blocks the
 call when the text it would write holds:
 
 - a term from the local denylist (the same file and matcher as
@@ -96,6 +98,12 @@ def is_notion(tool: str) -> bool:
     return tool.startswith(PREFIXES)
 
 
+def is_calendar(tool: str) -> bool:
+    """Notion Calendar tools write to the owner's private calendar, not to the Notion mirror: an
+    interview event that names the employer is legitimate there."""
+    return is_notion(tool) and "calendar-" in tool
+
+
 def walk(value, path=()):
     """Yield (path, text) for every string and object key in value, skipping old text."""
     if isinstance(value, str):
@@ -140,7 +148,7 @@ def label(path, terms) -> str:
 
 def check(payload):
     tool = payload.get("tool_name") or ""
-    if not is_notion(tool) or is_read(tool):
+    if not is_notion(tool) or is_read(tool) or is_calendar(tool):
         return None
     tool_input = payload.get("tool_input")
     if tool_input is None:

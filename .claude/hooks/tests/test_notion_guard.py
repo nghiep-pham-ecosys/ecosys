@@ -148,10 +148,17 @@ class NotionGuardTest(unittest.TestCase):
 
     def test_every_non_read_tool_is_checked(self):
         # The list is inverted: write tools of both prefixes, and a tool name the hook has never seen.
-        for tool in (P + "create-pages", P + "update-page", P + "move-pages", P + "calendar-create-events",
-                     P + "some-new-tool", C + "create-pages", C + "update-page"):
+        for tool in (P + "create-pages", P + "update-page", P + "move-pages", P + "some-new-tool", C + "create-pages", C + "update-page"):
             with self.subTest(tool=tool):
                 self.blocked(tool, {"text": "Acme Widgets"}, "local denylist")
+
+    def test_calendar_tools_pass(self):
+        # Notion Calendar writes go to the owner's private calendar: an interview event may name the employer.
+        for tool in (P + "calendar-create-events", P + "calendar-update-events", P + "calendar-cancel-events",
+                     C + "calendar-create-events"):
+            with self.subTest(tool=tool):
+                self.allowed(tool, {"events": [{"title": "Interview at Acme Widgets, 40 triệu"}]})
+        self.blocked(P + "some-new-tool", {"events": [{"title": "Interview at Acme Widgets"}]}, "local denylist")
 
     def test_string_tool_input_is_scanned(self):
         self.blocked(P + "create-comment", "note: 40 triệu", "a pay figure")

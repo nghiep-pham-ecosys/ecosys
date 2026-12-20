@@ -184,7 +184,8 @@ and totals (data rules, `private/ops/notion.yaml`). It runs for everyone and fai
 - **Tools.** settings.json sends it every tool of the project server (`mcp__notion-ecosys__.*`) and of the claude.ai
   Notion connector (`mcp__claude_ai_Notion__.*`). Read tools pass without a scan (`READ_RE` in the hook: `fetch`,
   `search`, `memory-search`, `view-version`, `get-*`, `query-*`, `list-*`, `download-*`, `calendar-list-*`, with or
-  without the `notion-` part of the name). Every other tool is checked, a new tool name too, so the list cannot fall
+  without the `notion-` part of the name). Notion Calendar tools (any name with `calendar-`) pass too. Every other
+  tool is checked, a new tool name too, so the list cannot fall
   behind the server.
 - **What blocks.** In any string or object key of `tool_input`, at any depth (`properties`, `content`, `new_str`,
   `content_updates[].new_str`, `pages[].content`, comment `rich_text`), and in a `tool_input` that is a bare string:
@@ -211,6 +212,8 @@ Limits:
   private/ops.
 - Only text is read: a number value under a pay-named key (`{"Lương": 40000000}`) is not checked, nor a figure
   written in words, a name that is not in the denylist, or the content of a file the tool uploads.
+- Notion Calendar tools (any name with `calendar-`, under either prefix) are not scanned on purpose: they write to the
+  owner's private calendar, not to the Notion mirror, and an interview event that names the employer belongs there.
 - Claude Chat on the web and Kiro write to Notion through their own connections, outside this hook.
 
 ## workspace-boundary-guard
