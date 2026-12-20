@@ -1,30 +1,37 @@
 #!/usr/bin/env python3
-"""notion-guard: PreToolUse hook for the Notion MCP write tools (ecosys#163).
+"""notion-guard: PreToolUse hook for the Notion MCP tools (ecosys#163).
 
 Notion is a mirror: it takes only public-safe text and totals (data rules,
 `private/ops/notion.yaml`). Session lines, Chat lines and sync writes kept
 putting employer names, people names, pay figures and day-job names there,
 and a text rule did not stop it (P7).
 
-The hook blocks a write tool of the project Notion server
-(`mcp__notion-ecosys__notion-*`, the tools in WRITE_TOOLS) when the text it
-would write holds:
+The hook sees every tool of the project Notion server (`mcp__notion-ecosys__`)
+and of the claude.ai Notion connector (`mcp__claude_ai_Notion__`). Read tools
+(READ_RE: fetch, search, get-*, query-*, list-*, download-*, ...) pass without
+a scan; every other tool, an unknown new one too, is checked. It blocks the
+call when the text it would write holds:
 
 - a term from the local denylist (the same file and matcher as
   public-safe-guard; `PUBLIC_SAFE_GUARD_DENYLIST` names another file, the tests
   use a synthetic one). A missing, unreadable or empty denylist skips this
   check with a one-line notice; the other checks still run;
-- a pay figure: a number with `triệu`, `tr`, `USD`, `VND`, `đ` or `$`, also a
-  range (`40–70 triệu`, `1.000–2.000 USD`, `$3k`);
+- a pay figure: a number with `triệu`, `tr`, `tỷ`, `đô`, `nghìn đô`, `USD`,
+  `VND`, `đồng`, `đ` or `$`, also a range (`40–70 triệu`, `1.000–2.000 USD`,
+  `$3k`, `25tr5`), or a number with an `M` suffix before gross/net/lương or at
+  the end of a range (`35M gross`, `40-50M`);
 - a claude.ai link.
 
-The whole tool_input is walked (strings and object keys at any depth:
-properties, content, new_str, content_updates[].new_str, pages[].content,
-comments). Only new text counts: values under `old_str` and the other keys in
-OLD_TEXT_KEYS are skipped, because they may quote the private text an edit
-removes. A block names the category and the field, never the matched text,
-and gives the replacement tokens. Bad input or a crash blocks (fail closed),
-as in public-safe-guard.
+The whole tool_input is scanned: every string and object key at any depth
+(properties, content, new_str, content_updates[].new_str, pages[].content,
+comments), and a tool_input that is a bare string. Only new text counts:
+`old_str`, `old_string` and `old_text` are skipped inside an object that also
+holds the matching new text (`new_str`, `new_string`, `new_text`), and
+`selection_with_ellipsis` at the top level of tool_input; these quote the text
+an edit removes or locates. Anywhere else those keys are scanned like any key.
+A block names the category and the field, never the matched text, and gives
+the replacement tokens. Bad input or a crash blocks (fail closed), as in
+public-safe-guard.
 """
 
 from __future__ import annotations
@@ -38,35 +45,55 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import _guardlib as g  # noqa: E402
 
 NAME = "notion-guard"
-PREFIX = "mcp__notion-ecosys__notion-"
-# Every tool of the project Notion server that writes text. settings.json uses the same list
-# (tests/test_settings.py checks that the two agree).
-WRITE_TOOLS = (
-    "create-pages", "update-page", "create-comment", "update-comment", "create-database",
-    "update-data-source", "duplicate-page", "move-pages", "create-meeting-note", "create-view",
-    "update-view", "create-suggested-edit", "create-folder", "update-folder", "upload-skill",
-)
-# Text that an edit removes or locates, not text it writes.
-OLD_TEXT_KEYS = {"old_str", "old_string", "old_text", "selection_with_ellipsis"}
+PREFIXES = ("mcp__notion-ecosys__", "mcp__claude_ai_Notion__")
+# Read-only tools (name after the prefix, without a leading `notion-`). Everything else is checked.
+READ_RE = re.compile(r"^(?:fetch|search|memory-search|view-version"
+                     r"|(?:get|query|list|download)-[\w-]+|calendar-list-[\w-]+)$")
+OLD_NEW_KEYS = {"old_str": "new_str", "old_string": "new_string", "old_text": "new_text"}
+NEW_TEXT_KEYS = set(OLD_NEW_KEYS.values())
+TOP_ONLY_SKIP = {"selection_with_ellipsis"}
 
-_SP = r"[ \t\u00a0]*"
+_SP = r"[ \t\u00a0\u202f]*"
 _NUM = r"\d[\d.,]*"
-_MULT = r"(?:[ \t\u00a0]?(?:k|m|mil|million)(?!\w))?"
+_MULT = r"(?:[ \t\u00a0\u202f]?(?:k|m|mil|million)(?!\w))?"
 _AMOUNT = _NUM + _MULT
-_RANGE = rf"(?:{_SP}(?:-|–|—|~|to|đến|tới){_SP}\$?{_AMOUNT})?"
-_UNIT_AFTER = r"(?:triệu|tr\.?|usd|vnd|vnđ|đồng|đ|\$)(?!\w)"
+_SEP = rf"{_SP}(?:-|–|—|~|to|đến|tới){_SP}"
+_RANGE = rf"(?:{_SEP}\$?{_AMOUNT})?"
+# `tr.` is a page reference, `đồng ý` means "agree": neither is a unit.
+_UNIT_AFTER = (r"(?:tr(?=\d)|(?:triệu|tr(?![\w.])|tỷ|(?:nghìn|ngàn)[ \t\u00a0\u202f]*đô|đô|usd|vnd|vnđ"
+               r"|đồng(?![ \t\u00a0\u202f]*ý)|đ|\$)(?!\w))")
 _UNIT_BEFORE = r"(?:us\$|\$|usd|vnd|vnđ)"
-# `$` before a single digit is a shell or awk field ($1), not money: two digits or a multiplier.
-_AMOUNT_BEFORE = r"(?:\d[\d.,]*\d|\d)" + _MULT
+_M = r"[ \t\u00a0\u202f]?m(?!\w)"
 PAY_RE = re.compile(
+    # 40 triệu, 40-70tr, 1.000–2.000 USD, 25tr5, 3 nghìn đô
     rf"(?<![\w.,]){_AMOUNT}{_RANGE}{_SP}{_UNIT_AFTER}"
-    rf"|(?<![\w$]){_UNIT_BEFORE}{_SP}(?:\d[\d.,]*\d|\d[ \t\u00a0]?(?:k|m)(?!\w)){_MULT}{_RANGE}",
+    # $3,000, USD 2,000, $3k ($ before one digit is a shell field: $1)
+    rf"|(?<![\w$]){_UNIT_BEFORE}{_SP}(?:\d[\d.,]*\d|\d[ \t\u00a0\u202f]?(?:k|m)(?!\w)){_MULT}{_RANGE}"
+    # 35M gross, 40-50M net, 40M lương
+    rf"|(?<![\w.,]){_NUM}(?:{_M})?(?:{_SEP}{_NUM})?{_M}{_SP}(?:gross|net|lương)(?!\w)"
+    # 40-50M, 40M-50M
+    rf"|(?<![\w.,]){_NUM}(?:{_M})?{_SEP}{_NUM}{_M}",
     re.IGNORECASE,
 )
 
 HOW = ("Notion takes only public-safe text and totals; the details stay in private/ops. Write `[công ty]` or "
-       "`#<id>` for an employer, `[người liên hệ]` for a person, `[mức lương]` for pay, `[day job]` for a "
-       "day-job name, and drop claude.ai links (name the page instead)")
+       "`#<id>` for an employer, `[người liên hệ]` for a person, `[mức lương]` for pay (`[chi phí]` for a "
+       "price), `[day job]` for a day-job name, and drop claude.ai links (name the page instead)")
+
+
+def is_read(tool: str) -> bool:
+    """True for a read-only tool of either Notion prefix; False for anything else under them."""
+    for prefix in PREFIXES:
+        if tool.startswith(prefix):
+            short = tool[len(prefix):]
+            if short.startswith("notion-"):
+                short = short[len("notion-"):]
+            return bool(READ_RE.match(short))
+    return False
+
+
+def is_notion(tool: str) -> bool:
+    return tool.startswith(PREFIXES)
 
 
 def walk(value, path=()):
@@ -74,9 +101,12 @@ def walk(value, path=()):
     if isinstance(value, str):
         yield path, value
     elif isinstance(value, dict):
+        keys = {str(k) for k in value}
         for key, item in value.items():
             key = str(key)
-            if key in OLD_TEXT_KEYS:
+            if key in OLD_NEW_KEYS and OLD_NEW_KEYS[key] in keys:
+                continue
+            if key in TOP_ONLY_SKIP and not path:
                 continue
             yield path + (key,), key
             yield from walk(item, path + (key,))
@@ -110,10 +140,10 @@ def label(path, terms) -> str:
 
 def check(payload):
     tool = payload.get("tool_name") or ""
-    if not tool.startswith(PREFIX) or tool[len(PREFIX):] not in WRITE_TOOLS:
+    if not is_notion(tool) or is_read(tool):
         return None
     tool_input = payload.get("tool_input")
-    if not isinstance(tool_input, (dict, list)):
+    if tool_input is None:
         return None
     terms = g.load_denylist(NAME)
     hits = {}

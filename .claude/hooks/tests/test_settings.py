@@ -59,18 +59,21 @@ class SettingsTest(unittest.TestCase):
         import re
         for tool in ("mcp__claude_ai_Gmail__send_email", "mcp__gmail__send_message"):
             self.assertTrue(re.fullmatch(self.hook_matchers("mail-guard.py")[0], tool), tool)
-        # notion-guard sees every text-writing tool of the project Notion server (the hook's own list), no reads.
+        # notion-guard sees every tool of both Notion prefixes; the hook skips read tools and checks the rest,
+        # so a new write tool is covered without a settings change.
+        self.assertEqual(self.hook_matchers("notion-guard.py"), ["mcp__notion-ecosys__.*|mcp__claude_ai_Notion__.*"])
         (matcher,) = self.hook_matchers("notion-guard.py")
         spec = importlib.util.spec_from_file_location("notion_guard", os.path.join(HOOKS_DIR, "notion-guard.py"))
         notion = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(notion)
-        inner = re.fullmatch(r"mcp__notion-ecosys__notion-\((.*)\)", matcher)
-        self.assertTrue(inner, matcher)
-        self.assertEqual(set(inner.group(1).split("|")), set(notion.WRITE_TOOLS))
-        for short in notion.WRITE_TOOLS:
-            self.assertTrue(re.fullmatch(matcher, notion.PREFIX + short), short)
-        for short in ("fetch", "search", "get-comments", "query-data-sources", "create-pages-extra"):
-            self.assertFalse(re.fullmatch(matcher, notion.PREFIX + short), short)
+        for prefix in notion.PREFIXES:
+            for short in ("notion-fetch", "notion-create-pages", "notion-some-new-tool"):
+                self.assertTrue(re.fullmatch(matcher, prefix + short), prefix + short)
+            self.assertTrue(notion.is_read(prefix + "notion-fetch"))
+            self.assertTrue(notion.is_read(prefix + "notion-get-comments"))
+            self.assertFalse(notion.is_read(prefix + "notion-create-pages"))
+            self.assertFalse(notion.is_read(prefix + "notion-some-new-tool"), "an unknown tool is checked")
+        self.assertFalse(re.fullmatch(matcher, "mcp__plugin_github_github__issue_write"))
         # The lane brief guard sees the Agent tool (and its older name, Task), nothing else.
         self.assertEqual(self.hook_matchers("lane-brief-guard.py"), ["Agent|Task"])
 

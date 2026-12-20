@@ -399,7 +399,7 @@ Each skill: `SKILL.md` ≤ ~150 lines, a description that names its triggers and
 | `clock-guard` (PreToolUse Write/Edit/MultiEdit/Bash) | block a done-line time in the day's list later than the clock |
 | `claude-link-guard` (PreToolUse Bash, GitHub MCP tools) | block claude.ai links in commits, PR, issue and release text of **public** repos |
 | `mail-guard` (PreToolUse Gmail MCP tools) | block write tools of Google's Gmail MCP server; warn on write tools and connecting of the claude.ai Gmail connector (allowed only in the Pro Desktop session with Nghiep's approval) |
-| `notion-guard` (PreToolUse Notion MCP write tools) | block a local-denylist term, a pay figure or a claude.ai link in the new text of a Notion write; the message names the category, never the text |
+| `notion-guard` (PreToolUse Notion MCP tools, project server and claude.ai connector) | block a local-denylist term, a pay figure or a claude.ai link in the new text of any Notion tool that is not a read; the message names the category, never the text |
 | `lane-brief-guard` (PreToolUse Agent\|Task) | on a lane brief (`Task:`, `Worktree:` and a no-push `Ending:` line): block a Test command that is certainly missing in the target repo (just recipe, package.json script, no justfile, a `--justfile` form that fails the root check), a missing Test line, and a `feat`/`fix` brief without a `Checked:` line; warn on a command no README or CI holds |
 | `session-start-check` (SessionStart) | warn when a session starts inside a worktree |
 
