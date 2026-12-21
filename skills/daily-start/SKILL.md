@@ -57,8 +57,9 @@ Gather in parallel, then write one short block per section, in this order:
    (root `CLAUDE.md`). Never write to the trackers. No connector on this account → say so and skip.
 6. **Tin ngành.** Two or three items from newsletters and alerts in Gmail from the last day, one line each with the
    link. No mail access → skip.
-7. **Bài học hôm nay.** Check `private/ops/learn/so-hoc.md` has a section for each study block today (§2). Missing →
-   write it now.
+7. **Bài học hôm nay.** Check `private/ops/learn/so-hoc.md` has a section for each study block today (§2): run
+   `python3 private/ops/learn/check_sohoc.py --days 1` from the workspace root. Missing → write it now, and record the
+   slip as a lesson (the lessons were due at the evening close and the Sunday review, ecosys#167).
 8. **Bài đăng.** Today's post in `projects/lab-to-prod/content/<week>/<date>-*/post.md` (`channels`), against the
    `<date>` entry of `published.json` on the `publish-state` branch, and the `publish.yml` runs of today. GitHub cron
    runs late or not at all (lab-to-prod#32), so a channel still missing at 08:45 is dispatched without asking (Nghiep,

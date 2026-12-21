@@ -660,3 +660,16 @@ dates whose guard is still text only, unless `tools/lessons/known-gaps.yaml` lis
   Notion write from Claude Code, project server and claude.ai connector; test .claude/hooks/tests/test_notion_guard.py
   test_denylist_term_blocks, test_pay_figures_block), ecosys#164; text the chat assistant's instructions in private
   ops (it writes through its own connector, which no hook sees)
+
+## Session S40 (2026-12-21)
+
+### Write the next week's study material at the Sunday review
+- Why: the day began with no study-book lessons for its three study blocks and a listening list that ended on 20/12
+  → the rules "write the next list at the Friday session" and "write the next lessons at the evening close" were text
+  only, nothing checked them before the morning, and the W51 review had no step for them.
+- How: at the Sunday review, write the study-book lessons and the listening rows for the whole next week and run
+  `check_sohoc.py` and `check_listening.py` until both pass; at the evening close, check tomorrow again.
+- Seen: S40, 2026-12-21
+- Guard: hook .claude/hooks/session-start-check.py (study coverage, ecosys#167; test
+  .claude/hooks/tests/test_study_coverage.py); tool ops learn/check_sohoc.py (ops#317); text skills/weekly-review
+  step 8 and the session End step 2

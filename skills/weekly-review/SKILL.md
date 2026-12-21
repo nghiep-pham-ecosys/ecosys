@@ -75,7 +75,11 @@ the tool's name). Recurring work (daily posts, daily study) is one weekly item w
    priority. Show the sum per area against Nghiep's budget, the agent-hour sum against `agent.hours`, and the list of
    what does not fit.
 7. **Nghiep decides.** Apply his choices only: set items to `This week` and their `Week`, move the rest.
-8. **Write** `private/ops/reviews/YYYY-Www.md` with the template in
+8. **Study material for next week.** Write the study-book lessons and the listening rows for the whole next week,
+   then run from the workspace root `python3 private/ops/learn/check_sohoc.py --from <next Monday> --days 7` and
+   `python3 private/ops/learn/check_listening.py --through <next Sunday>`. Both must pass before the review is closed
+   (ecosys#167; lesson: Write the next week's study material at the Sunday review).
+9. **Write** `private/ops/reviews/YYYY-Www.md` with the template in
    [`references/template.md`](references/template.md). Commit it to `ops` through the normal flow (`ship`). Then, if
    server `notion-ecosys` is reachable and `notion-get-self` names the `workspace` in `private/ops/notion.yaml`, add
    one row to the Weekly reviews database (ids in `private/ops/notion.yaml`):
@@ -88,7 +92,7 @@ the tool's name). Recurring work (daily posts, daily study) is one weekly item w
    lines copied as they are, then rewrite the inbox section with the remaining lines. Keep the callout, the note line
    with the archive link, and the sections below the inbox. Fetch the inbox once; check the archive page holds every
    moved line before the inbox is rewritten.
-9. **Monthly:** the first review of each month also reviews the skill set (`skills/README.md` Maintenance) and the
+10. **Monthly:** the first review of each month also reviews the skill set (`skills/README.md` Maintenance) and the
    real numbers in `capacity.yaml`, the agent hours included.
 
 ## 5. First review

@@ -23,7 +23,7 @@ see and which controls catch it instead.
 | `mail-guard.py` | Gmail MCP tools | write tools of Google's Gmail MCP server; warns (never blocks) on write tools and connecting of the claude.ai Gmail connector |
 | `notion-guard.py` | Notion MCP tools (project server and claude.ai connector) | a local-denylist term, a pay figure or a claude.ai link in the new text of any Notion tool that is not a read (see [notion-guard](#notion-guard)) |
 | `lane-brief-guard.py` | Agent, Task | a lane brief (`Task:`, `Worktree:` and a no-push `Ending:` line) whose Test command is certainly missing in the target repo or that has no Test line, or a `feat`/`fix` brief without a `Checked:` line; warns on a command no README or CI holds (see [lane-brief-guard](#lane-brief-guard)) |
-| `session-start-check.py` | SessionStart | never blocks; warns when a session starts inside a worktree, and names each standing daily job without a numbered daily-start step |
+| `session-start-check.py` | SessionStart | never blocks; warns when a session starts inside a worktree, names each standing daily job without a numbered daily-start step, and warns when the study book or the listening list does not cover the next days |
 
 Shared parsing lives in `_guardlib.py`. Tests: `python3 -m unittest discover -s tests -p 'test_*.py'`.
 
@@ -321,6 +321,13 @@ from the main clone.
     backticks, link syntax `[text](url)` and extra spaces are ignored. Both files are read with bad bytes replaced.
   - The automations file comes from the workspace root (a worktree session uses the root it belongs to); the skill
     comes from `$CLAUDE_PROJECT_DIR` (else the session folder). Tests: `tests/test_daily_jobs.py`, synthetic files.
+  - Study coverage (ecosys#167; lesson: Write the next week's study material at the Sunday review): in the
+    workspace's `private/ops/learn` folder (a worktree session uses the root it belongs to) the hook runs
+    `check_sohoc.py --days 2` and `check_listening.py --through <tomorrow>` (the date in Asia/Ho_Chi_Minh), each with
+    the hook's Python, a 20 s timeout and that folder as cwd. A missing script is skipped quietly. A non-zero exit gives
+    one line per command with the first 5 lines of its output, joined by ` | `, and asks for the missing lessons or
+    listening rows before the block starts. A timeout or a run error gives one short line. Each check sits in its own
+    `try`, so one failing check never hides the others. Tests: `tests/test_study_coverage.py`, stub scripts.
 - **settings.json** also asks before the `Workflow` tool (lanes are plain subagents).
 
 Limits: these hooks read text, like the others. A merge run through a script, `bash -c`, `$(...)` capture or

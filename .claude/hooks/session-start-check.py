@@ -12,6 +12,11 @@ It also warns, one line per job, when a standing daily job in the workspace's
 (ecosys#150; the format rule is in `_dailyjobs.py` and the README). A missing
 automations file is skipped quietly; a file without the section gets one line.
 
+It also checks the study coverage (ecosys#167). In the workspace's `private/ops/learn` folder it runs
+`check_sohoc.py --days 2` and `check_listening.py --through <tomorrow>` (the date in Asia/Ho_Chi_Minh), 20 s each,
+and adds one line per command that fails, so missing study-book lessons or listening rows are seen before the study
+block starts. A missing script is skipped quietly; a timeout or a run error gives one short line.
+
 The notes go to the user (systemMessage) and to the model
 (additionalContext). A SessionStart hook cannot block; this one always exits 0,
 also on bad input or an internal error.
@@ -19,12 +24,17 @@ also on bad input or an internal error.
 
 from __future__ import annotations
 
+import datetime as dt
 import json
 import os
+import subprocess
 import sys
 
 NAME = "session-start-check"
 MARKERS = (os.path.join(".tmp-session", "wt"), os.path.join(".claude", "worktrees"))
+STUDY_TIMEOUT = 20  # seconds per study-coverage command
+STUDY_LESSON = "Write the next week's study material at the Sunday review"
+VN_TZ = "Asia/Ho_Chi_Minh"
 
 
 def worktree_root(cwd: str):
@@ -58,6 +68,53 @@ def daily_job_notes(project: str) -> list[str]:
             for name, key in missing]
 
 
+def workspace_root(project: str) -> str:
+    """The workspace root: the root a worktree belongs to, else the folder itself."""
+    found = worktree_root(project)
+    return found[0] if found else os.path.normpath(project)
+
+
+def vn_today() -> dt.date:
+    """Today in Asia/Ho_Chi_Minh (UTC+7 all year, used when tzdata is missing)."""
+    try:
+        from zoneinfo import ZoneInfo
+        tz = ZoneInfo(VN_TZ)
+    except Exception:  # noqa: BLE001 - no tzdata: Vietnam has no daylight saving time
+        tz = dt.timezone(dt.timedelta(hours=7))
+    return dt.datetime.now(tz).date()
+
+
+def study_commands(learn_dir: str, today: dt.date) -> list[list[str]]:
+    """The study-coverage commands whose script exists in learn_dir (a missing script is skipped quietly)."""
+    tomorrow = (today + dt.timedelta(days=1)).isoformat()
+    commands = [["check_sohoc.py", "--days", "2"], ["check_listening.py", "--through", tomorrow]]
+    return [args for args in commands if os.path.isfile(os.path.join(learn_dir, args[0]))]
+
+
+def study_notes(project: str, today: dt.date | None = None) -> list[str]:
+    """One line per study-coverage command that fails, times out or cannot run (ecosys#167)."""
+    learn_dir = os.path.join(workspace_root(project), "private", "ops", "learn")
+    notes: list[str] = []
+    for args in study_commands(learn_dir, today or vn_today()):
+        shown = " ".join(args)
+        try:
+            proc = subprocess.run([sys.executable, *args], cwd=learn_dir, capture_output=True, text=True,
+                                  errors="replace", stdin=subprocess.DEVNULL, timeout=STUDY_TIMEOUT)
+        except subprocess.TimeoutExpired:
+            notes.append(f"{NAME}: {shown} timed out after {STUDY_TIMEOUT} s; run it by hand.")
+            continue
+        except Exception as exc:  # noqa: BLE001 - one short line, never a crash
+            notes.append(f"{NAME}: {shown} could not run ({type(exc).__name__}); run it by hand.")
+            continue
+        if proc.returncode == 0:
+            continue
+        lines = [ln.rstrip() for ln in (proc.stdout + proc.stderr).splitlines() if ln.strip()][:5]
+        output = " | ".join(lines) or f"exit {proc.returncode}, no output"
+        notes.append(f"{NAME}: {shown} failed: {output}. Write the missing lessons or listening rows before the "
+                     f"block starts (lesson: {STUDY_LESSON}).")
+    return notes
+
+
 def main():
     notes: list[str] = []
     try:
@@ -74,6 +131,10 @@ def main():
             notes.extend(daily_job_notes(os.environ.get("CLAUDE_PROJECT_DIR") or cwd))
         except Exception as exc:  # noqa: BLE001 - keep the worktree note when the daily-job check fails
             sys.stderr.write(f"{NAME}: daily-job check error ({type(exc).__name__}: {exc}); skipped\n")
+        try:
+            notes.extend(study_notes(os.environ.get("CLAUDE_PROJECT_DIR") or cwd))
+        except Exception as exc:  # noqa: BLE001 - keep the other notes when the study check fails
+            sys.stderr.write(f"{NAME}: study-coverage check error ({type(exc).__name__}: {exc}); skipped\n")
         if not notes:
             return
         text = "\n".join(notes)
