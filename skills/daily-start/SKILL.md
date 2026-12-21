@@ -7,10 +7,11 @@ description: The daily ritual of the main session (Claude Code in Claude Desktop
 
 The main session runs the morning ritual; Claude Chat is the fallback (`docs/runbooks/main-session.md`).
 Answer in Vietnamese.
-First check the signed-in account (runbook, "Account check"): on the Team seat the personal Gmail is out of reach.
+`just morning` checks the signed-in account itself (`claude auth status`; runbook, "Account check"): on the Team
+seat the personal Gmail is out of reach.
 **Team seat fast path** (Nghiep, 2026-12-15: personal mail and personal web accounts never go through the Team
-seat): sections 2, 6, 9, 10, 12, 13, 14 and the X and personal-Facebook parts of 8 get one line "phiên Pro" and a
-line in the handover, with no call and no retry.
+seat): sections 2, 6, 9, 10, 12, 13, 14 and the X and personal-Facebook parts of 8 get one line "phiên Pro" (printed
+by `just morning` from its skip table) and a line in the handover, with no call and no retry.
 Every line of the report comes from a live call in this turn, or is labelled *unverified*.
 
 ## 0. Open the session number first
@@ -24,50 +25,57 @@ put it in the header of the day's list and the inbox start line, and ask Nghiep 
 
 **Shape (review 2026-W48).** Nghiep reads three lines: **cần duyệt** (the batched list, or "không có") · **hạn gần**
 (within 48 h) · **bài học hôm nay** (the study-book sections). Everything else is gathered and handled, written to
-`.tmp-session/morning-YYYY-MM-DD.md`, and shown only when it needs him. On Saturday and Sunday skip sections 2, 5, 6,
-8, 9 and 12 below (job mail, day job, news, posts, comments, outbound comments).
+`.tmp-session/morning-YYYY-MM-DD.md`, and shown only when it needs him. On Saturday and Sunday sections 2, 5, 6,
+8, 9 and 12 below are skipped (job mail, day job, news, posts, comments, outbound comments); `just morning` applies
+the skip and prints it. **Hạn gần** comes from its `Hạn gần` line (`private/ops/learn/deadlines.py --days 14`).
 
 **Approval windows.** Questions for Nghiep go out as one batched AskUserQuestion call (2–4 options each, the
 recommended option first; Nghiep, 2026-12-15) at **12:30** and one at **21:00**. Never ask
 during a study block on the calendar. Work that already has a rule (posts on the approved schedule, YouTube retries,
 merging green routine PRs, study-book lessons) runs and only reports its result.
 
-**Token budget** (Nghiep, 2026-12-15). One gather pass: local facts (`ws-status`, `jobs-check`, board, today's post
-and `published.json`, runs, lanes, study-book headings) in one shell call that prints a short summary; connector
-calls in parallel. Read large files with `grep` or `head`, never whole. Do not re-read a file, message or page already
+**Token budget** (Nghiep, 2026-12-15). One gather pass: `just morning` for every local fact (at most 15 lines; a
+rerun on the same day and seat within 4 h reuses its file, `--fresh` gathers again; its `phiên:` line names the
+section steps the session still runs itself), the connector calls in parallel with it. Read large files with `grep` or `head`, never whole. Do not re-read a file, message or page already
 read this turn. A research answer is written once (machine notes or memory) and reused, not researched again. A
 step that already has a rule, hook or approved plan runs and reports; it is not asked again.
 Browser, mail and posting steps follow [`references/chrome-recipes.md`](references/chrome-recipes.md): read it once, before
 the first Chrome step of the day, and add a recipe there when a step took more than two tries.
 
-Gather in parallel, then write one short block per section, in this order:
+**Start with `just morning`** (ecosys#176), in parallel with the connector calls its `kết nối:` line names (and, on
+the Pro seat, the Chrome steps its `Chrome:` line names). It writes the local detail to
+`.tmp-session/morning-YYYY-MM-DD.md` and keeps any text below its block, so add the connector results there, except
+section 5 (day job), which stays in the session chat only and is never written to any file. A
+line that says `n/a` names the missing tool or file: run that source by hand or report it as *unverified*. Then write
+one short block per section, in this order:
 
 1. **Lịch hôm nay.** `notion-calendar-list-events` (`notion-ecosys`, today 00:00–24:00, Asia/Ho_Chi_Minh), or the
-   Google Calendar connector. Fixed blocks with times; the next free window for Claude Code work.
+   Google Calendar connector. Fixed blocks with times; the next free window for Claude Code work (the planned window
+   is the `1. Lịch` line of `just morning`, from `sessions.yaml`).
 2. **Mail tuyển dụng.** Gmail connector, `newer_than:1d` (Monday: `newer_than:3d`), job-related senders and words.
    Exclude bot senders, follow `pageToken` until no page is left, and rescan at the start of the job-search block.
    Security alerts are filtered by the connector: say so instead of reporting none.
    For each reply: which application (by `#id` from `private/ops/jobs/applications.yaml`), what it asks, the proposed
    stage change. A stage change needs Nghiep's yes (`jobs`). Gmail not connected on this account → say so and skip.
-3. **Board.** `gh project item-list` or `just board-export --stdout`: items `In progress` and due this week.
-4. **Jobs.** `just jobs-check`: 30-day closure proposals, follow-ups, interview prep within 48 h.
+3. **Board.** The `3.` lines of `just morning`: repos (`ws-status --ci`), PRs merged since yesterday, board items
+   `In progress` and due within 7 days.
+4. **Jobs.** The `4.` line of `just morning`: 30-day closure proposals, follow-ups, interview prep within 48 h.
 5. **Day job (read-only).** The work block from the calendar, then the trackers through the Linear and Jira
    connectors: items assigned to Nghiep or updated in the last day, grouped as done / in progress / in review /
    blocked, one line each. Report in the session chat only: never write it to a file, commit, issue, Notion or the inbox
    (root `CLAUDE.md`). Never write to the trackers. No connector on this account → say so and skip.
 6. **Tin ngành.** Two or three items from newsletters and alerts in Gmail from the last day, one line each with the
    link. No mail access → skip.
-7. **Bài học hôm nay.** Check `private/ops/learn/so-hoc.md` has a section for each study block today (§2): run
-   `python3 private/ops/learn/check_sohoc.py --days 1` from the workspace root. Missing → write it now, and record the
-   slip as a lesson (the lessons were due at the evening close and the Sunday review, ecosys#167).
-8. **Bài đăng.** Today's post in `projects/lab-to-prod/content/<week>/<date>-*/post.md` (`channels`), against the
-   `<date>` entry of `published.json` on the `publish-state` branch, and the `publish.yml` runs of today. GitHub cron
-   runs late or not at all (lab-to-prod#32), so a channel still missing at 08:45 is dispatched without asking (Nghiep,
-   2026-12-15: the merged weekly content PR is the approval) and the run and post link are reported:
-   `gh workflow run publish.yml -R <org>/lab-to-prod -f event=daily`. A dispatch skips every channel already in
-   `published.json`, so it never posts twice. Check the days before today in the same week too: a missed day is
-   reported the same way. Start with `python tools/post_status.py --days 3 --fetch` in lab-to-prod: it exits 1 and
-   names the record or dispatch step for each approved post with no record on a channel (lab-to-prod#113).
+7. **Bài học hôm nay.** The `7.` line of `just morning` (`check_sohoc.py --days 2`, `check_listening.py`). Missing →
+   write it now (§2), and record the slip as a lesson (the lessons were due at the evening close and the Sunday
+   review, ecosys#167).
+8. **Bài đăng.** The `8.` line of `just morning` (lab-to-prod `tools/post_status.py --days <N> --fetch`,
+   lab-to-prod#113; N = the days of the week so far, Monday 1 to Sunday 7, at least 3, so a missed day earlier in the
+   week still shows) names each approved post with no record on a channel; its file section gives the record or
+   dispatch step. GitHub cron runs late or not at all (lab-to-prod#32), so an API channel still missing
+   at 08:45 is dispatched without asking (Nghiep, 2026-12-15: the merged weekly content PR is the approval) and the
+   run and post link are reported: `gh workflow run publish.yml -R <org>/lab-to-prod -f event=daily`. A dispatch
+   skips every channel already in `published.json`, so it never posts twice.
    X (`x_manual`) is posted by the main session through Claude in Chrome, not by Claude Chat (Nghiep, 2026-11-24).
    The text, image and alt text come from the merged `x-schedule.md`, which Nghiep approved in the weekly content PR.
    Steps, from the lab-to-prod root: `python tools/state_sync.py pull`, `python -m publish.record_manual check --key <date> --channel x` and a search of the live profile; post
@@ -100,7 +108,8 @@ Gather in parallel, then write one short block per section, in this order:
 11. **Video hằng ngày.** Every working day has three long videos (English lesson, project explainer, specialty
    explainer), each with Shorts. Nghiep approves them once for the whole week (2026-12-17): the batch, its dates and the
    rules that make each video different are in `docs/runbooks/youtube-channel.md`, "The weekly batch". Never ask day by
-   day; only a video whose facts or opinion changed after his yes goes into the next batch. Check that today's videos are
+   day; only a video whose facts or opinion changed after his yes goes into the next batch. The `11.` line of
+   `just morning` lists jobs waiting for a finish-upload or a cleanup (`just pending-cleanup`). Check that today's videos are
    uploaded and tomorrow's are rendered or running (`.tmp-session/VIEC-HOM-NAY.md`, block CC Team). Also check
    the last `youtube-upload` run and that no earlier day is missing a video. Report one line: today's lane state,
    the upload queue, and any missed day. Then check the descriptions of every video and Short uploaded since the last

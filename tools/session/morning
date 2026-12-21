@@ -1,0 +1,103 @@
+#!/usr/bin/env python3
+"""One-call morning gather: every local fact of the daily-start report in one run (ecosys#176).
+
+Usage:
+  tools/session/morning [--fresh] [--seat team|pro] [--today YYYY-MM-DD] [--root PATH]
+
+Prints at most 15 lines (Vietnamese labels, each with its source) and writes the full detail to
+<root>/.tmp-session/morning-<date>.md, between morning:begin and morning:end markers; text outside the markers is
+kept. The seat comes from `claude auth status` (subscriptionType team = Team seat, else Pro); the Team seat and
+Saturday/Sunday skips come from the SKIPS table in _morninglib.py. Sources (each optional, with a timeout; a missing
+tool or file prints one n/a line): tools/ws/status --ci, gh search prs (merged since yesterday), tools/board/export
+--stdout, tools/jobs/check --section closures|followups|prep, private/ops/learn/deadlines.py --days 14,
+check_sohoc.py --days 2 and check_listening.py --through <tomorrow>, lab-to-prod tools/post_status.py --days
+<days of the week so far, at least 3> --fetch, today's rows of private/ops/plan/sessions.yaml, and `just pending-cleanup` in nghiep-motion-studio.
+Connectors (calendar, day-job trackers, Gmail) are never called: one `kết nối:` line names what the session calls.
+A second run on the same day and seat within 4 h prints the stored summary unless --fresh.
+The root defaults to the workspace that holds this checkout (a lane worktree resolves to its workspace root).
+Exit codes: 0 ok (n/a lines included), 2 bad arguments.
+"""
+
+from __future__ import annotations
+
+import argparse
+import datetime as dt
+import os
+import shutil
+import sys
+import time
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import _morninglib as ml  # noqa: E402
+
+CHECKOUT = Path(__file__).resolve().parents[2]
+
+
+def _iso_day(text: str) -> dt.date:
+    try:
+        return dt.date.fromisoformat(text)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(f"not a YYYY-MM-DD date: {text}") from exc
+
+
+def _iso_time(text: str) -> dt.datetime:
+    try:
+        value = dt.datetime.fromisoformat(text)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(f"not an ISO time: {text}") from exc
+    return value if value.tzinfo else value.replace(tzinfo=ml.VN_TZ)
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(prog="tools/session/morning", description=__doc__.splitlines()[0])
+    ap.add_argument("--fresh", action="store_true", help="gather again even when the file is less than 4 h old")
+    ap.add_argument("--seat", choices=("team", "pro"), help="skip `claude auth status` and use this seat")
+    ap.add_argument("--today", type=_iso_day, help="report date (default: today in Asia/Ho_Chi_Minh)")
+    ap.add_argument("--root", type=Path, help="workspace root (default: the workspace of this checkout)")
+    ap.add_argument("--now", type=_iso_time, help=argparse.SUPPRESS)  # tests: the clock for the 4 h reuse
+    ap.add_argument("--claude", default="claude", help=argparse.SUPPRESS)  # tests: a stub claude command
+    ap.add_argument("--gh", default="gh", help=argparse.SUPPRESS)  # tests: a stub gh command
+    ap.add_argument("--just", help=argparse.SUPPRESS)  # tests: a stub just command
+    args = ap.parse_args(argv)
+
+    started = time.monotonic()
+    now = args.now or ml.vn_now()
+    today = args.today or now.astimezone(ml.VN_TZ).date()
+    root = (args.root or ml.workspace_root(CHECKOUT)).resolve()
+    env = ml.clean_env()
+    out_path = root / ".tmp-session" / f"morning-{today.isoformat()}.md"
+    label = f".tmp-session/{out_path.name}"
+
+    if args.seat:
+        seat, seat_source = args.seat, "--seat"
+    else:
+        seat, seat_source = ml.detect_seat([args.claude, "auth", "status"], env)
+
+    if not args.fresh:
+        stored = ml.reusable(out_path, now, seat, today)
+        if stored is not None:
+            when, lines = stored
+            print("\n".join(ml.reuse_lines(lines, f"bản {when:%H:%M}, dùng lại (--fresh để gom lại)")))
+            return 0
+    gh = shutil.which(args.gh)
+    ctx = ml.Context(root=root, today=today, now=now, seat=seat, seat_source=seat_source, python=sys.executable,
+                     gh=[gh] if gh else None,
+                     just=[args.just] if args.just else ml.find_just(), env=env)
+    sections = ml.gather(ctx)
+    summary = ml.summary_lines(ctx, sections, label)
+    block = ml.render_block(ctx, sections, summary, time.monotonic() - started)
+    try:
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        existing = out_path.read_text(encoding="utf-8") if out_path.is_file() else None
+        tmp = out_path.with_name(out_path.name + ".tmp")
+        tmp.write_text(ml.merge_block(existing, block), encoding="utf-8")
+        os.replace(tmp, out_path)
+    except OSError as exc:
+        summary = summary[:-1] + [f"Chi tiết: không ghi được {label} ({type(exc).__name__})"]
+    print("\n".join(summary))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
