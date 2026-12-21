@@ -1,6 +1,6 @@
 # Chrome and connector recipes (token diet)
 
-Steps that worked on 2026-12-16, so the main session does not rediscover them. Use them before any trial and error.
+Steps that worked on 2026-12-16, so the Pro session does not rediscover them. Use them before any trial and error.
 Each recipe says how to prove the step worked.
 
 ## General

@@ -34,7 +34,7 @@
   `workspace` in `private/ops/notion.yaml`) on the Notion consent page. Check with `notion-get-self`.
 - A Notion workspace for other work is never added here. Configure it in that project's own folder.
 - No Gmail MCP server and no browser MCP on the Team-seat CLI (Nghiep, 2026-12-15: personal mail and personal web
-  accounts never go through the Team seat). Mail and browser work stay in the Pro main session in Claude Desktop.
+  accounts never go through the Team seat). Mail and browser work stay in the Pro session in Claude Desktop.
   The deny rules for the write tools of Google's hosted Gmail MCP server stay in `.claude/settings.json` as a guard.
 - Checked 2026-12-15, so it is not researched again: Claude in Chrome does not run from the WSL CLI (unsupported in
   WSL; the extension must be signed in to the CLI's org). Cross-session messages (`SendMessage`) go over a local

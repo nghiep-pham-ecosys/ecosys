@@ -2,7 +2,7 @@
 """mail-guard: PreToolUse hook for the Gmail MCP tools.
 
 Rule (machine notes, Nghiep 2026-12-15): personal mail never goes through the
-Team-seat CLI; mail work stays in the Pro main session in Claude Desktop, and
+Team-seat CLI; mail work stays in the Pro session in Claude Desktop, and
 sending a message needs Nghiep (ADR 0003, P8).
 
 A hook cannot tell the two sessions apart reliably: both can run in WSL with
@@ -61,7 +61,7 @@ def check(payload):
         return None, []
     if WRITE_RE.search(short) and not READ_RE.match(short):
         return (f"{tool} changes or sends mail through Google's Gmail MCP server, which is not used here; sending "
-                "a message needs Nghiep (ADR 0003, P8) and mail work stays in the Pro main session"), []
+                "a message needs Nghiep (ADR 0003, P8) and mail work stays in the Pro session"), []
     return None, []
 
 

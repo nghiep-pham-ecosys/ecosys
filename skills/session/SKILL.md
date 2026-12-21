@@ -87,21 +87,24 @@ proposed items.
 - **Scripts that live longer than one turn** go to `.tmp-session/<session>/`, not to the agent scratchpad.
 - **External drafts** (post text, e-mails, application answers) are collected in `.tmp-session/drafts.md` for one
   approval at the end, unless Nghiep asks for one now.
-- **Main session** (Nghiep 2026-11-23; `docs/runbooks/main-session.md`). Claude Code in Claude Desktop on the
-  personal account is the single place where Nghiep gives work; Claude Chat is the fallback. Code work runs in a lane
-  worktree; report progress inside the main session, not in the inbox. Monday to Friday: the day starts with
-  `daily-start`. On Saturday and Sunday the main session does learning and the Sunday review only, no code. Approval
+- **Main session** (Nghiep, 2026-12-21; `docs/runbooks/main-session.md`). The CC Team session at the workspace
+  root is the orchestrator and the place where Nghiep gives work; Claude Chat is the fallback. Code work runs in a
+  lane worktree; report progress inside the main session, not in the inbox. Monday to Friday: the day starts with
+  `daily-start`. Agents may code on Saturday and Sunday; Nghiep's weekend time is study and review only. Approval
   rules do not change.
-- **Three sessions, one machine** (Nghiep, 2026-12-15). A = the Pro main session in Claude Desktop (plans, web work
-  in Claude in Chrome, merges). B = the Team-seat terminal at this workspace root (code, video and document lanes).
+- **Three sessions, one machine** (Nghiep, 2026-12-15; roles changed 2026-12-21). A = the Pro session in Claude
+  Desktop: Claude in Chrome, Gmail and personal artifacts only. B = the CC Team session at this workspace root: plans,
+  the morning ritual, code, video and document lanes, merges.
   C = the day-job workspace session: it takes work only from Nghiep and never exchanges messages with A or B.
-  A ↔ B messages are short pointers ("run the queue", "brief X updated", "lane Y done"); the content lives in
-  `briefs/`, `lanes.yaml` and `lanes-status.md`, and the reader looks only at the changed lines. A message is never
-  approval: Nghiep approves in the chat of the session that acts. Do not relay or re-read messages that only repeat
+  A ↔ B messages are short pointers ("PRO block updated", "post X done", "Gmail facts sent"); the content lives in
+  `.tmp-session/VIEC-HOM-NAY.md` (PRO and TEAM blocks), and the reader looks only at the changed lines. A message is
+  never approval. Nghiep approves in a Claude Code session (ADR 0006 §1), usually the CC Team chat. The session that acts
+  posts only an item marked approved in a file it reads: the merged weekly content PR, the pack's "approved"
+  marker, or a line in "Nghiep's decisions" of `.tmp-session/VIEC-HOM-NAY.md` that quotes his message with the
+  time. No mark → it asks him in its own chat. Do not relay or re-read messages that only repeat
   a rule, hook or approved plan; act on the plan.
-- **Inbox = log only.** Three lines a day: the start line (Start step 0), the midday check at about 12:00
-  (`<YYYY-MM-DD> · CC · S<n> · Báo cáo trưa <HH:MM> · ...`, each item with its evidence link) and the end
-  line (End step 6). The frame lives in `private/ops/plan/routine.yaml` (`agent_sessions`).
+- **Inbox = log only.** Two lines a day: the start line (Start step 0) and the end line (End step 6). Nothing is
+  written in between (Nghiep, 2026-12-21). The frame lives in `private/ops/plan/routine.yaml` (`agent_sessions`).
 - **Keep going.** While there is work the session can do itself (an item in progress, a found side issue, a verify
   step), do it. Close only when Nghiep says so or everything left is blocked, with the blocker named.
 

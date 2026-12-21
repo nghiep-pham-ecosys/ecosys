@@ -40,7 +40,7 @@ Each rule names what enforces it. A rule without a guard is a ritual step with a
 | 14 | Gate cleanup on the merge verdict; keep the main session's shell out of lane worktrees; run raw git and gh without `GH_TOKEN` (the ship, ws and board tools drop it themselves); no `pgrep -f`, nested `flock`, untimed background watchers or stdlib-named scratch files. | hook `shell-guard` (+ a main-session hint in `ship-guard`) |
 | 15 | Write done-line times from the clock, never estimated. | hook `clock-guard` |
 | 16 | No claude.ai links in commits, PRs or issues of public repos; public commits carry only `Co-Authored-By`. | hook `claude-link-guard` |
-| 17 | Personal mail stays in the Pro main session; the claude.ai Gmail connector writes only there, with Nghiep's yes. | hook `mail-guard` (blocks the Gmail MCP server's writes, warns on the connector) + settings deny; settings `ask` for `Workflow` |
+| 17 | Personal mail stays in the Pro session; the claude.ai Gmail connector writes only there, with Nghiep's yes. | hook `mail-guard` (blocks the Gmail MCP server's writes, warns on the connector) + settings deny; settings `ask` for `Workflow` |
 
 A lesson that keeps coming back becomes a guard (P7, `lessons` §4), then this table gets one line for it.
 
@@ -49,7 +49,8 @@ A lesson that keeps coming back becomes a guard (P7, `lessons` §4), then this t
 | Actor | Does | Never does |
 |---|---|---|
 | Nghiep | sets goals and the weekly plan; approves publishing, applications, money, deletes, credentials, visibility changes, transfers; submits applications; does his own logins and tokens | review every routine PR |
-| Orchestrator (main Claude Code session: Claude Desktop on the personal account, `docs/runbooks/main-session.md`) | plans from the master plan, `sessions.yaml` and the board; writes all project code and posts; runs lanes; runs the job and deadline checks at session start; merges through the merge tool, green routine PRs included; verifies; writes logs and inbox lines | publish, submit applications, start paid services, transfer repos without approval, act on an inbox line without asking Nghiep |
+| Orchestrator (main session: the CC Team session on the Team seat, `docs/runbooks/main-session.md`) | plans from the master plan, `sessions.yaml` and the board; runs the morning ritual; writes all project code and posts; runs lanes, Saturday and Sunday included; runs the job and deadline checks at session start; merges through the merge tool, green routine PRs included; verifies; writes logs and inbox lines | publish, submit applications, start paid services, transfer repos without approval, act on an inbox line without asking Nghiep |
+| Pro session (Claude Desktop on the personal account) | Claude in Chrome steps, Gmail, personal artifacts and pages; the study check at the close; sends its Chrome and Gmail facts to the orchestrator | plan, write code, push, merge |
 | Lane / subagent | codes and tests in its worktree, commits locally, returns a structured result | push, merge, open PRs, run workflows, write to external tools |
 | Reviewer agent | read-only review of a diff (privacy lens, correctness lens) | edit code |
 | Claude Chat (fallback) | only when the main session is down: daily and weekly reports to Nghiep; job search, application drafts and forms with Nghiep; writes his decisions and proposed application changes as inbox lines | write project code or posts, commit, submit, approve anything |

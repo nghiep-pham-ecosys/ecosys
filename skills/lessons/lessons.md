@@ -212,11 +212,12 @@ dates whose guard is still text only, unless `tools/lessons/known-gaps.yaml` lis
 - Seen: S16 manual post, 2026-11-26
 - Guard: not automatable — focus in an external web composer is outside the repos
 
-### Send work to the lane terminal yourself
+### Send work to the other session yourself
 - Why: the main session asked the owner to paste prompts into the lane terminal, though both are local Claude Code
   sessions that can message each other; the owner did copy work the agent could do.
-- How: find the lane terminal with the agents list and send it queue starts and scope changes; have it message back
-  when a lane is ready. Ask the owner only to open that terminal when none is running.
+- How: since 2026-12-21 the CC Team session runs lanes itself. When a step needs the Pro session (Chrome, Gmail),
+  write it in the PRO block of `.tmp-session/VIEC-HOM-NAY.md`, and message that session when both run on the same
+  side; ask the owner only to open the Pro session when none is running.
 - Seen: S15 and S16, 2026-11-25 and 2026-11-26
 - Guard: not automatable — who passes a prompt to another session is a behaviour no tool sees
 
