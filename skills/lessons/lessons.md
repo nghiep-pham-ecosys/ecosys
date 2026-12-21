@@ -633,6 +633,14 @@ dates whose guard is still text only, unless `tools/lessons/known-gaps.yaml` lis
 - Seen: S38, 2026-12-19
 - Guard: pending nghiep-motion-studio#132
 
+### Rerun a cancelled required check before reading a merge block as a red PR
+- Why: branch rules blocked a merge although the pr-title check had passed → a second `gh pr edit` started a second
+  pr-title run, GitHub cancelled it, and the cancelled run counted as the required check.
+- How: rerun the cancelled run with `gh run rerun <id>`, then merge again through `tools/ship/merge`.
+- Seen: S38, 2026-12-19
+- Guard: text (guard idea: tools/ship/merge reads a cancelled required check as stale and prints the rerun hint);
+  today test tools/ship/tests/test_merge.py only refuses a CANCELLED check as failing
+
 ## Session S39 (2026-12-20)
 
 ### Check the gate record right after every render, `--from shorts` included
@@ -663,6 +671,15 @@ dates whose guard is still text only, unless `tools/lessons/known-gaps.yaml` lis
   test_denylist_term_blocks, test_pay_figures_block), ecosys#164; text the chat assistant's instructions in private
   ops (it writes through its own connector, which no hook sees)
 
+### Gate cloned-voice audio on repeated and overlong lines, not only on ASR words
+- Why: the cloned voice read 4 short sentences twice over in 2 videos, and the render gate still passed → the gate
+  matched the ASR words against the script but did not flag a repeated phrase or a line much longer than its text;
+  only a second ASR pass showed it.
+- How: before staging, compare each line's duration with its text length and look for repeated phrases in the ASR
+  output; retake any line that fails.
+- Seen: S39, 2026-12-20
+- Guard: text (guard idea: a motion-studio issue for a gate check that flags a repeated or unusually long line)
+
 ## Session S40 (2026-12-21)
 
 ### Write the next week's study material at the Sunday review
@@ -675,3 +692,74 @@ dates whose guard is still text only, unless `tools/lessons/known-gaps.yaml` lis
 - Guard: hook .claude/hooks/session-start-check.py (study coverage, ecosys#167; test
   .claude/hooks/tests/test_study_coverage.py); tool ops learn/check_sohoc.py (ops#317); text skills/weekly-review
   step 8 and the session End step 2
+
+### Validate a staged file together with the sibling files its check reads
+- Why: a pre-commit hook copied only the staged data file to a temp dir and refused a valid file → the validator also
+  reads prep files next to its `--data` path, and the synthetic fixtures had no prep record, so the tests passed.
+- How: when a hook validates staged content, materialize the whole staged folder (`git checkout-index --prefix`), and
+  add a fixture that exercises every cross-file check of the tool.
+- Seen: S40, 2026-12-21
+- Guard: test ops ci/test_ci.py (private repo; prep record staged / missing), ops#325
+
+### Replay real history before a new blocking hook ships
+- Why: a new notion-guard inbox format check (ecosys#180) passed its synthetic tests but would have blocked 72 of 77
+  past inbox writes (end lines with a title, bold tags, date tags, the weekly archive rewrite) → the tests covered the
+  shape the author imagined; only a replay of the session transcripts found the real shapes.
+- How: before a hook that blocks a recurring write ships, replay the past calls of that tool from the session
+  transcripts through it and report pass and block counts; check only what the rule is about (the CC lines), never
+  the whole shape.
+- Seen: S40, 2026-12-21
+- Guard: text (guard idea: the reviewer-correctness agent file asks for a transcript replay when a PR adds a blocking
+  hook; the ecosys#180 PR records its replay counts)
+
+### Take the seat from each record's entrypoint, not from the transcript folder
+- Why: the first `just tokens` counted Claude Desktop sessions twice, once per seat → Desktop sessions that run in
+  WSL write to the WSL transcript folder and keep a copy under the Windows profile on /mnt/c.
+- How: dedupe message ids across every transcript root, and take the seat from each record's `entrypoint`
+  (`claude-desktop` = Pro).
+- Seen: S40, 2026-12-21
+- Guard: test tools/session/tests/test_tokens.py (Seats tests of seat_of in tools/session/_tokenslib.py), ecosys#183
+
+### Read big files on /mnt/c with a large buffer
+- Why: a 7-day token report took 63 s → Python's default 8 KiB read buffer is slow over the WSL 9p mount.
+- How: open the file with `buffering=8 << 20`; the same report then took 7.6 s.
+- Seen: S40, 2026-12-21
+- Guard: tool tools/session/_tokenslib.py (READ_BUFFER), ecosys#183
+
+### Match a guarded program only where it runs, not as a word in an argument
+- Why: ship-guard blocked a read-only `tools/ws/denylist-scan` call because its file list held the path of the merge
+  tool → the guard matches the merge tool path as a word anywhere in the command, not only as the program it runs.
+- How: until the guard is narrowed, pass such a file list through a file or a glob instead of naming the merge tool
+  path in the command.
+- Seen: S40, 2026-12-21 (ecosys#159 review)
+- Guard: text (guard idea: a ship-guard test that a read-only tool with the merge tool path as an argument passes)
+
+### Give a test a fake clock whenever it fakes sleep
+- Why: an in-process `stack_merge` test stubbed `sleep` but kept the real clock, so it busy-looped for the whole
+  1800 s check timeout → the fake sleep did not advance time, so the wait loop never reached its deadline.
+- How: stub sleep and clock together, so each fake sleep moves the fake clock, and set a small check timeout in tests.
+- Seen: S40, 2026-12-21 (ecosys#172)
+- Guard: text (guard idea: a test helper that requires a fake clock with every fake sleep and a small check timeout)
+
+### End every case branch of a fake script with its own exit
+- Why: a fake `gh` script printed a second answer → one `case` branch had no `exit`, so it fell through into the
+  next branch; a token check that failed first had hidden it.
+- How: end each branch of a fake command with `exit <code>`, and assert on the whole output, not only its first line.
+- Seen: S40, 2026-12-21 (ecosys#172)
+- Guard: text (guard idea: a lint in the hook tests that every case branch of a fake script ends with exit)
+
+### Give every cat in a chained command an input
+- Why: the agent shell hung until its timeout on a chained heredoc command → a bare `cat >> /dev/null` had no file
+  and no pipe in, so it waited on stdin.
+- How: give `cat` a file, a heredoc or a pipe; to create or truncate a file, use `: > <file>`.
+- Seen: S40, 2026-12-21 (a lane on ops#321)
+- Guard: text (guard idea: shell-guard warns on a bare `cat` with no file and no pipe in, inside a chained command)
+
+### Keep a wrapper gate's start threshold at or above the tool's own preflight minimum
+- Why: to start a stalled render, the render gate's start threshold (WSL available memory) was lowered to 3584 MB;
+  the video tool's narrate step checks for 4000 MB itself, so the step started, failed in 3 s, and the gate stopped
+  → the gate threshold was set without reading the minimum of the tool it wraps.
+- How: read the tool's own preflight minimum and keep the gate's start threshold at or above it (the gate was
+  restarted at 4096 MB).
+- Seen: S40, 2026-12-21
+- Guard: text (guard idea: the gate script reads the tool's minimum and refuses a lower start threshold)
