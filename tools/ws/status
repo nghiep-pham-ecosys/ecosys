@@ -18,6 +18,10 @@ repo's required_checks) when the repo has workflows (no workflow is a warning), 
 address, the shared pre-push hook is installed, and GitHub Actions is enabled for the repo (gh api; skipped with a
 note without gh or with --no-gh).
 
+--ci adds a CI column after PRS: the conclusion, age and workflow of the last workflow run on each repo's default
+branch (`success 3h (ci)`, `failure 2d (ci)`, `running 5m (ci)` while it is not completed, `none` without runs,
+`?` when gh fails, `-` with --no-gh). One `gh run list -L 1` per repo, without GH_TOKEN and GITHUB_TOKEN.
+
 Exit code: 0 normally. With --strict, 1 on any failure: a repo missing, dirty, not on its default branch, without
 commits, without origin, with its upstream gone, or failing the setup audit. Warnings do not fail. 2 on a bad
 manifest.
@@ -40,6 +44,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--no-gh", action="store_true", help="do not call gh (open PRs, merged PRs, Actions permission)")
     parser.add_argument("--strict", action="store_true",
                         help="audit the setup of every repo too; exit 1 on any failure")
+    parser.add_argument("--ci", action="store_true",
+                        help="add a CI column: the last workflow run on each repo's default branch")
     ws.add_manifest_args(parser)
     args = parser.parse_args(argv)
 
@@ -51,7 +57,10 @@ def main(argv: list[str] | None = None) -> int:
         return 2
 
     statuses = ws.collect_status(root, manifest, use_gh=not args.no_gh)
-    print(ws.format_status_table(statuses), flush=True)
+    ci = None
+    if args.ci:
+        ci = ws.collect_ci(manifest) if not args.no_gh else [ws.PR_SKIPPED] * len(statuses)
+    print(ws.format_status_table(statuses, ci=ci), flush=True)
 
     registered: set[Path] = set()
     for st in statuses:

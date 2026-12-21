@@ -633,7 +633,7 @@ def format_hygiene_details(statuses: list[RepoStatus], unregistered: list[Path] 
     return "Stale branches and leftover worktrees (`just ws-clean` removes the merged, clean ones):\n" + "\n".join(lines)
 
 
-def format_status_table(statuses: list[RepoStatus]) -> str:
+def format_status_table(statuses: list[RepoStatus], ci: list[str] | None = None) -> str:
     header = ("REPO", "PATH", "BRANCH", "DIRTY", "AHEAD/BEHIND", "PRS", "NOTE")
     rows = [header]
     for st in statuses:
@@ -664,9 +664,78 @@ def format_status_table(statuses: list[RepoStatus]) -> str:
                 ", ".join(note),
             )
         )
-    widths = [max(len(row[i]) for row in rows) for i in range(len(header))]
+    if ci is not None:  # --ci: one more column after PRS
+        rows = [row[:6] + (cell,) + row[6:] for row, cell in zip(rows, ["CI", *ci], strict=True)]
+    widths = [max(len(row[i]) for row in rows) for i in range(len(rows[0]))]
     lines = ["  ".join(cell.ljust(w) for cell, w in zip(row, widths)).rstrip() for row in rows]
     return "\n".join(lines)
+
+
+# --------------------------------------------------------------------------
+# Last workflow run on the default branch (ws-status --ci)
+# --------------------------------------------------------------------------
+
+CI_UNKNOWN = "?"
+CI_NONE = "none"
+CI_TOKEN_VARS = ("GH_TOKEN", "GITHUB_TOKEN")  # a session token can override the gh login
+
+
+def _ci_env() -> dict:
+    return {k: v for k, v in os.environ.items() if k not in CI_TOKEN_VARS}
+
+
+def format_age(seconds: float) -> str:
+    """Compact age: 45m, 3h, 2d (under a minute: 0m; a clock skew into the future: 0m)."""
+    minutes = max(0, int(seconds // 60))
+    if minutes < 60:
+        return f"{minutes}m"
+    if minutes < 48 * 60:
+        return f"{minutes // 60}h"
+    return f"{minutes // (24 * 60)}d"
+
+
+def describe_run(run: dict, now) -> str:
+    """'<conclusion> <age> (<workflow>)', or 'running <age> (<workflow>)' while the run is not completed."""
+    import datetime as dt
+
+    created = dt.datetime.fromisoformat(str(run["createdAt"]).replace("Z", "+00:00"))
+    if created.tzinfo is None:
+        created = created.replace(tzinfo=dt.timezone.utc)
+    age = format_age((now - created).total_seconds())
+    state = run.get("conclusion") if run.get("status") == "completed" else "running"
+    if not state:
+        raise ValueError("completed run without a conclusion")
+    name = run.get("workflowName")
+    return f"{state} {age}" + (f" ({name})" if name else "")
+
+
+def last_main_run(org: str, name: str, branch: str, *, timeout: int = 30, now=None) -> str:
+    """The last workflow run on `branch` via gh, as describe_run shows it; 'none' without runs, '?' on any error.
+
+    gh runs without GH_TOKEN and GITHUB_TOKEN, so the gh login answers (a session token may not see the org)."""
+    import datetime as dt
+
+    cmd = ["gh", "run", "list", "--repo", f"{org}/{name}", "--branch", branch, "-L", "1",
+           "--json", "conclusion,status,createdAt,workflowName"]
+    try:
+        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, env=_ci_env())
+        if proc.returncode != 0:
+            return CI_UNKNOWN
+        data = json.loads(proc.stdout or "[]")
+        if not isinstance(data, list):
+            return CI_UNKNOWN
+        if not data:
+            return CI_NONE
+        return describe_run(data[0], now or dt.datetime.now(dt.timezone.utc))
+    except Exception:  # noqa: BLE001 - gh missing, timeout, bad JSON or an odd run: the column says '?'
+        return CI_UNKNOWN
+
+
+def collect_ci(manifest: Manifest, *, now=None) -> list[str]:
+    """last_main_run for every repo of the manifest, in manifest order (8 gh calls at a time)."""
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        return list(pool.map(lambda r: last_main_run(manifest.org, r.name, r.default_branch, now=now),
+                             manifest.repos))
 
 
 # --------------------------------------------------------------------------

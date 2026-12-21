@@ -48,12 +48,13 @@ class SettingsTest(unittest.TestCase):
         scripts = [h["command"].rsplit("/", 1)[-1] for e in self.settings["hooks"]["PreToolUse"] for h in e["hooks"]]
         self.assertEqual(scripts, ["ship-guard.py", "worktree-guard.py", "ship-guard.py", "secret-path-guard.py",
                                    "public-safe-guard.py", "workspace-boundary-guard.py", "shell-guard.py",
-                                   "clock-guard.py", "claude-link-guard.py", "mail-guard.py",
-                                   "notion-guard.py", "lane-brief-guard.py"])
+                                   "clock-guard.py", "handover-guard.py", "claude-link-guard.py",
+                                   "mail-guard.py", "notion-guard.py", "lane-brief-guard.py"])
 
     def test_working_rule_hooks(self):
         self.assertEqual(self.hook_matchers("shell-guard.py"), ["Bash|Write"])
         self.assertEqual(self.hook_matchers("clock-guard.py"), ["Write|Edit|MultiEdit|Bash"])
+        self.assertEqual(self.hook_matchers("handover-guard.py"), ["Write|Edit|MultiEdit|NotebookEdit"])
         self.assertEqual(self.hook_matchers("claude-link-guard.py"), ["Bash|mcp__plugin_github_github__.*"])
         self.assertEqual(self.hook_matchers("mail-guard.py"), ["mcp__claude_ai_Gmail__.*|mcp__gmail__.*"])
         import re
@@ -119,8 +120,8 @@ class SettingsTest(unittest.TestCase):
 
     def test_hook_scripts_exist(self):
         for script in ("ship-guard.py", "worktree-guard.py", "secret-path-guard.py", "public-safe-guard.py",
-                       "workspace-boundary-guard.py", "shell-guard.py", "clock-guard.py", "claude-link-guard.py",
-                       "mail-guard.py", "notion-guard.py", "lane-brief-guard.py", "session-start-check.py"):
+                       "workspace-boundary-guard.py", "shell-guard.py", "clock-guard.py", "handover-guard.py",
+                       "claude-link-guard.py", "mail-guard.py", "notion-guard.py", "lane-brief-guard.py", "session-start-check.py"):
             path = os.path.join(HOOKS_DIR, script)
             self.assertTrue(os.path.isfile(path), script)
             self.assertTrue(os.access(path, os.X_OK), f"{script} is not executable")

@@ -19,7 +19,8 @@ Chat with Nghiep in Vietnamese. Files in public repos stay in English.
   mới" the same day continues it in the same list, even from a new Desktop worktree.
 - Handover (for example Claude Code hits its limit and Kiro continues): the next agent reads
   `.tmp-session/VIEC-HOM-NAY.md` first, keeps the same `S<n>`, adds its name to the `Agent:` line, and goes on
-  from the first open item. The day's list is the only handover note: no new handoff files.
+  from the first open item. The day's list is the only handover note: no new handoff files (hook `handover-guard`
+  blocks `handover*.md` and `handoff*.md` in `.tmp-session/`, and `handoff.md` at the workspace root).
 
 ## Start (spec §9.2)
 
@@ -45,9 +46,11 @@ Chat with Nghiep in Vietnamese. Files in public repos stay in English.
    - The board view "This week" and every item `In progress`.
    - `.tmp-session/lessons-pending.md` and `.tmp-session/VIEC-HOM-NAY.md` if a previous session left them.
 2. **Check reality (read-only).** Every status line you report comes from this step, with the command.
-   - `just ws-status`: branch, dirty count, ahead/behind, open PRs per repo, plus a missing pre-push hook, stale
-     branches and leftover worktrees. Weekly, or after a new repo: `just ws-status --strict`.
-   - Red runs: `gh run list -R <org>/<repo> --status failure --limit 5` for repos with recent activity.
+   - `just ws-status --ci`: branch, dirty count, ahead/behind, open PRs and the last CI run on the default branch per
+     repo (conclusion and age; `?` when gh fails), plus a missing pre-push hook, stale branches and leftover
+     worktrees. Weekly, or after a new repo: `just ws-status --strict`.
+   - Red runs: a `failure` in the CI column, or a repo with several workflows and recent activity:
+     `gh run list -R <org>/<repo> --status failure --limit 5`.
    - Jobs, every session: `just jobs-check` (30-day closure proposals, follow-ups, interview prep). A closure needs
      Nghiep's yes (ADR 0003); propose it, never apply it.
    - Deadlines within 14 days, every session: `private/ops/learn/deadlines.yaml` and `Due` on board items; those
