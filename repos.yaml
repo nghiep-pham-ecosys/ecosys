@@ -21,3 +21,4 @@ repos:
   - { name: process-sim-lab,        path: projects/process-sim-lab,          visibility: public,  area: lab,     default_branch: main }
   - { name: d2l-notes,              path: projects/d2l-notes,                visibility: private, area: learn,   default_branch: main }
   - { name: ple-harness,            path: projects/ple-harness,              visibility: public,  area: lab,     default_branch: main }
+  - { name: hcmc-aqi-mlops,         path: projects/hcmc-aqi-mlops,           visibility: public,  area: lab,     default_branch: main }
