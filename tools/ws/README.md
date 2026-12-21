@@ -9,6 +9,7 @@ Python 3.12, stdlib + PyYAML. Every tool reads `repos.yaml` plus the private ove
 | `just ws-status` | `status` | One line per repo, then the stale branches and leftover worktrees; `--ci` adds the last run on main; `--strict` audits the setup |
 | `just ws-clean` | `clean` | Remove clean merged worktrees and merged local branches (dry run unless `--yes`) |
 | `just ws-workspace` | `workspace` | Write the local VS Code workspace with the private-manifest repos |
+| `just automations-check` | `automations-check` | Fail when a scheduled workflow (`on.schedule`) of a cloned repo has no row in `private/ops/automations.md` (exit 1; exit 2 when the file is missing). A row must name the repo and the workflow file or its `name:` (`_automations.py`); rows under a "Retired" heading do not count. session-start-check runs it as a warning |
 | `just denylist` | `denylist-scan` | Denylist scan of tracked files (locations only, never the terms) |
 
 ## Shared pre-push hook

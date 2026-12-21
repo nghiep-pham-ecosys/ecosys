@@ -24,7 +24,7 @@ see and which controls catch it instead.
 | `mail-guard.py` | Gmail MCP tools | write tools of Google's Gmail MCP server; warns (never blocks) on write tools and connecting of the claude.ai Gmail connector |
 | `notion-guard.py` | Notion MCP tools (project server and claude.ai connector) | a local-denylist term, a pay figure or a claude.ai link in the new text of any Notion tool that is not a read (see [notion-guard](#notion-guard)) |
 | `lane-brief-guard.py` | Agent, Task | a lane brief (`Task:`, `Worktree:` and a no-push `Ending:` line) whose Test command is certainly missing in the target repo or that has no Test line, or a `feat`/`fix` brief without a `Checked:` line; warns on a command no README or CI holds (see [lane-brief-guard](#lane-brief-guard)) |
-| `session-start-check.py` | SessionStart | never blocks; warns when a session starts inside a worktree, names each standing daily job without a numbered daily-start step, and warns when the study book or the listening list does not cover the next days |
+| `session-start-check.py` | SessionStart | never blocks; warns when a session starts inside a worktree, names each standing daily job without a numbered daily-start step, warns when the study book or the listening list does not cover the next days, names each scheduled GitHub workflow without a row in `private/ops/automations.md`, and warns when the auto-memory index is over 6 KB |
 
 Shared parsing lives in `_guardlib.py`. Tests: `python3 -m unittest discover -s tests -p 'test_*.py'`.
 
@@ -337,6 +337,15 @@ from the main clone.
     one line per command with the first 5 lines of its output, joined by ` | `, and asks for the missing lessons or
     listening rows before the block starts. A timeout or a run error gives one short line. Each check sits in its own
     `try`, so one failing check never hides the others. Tests: `tests/test_study_coverage.py`, stub scripts.
+  - It runs `tools/ws/automations-check --root <workspace root>` of the session's checkout (ecosys#180; 20 s at
+    most) and prints one warning line per scheduled workflow (`on.schedule`) of a cloned repo whose repo and file
+    name (or workflow `name:`) no table row of `private/ops/automations.md` names (rows under a "Retired" heading do
+    not count). A missing tool is skipped; a missing automations file, a bad manifest, no PyYAML, a timeout or a run
+    error gives one line. Run `just automations-check` by hand for the same check.
+  - It warns when the auto-memory index is over 6,144 bytes (6 KB) and names its size (ecosys#180). The index is
+    `~/.claude/projects/<slug>/memory/MEMORY.md`; the slug is the absolute workspace root (a worktree maps to its
+    root) with every character other than a letter or a digit replaced by `-`, as Claude Code names the folder.
+    `SESSION_START_MEMORY_INDEX` names another file (tests). A missing index is silent. Tests: `tests/test_session_start_g6.py`, synthetic files and stubs.
 - **settings.json** also asks before the `Workflow` tool (lanes are plain subagents).
 
 Limits: these hooks read text, like the others. A merge run through a script, `bash -c`, `$(...)` capture or

@@ -32,6 +32,10 @@ ws-clean *args:
 ws-workspace *args:
     @{{python}} tools/ws/workspace "$@"
 
+# Fail when a scheduled GitHub workflow of any workspace repo has no row in private/ops/automations.md
+automations-check *args:
+    @{{python}} tools/ws/automations-check "$@"
+
 # Job pipeline checks on the private ops data, plus skipped.yaml when present (args: --today YYYY-MM-DD, --close-after-days N)
 jobs-check *args:
     @skipped=(); if [ -f private/ops/jobs/skipped.yaml ]; then skipped=(--skipped private/ops/jobs/skipped.yaml); fi; {{python}} tools/jobs/check --data private/ops/jobs/applications.yaml "${skipped[@]}" "$@"

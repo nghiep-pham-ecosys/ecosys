@@ -17,6 +17,15 @@ It also checks the study coverage (ecosys#167). In the workspace's `private/ops/
 and adds one line per command that fails, so missing study-book lessons or listening rows are seen before the study
 block starts. A missing script is skipped quietly; a timeout or a run error gives one short line.
 
+It also runs `tools/ws/automations-check` of the session's checkout on the workspace root (ecosys#180), 20 s at
+most, and adds one line per scheduled GitHub workflow that has no row in `private/ops/automations.md`. A missing
+tool is skipped quietly; a missing automations file, a bad manifest, a timeout or a run error gives one short line.
+
+It also warns when the auto-memory index is over 6 KB (6,144 bytes) and names its size (ecosys#180): a long index
+crowds every session's context. The index is `~/.claude/projects/<slug>/memory/MEMORY.md`, where the slug is the
+absolute workspace root with every character other than a letter or a digit replaced by `-`, as Claude Code
+names it (`/home/u/ws` gives `-home-u-ws`). `SESSION_START_MEMORY_INDEX` names another file (tests).
+
 The notes go to the user (systemMessage) and to the model
 (additionalContext). A SessionStart hook cannot block; this one always exits 0,
 also on bad input or an internal error.
@@ -27,6 +36,7 @@ from __future__ import annotations
 import datetime as dt
 import json
 import os
+import re
 import subprocess
 import sys
 
@@ -35,6 +45,10 @@ MARKERS = (os.path.join(".tmp-session", "wt"), os.path.join(".claude", "worktree
 STUDY_TIMEOUT = 20  # seconds per study-coverage command
 STUDY_LESSON = "Write the next week's study material at the Sunday review"
 VN_TZ = "Asia/Ho_Chi_Minh"
+AUTOMATIONS_TIMEOUT = 20  # seconds for tools/ws/automations-check
+AUTOMATIONS_TOOL = os.path.join("tools", "ws", "automations-check")
+MEMORY_ENV = "SESSION_START_MEMORY_INDEX"
+MEMORY_LIMIT = 6144  # bytes (6 KB)
 
 
 def worktree_root(cwd: str):
@@ -118,6 +132,55 @@ def study_notes(project: str, today: dt.date | None = None) -> list[str]:
     return notes
 
 
+def automations_notes(project: str, tool: str | None = None) -> list[str]:
+    """One line per scheduled workflow without a row in private/ops/automations.md (ecosys#180)."""
+    tool = tool or os.path.join(project, AUTOMATIONS_TOOL)
+    if not os.path.isfile(tool):
+        return []
+    root = workspace_root(project)
+    try:
+        proc = subprocess.run([sys.executable, tool, "--root", root], cwd=root, capture_output=True, text=True,
+                              errors="replace", stdin=subprocess.DEVNULL, timeout=AUTOMATIONS_TIMEOUT)
+    except subprocess.TimeoutExpired:
+        return [f"{NAME}: automations-check timed out after {AUTOMATIONS_TIMEOUT} s; run `just automations-check`."]
+    except Exception as exc:  # noqa: BLE001 - one short line, never a crash
+        return [f"{NAME}: automations-check could not run ({type(exc).__name__}); run `just automations-check`."]
+    if proc.returncode == 0:
+        return []
+    if proc.returncode == 1:
+        lines = [ln.strip() for ln in proc.stdout.splitlines() if ln.strip()]
+        return [f"{NAME}: {ln} (scheduled jobs live in that table; spec section 8)." for ln in lines] or [
+            f"{NAME}: automations-check failed without output; run `just automations-check`."]
+    lines = [ln.strip() for ln in (proc.stderr + proc.stdout).splitlines()
+             if ln.strip() and "note:" not in ln][:2]
+    output = " | ".join(lines) or f"exit {proc.returncode}, no output"
+    return [f"{NAME}: automations-check could not finish: {output}"]
+
+
+def memory_index_path(project: str) -> str:
+    """The auto-memory index of the workspace (SESSION_START_MEMORY_INDEX overrides it)."""
+    override = os.environ.get(MEMORY_ENV)
+    if override:
+        return override
+    root = os.path.abspath(workspace_root(project))
+    slug = re.sub(r"[^A-Za-z0-9]", "-", root)
+    home = os.environ.get("HOME") or os.path.expanduser("~")
+    return os.path.join(home, ".claude", "projects", slug, "memory", "MEMORY.md")
+
+
+def memory_notes(project: str) -> list[str]:
+    """One line when the auto-memory index is over MEMORY_LIMIT bytes; nothing when it is smaller or missing."""
+    path = memory_index_path(project)
+    try:
+        size = os.path.getsize(path)
+    except OSError:
+        return []
+    if size <= MEMORY_LIMIT:
+        return []
+    return [f"{NAME}: the auto-memory index {path} is {size:,} bytes, over {MEMORY_LIMIT:,} bytes (6 KB). Every "
+            f"session loads it: keep one short line per memory and move the detail into the topic files."]
+
+
 def main():
     notes: list[str] = []
     try:
@@ -138,6 +201,11 @@ def main():
             notes.extend(study_notes(os.environ.get("CLAUDE_PROJECT_DIR") or cwd))
         except Exception as exc:  # noqa: BLE001 - keep the other notes when the study check fails
             sys.stderr.write(f"{NAME}: study-coverage check error ({type(exc).__name__}: {exc}); skipped\n")
+        for check, label in ((automations_notes, "automations"), (memory_notes, "memory-index")):
+            try:
+                notes.extend(check(os.environ.get("CLAUDE_PROJECT_DIR") or cwd))
+            except Exception as exc:  # noqa: BLE001 - keep the other notes when one check fails
+                sys.stderr.write(f"{NAME}: {label} check error ({type(exc).__name__}: {exc}); skipped\n")
         if not notes:
             return
         text = "\n".join(notes)
