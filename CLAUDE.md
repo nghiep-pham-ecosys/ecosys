@@ -100,4 +100,5 @@ Claude Code reads skills through `.claude/skills -> ../skills`. Kiro reads steer
 | `just ci` | Run the local checks: hook and tool tests, tracked-children, actionlint, gitleaks, denylist scan, lesson lint. Refuses to run outside the root repo or its worktrees. |
 | `just cv <variant>` | Build a CV PDF from the vault profile facts into `private/vault/out/` (`just cv-check` lists every number with its fact id). |
 | `just jobs-check` | Run `tools/jobs/check` on `private/ops/jobs/applications.yaml`. |
+| `just morning` | Gather every local fact of the morning report in one run: at most 15 lines, full detail in `.tmp-session/morning-<date>.md`; seat and weekend skips decided by the tool; a rerun within 4 h reuses the file (`--fresh` gathers again). |
 | `just review` `[P1]` | Build the weekly review draft. |
