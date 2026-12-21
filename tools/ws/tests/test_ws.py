@@ -770,6 +770,106 @@ class StatusTests(GitSandbox):
         self.assertEqual(ws.open_pr_count(ORG, "alpha"), "?")
 
 
+class CiColumnTests(GitSandbox):
+    """ws-status --ci: the last workflow run on each repo's default branch, from a fake gh."""
+
+    _fake_gh = StatusTests._fake_gh
+
+    NOW = "2026-01-10T12:00:00+00:00"
+
+    def run_json(self, **run) -> str:
+        return json.dumps([dict({"workflowName": "ci", "createdAt": "2026-01-10T09:00:00Z"}, **run)])
+
+    def fake_runs(self) -> None:
+        # Per repo: alpha green, beta red, gamma no runs, delta in progress, epsilon gh error.
+        # gh fails when a token variable reaches it or the branch is not the default one.
+        success = self.run_json(status="completed", conclusion="success")
+        failure = self.run_json(status="completed", conclusion="failure", createdAt="2026-01-08T11:00:00Z")
+        running = self.run_json(status="in_progress", conclusion="", createdAt="2026-01-10T11:55:00Z")
+        self._fake_gh(
+            'if [ -n "$GH_TOKEN$GITHUB_TOKEN" ]; then echo "token leaked" >&2; exit 9; fi\n'
+            'case "$*" in\n'
+            '  "pr list"*) echo "[]" ;;\n'
+            '  *"run list"*"--branch main"*) ;;\n'
+            '  *"run list"*) echo "wrong branch: $*" >&2; exit 8 ;;\n'
+            '  *) echo "[]"; exit 0 ;;\n'
+            'esac\n'
+            'case "$*" in\n'
+            f"  *{ORG}/alpha*) echo '{success}' ;;\n"
+            f"  *{ORG}/beta*) echo '{failure}' ;;\n"
+            f"  *{ORG}/gamma*) echo '[]' ;;\n"
+            f"  *{ORG}/delta*) echo '{running}' ;;\n"
+            '  *) echo "HTTP 404" >&2; exit 1 ;;\n'
+            'esac'
+        )
+        os.environ["GH_TOKEN"] = "dummy-token"
+        os.environ["GITHUB_TOKEN"] = "dummy-token"
+
+    def now(self):
+        import datetime as dt
+        return dt.datetime.fromisoformat(self.NOW)
+
+    def test_last_main_run_per_repo(self):
+        self.fake_runs()
+        got = {name: ws.last_main_run(ORG, name, "main", now=self.now())
+               for name in ("alpha", "beta", "gamma", "delta", "epsilon")}
+        self.assertEqual(got, {"alpha": "success 3h (ci)", "beta": "failure 2d (ci)", "gamma": "none",
+                               "delta": "running 5m (ci)", "epsilon": "?"})
+
+    def test_unknown_when_gh_missing_or_output_is_bad(self):
+        os.environ["PATH"] = str(self.tmp / "empty-bin")
+        self.assertEqual(ws.last_main_run(ORG, "alpha", "main"), "?")
+        for body in ("echo 'not json'", "echo '{}'", "echo '[{\"status\": \"completed\"}]'",
+                     "echo '[{\"status\": \"completed\", \"createdAt\": \"2026-01-10T09:00:00Z\"}]'"):
+            with self.subTest(body=body):
+                self._fake_gh(body)
+                self.assertEqual(ws.last_main_run(ORG, "alpha", "main"), "?")
+
+    def test_format_age(self):
+        self.assertEqual([ws.format_age(s) for s in (-30, 59, 61, 3599, 3600, 47 * 3600, 48 * 3600, 9 * 86400)],
+                         ["0m", "0m", "1m", "59m", "1h", "47h", "2d", "9d"])
+
+    def ci_cli(self, repos, *extra):
+        manifest = self.write_manifest(repos)
+        cmd = [sys.executable, str(WS_DIR / "status"), "--root", str(self.root), "--manifest", str(manifest), *extra]
+        return run(cmd, check=False)
+
+    def test_cli_ci_column(self):
+        self.fake_runs()
+        for name in ("alpha", "beta"):
+            self.make_remote(name)
+            self.clone_into_ws(name)
+        repos = [self.repo(n) for n in ("alpha", "beta", "gamma", "epsilon")]
+        proc = self.ci_cli(repos, "--ci")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        lines = proc.stdout.splitlines()
+        self.assertEqual(lines[0].split()[:7], ["REPO", "PATH", "BRANCH", "DIRTY", "AHEAD/BEHIND", "PRS", "CI"])
+        row = {l.split()[0]: l for l in lines[1:5]}
+        self.assertRegex(row["alpha"], r"\s(\?|0)\s+success \d+[mhd] \(ci\)")
+        self.assertRegex(row["beta"], r"failure \d+[mhd] \(ci\)")
+        self.assertRegex(row["gamma"], r"\bnone\s+missing$")
+        self.assertRegex(row["epsilon"], r"\?\s+missing$")
+
+    def test_cli_without_ci_keeps_the_default_table(self):
+        self.fake_runs()
+        self.make_remote("alpha")
+        self.clone_into_ws("alpha")
+        proc = self.ci_cli([self.repo("alpha")])
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertNotIn("CI", proc.stdout.splitlines()[0])
+        self.assertNotIn("success", proc.stdout)
+        st = ws.repo_status(self.root, self.repo("alpha"))
+        self.assertEqual(ws.format_status_table([st]), ws.format_status_table([st], ci=None))
+
+    def test_cli_ci_with_no_gh_shows_a_dash(self):
+        self.make_remote("alpha")
+        self.clone_into_ws("alpha")
+        proc = self.ci_cli([self.repo("alpha")], "--ci", "--no-gh")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertIn("CI", proc.stdout.splitlines()[0])
+        self.assertRegex(proc.stdout.splitlines()[1], r"\+0/-0\s+-\s+-(\s|$)")
+
+
 class DenylistScanTests(GitSandbox):
     SCAN = WS_DIR / "denylist-scan"
 

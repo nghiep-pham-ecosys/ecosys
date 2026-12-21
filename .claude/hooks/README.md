@@ -19,6 +19,7 @@ see and which controls catch it instead.
 | `workspace-boundary-guard.py` | file tools, Bash | paths in another project folder under `~/projects` (also through a symlink or a glob), and wide searches that would reach them (see [workspace-boundary-guard](#workspace-boundary-guard)) |
 | `shell-guard.py` | Bash, Write | a merge tool call whose VERDICT line or exit status is lost; a main-session `cd` that leaves the shell in a lane worktree; git and gh against the org while `GH_TOKEN` is set; zsh word-split slips; `pgrep -f`/`pkill -f`; nested `flock`; background watchers without `timeout`; a jobs-check report cut by `head`, `tail` or `grep`; a raw `gh workflow run youtube-upload`; scratch files named after a standard module; `rm -r` of `.tmp-session` or a scratchpad (see [shell-guard](#shell-guard)) |
 | `clock-guard.py` | Write, Edit, MultiEdit, Bash | a done-line time (`✅ hh:mm`) in the day's list later than the clock |
+| `handover-guard.py` | Write, Edit, MultiEdit, NotebookEdit | a handover file beside the day's list: `.tmp-session/handover*.md`, `handoff*.md` under `.tmp-session/`, `handoff.md` anywhere in the workspace (points at `.tmp-session/VIEC-HOM-NAY.md`) |
 | `claude-link-guard.py` | Bash, GitHub MCP tools | a claude.ai link in a commit, PR, issue or release text of a public repo |
 | `mail-guard.py` | Gmail MCP tools | write tools of Google's Gmail MCP server; warns (never blocks) on write tools and connecting of the claude.ai Gmail connector |
 | `notion-guard.py` | Notion MCP tools (project server and claude.ai connector) | a local-denylist term, a pay figure or a claude.ai link in the new text of any Notion tool that is not a read (see [notion-guard](#notion-guard)) |
@@ -284,12 +285,18 @@ common orchestrator commands (`git -C projects/<child>`, `/mnt/d` paths with spa
 ship-guard adds a hint when it blocks the main session only because of its folder: run a lone `cd <root>`, then push
 from the main clone.
 
-### clock-guard, claude-link-guard, mail-guard, session-start-check
+### clock-guard, handover-guard, claude-link-guard, mail-guard, session-start-check
 
 - **clock-guard**: `✅ hh:mm` or `[x] hh:mm` later than the clock (Asia/Ho_Chi_Minh) by more than 2 minutes, in
   `VIEC-HOM-NAY*.md` or `.tmp-session/checklist*.md` (the lines of a Write that the file on disk does not hold yet, the new lines of Edit/MultiEdit) or in a Bash
   command that names `VIEC-HOM-NAY`. Placeholders (`08:2x`) pass; more than 12 h ahead counts as yesterday.
   `CLOCK_GUARD_NOW=HH:MM` sets the clock for tests. Lesson: Read the clock before writing a time (3 times).
+- **handover-guard** (ecosys#173): Write, Edit, MultiEdit or NotebookEdit of `handover*.md` directly in a
+  `.tmp-session` folder, `handoff*.md` anywhere under one, or `handoff.md` anywhere in the workspace (names without
+  case; the path is resolved against the call's cwd, and the workspace is `$CLAUDE_PROJECT_DIR` without a lane tail).
+  The message points at `.tmp-session/VIEC-HOM-NAY.md`, the only handover note (skill `session`). The day's list,
+  `lessons-pending.md`, checklists, other `.tmp-session` files and paths outside the workspace pass. Bash writes
+  (`cat > .tmp-session/handover.md`) are not read; older handover files can still be moved or archived with `mv`.
 - **claude-link-guard**: a claude.ai link in `git commit/commit-tree/tag/notes/merge` text or `-F` file, in
   `gh pr/issue/release` text or `--body-file`, in a write `gh api repos/<o>/<r>` call, or in a GitHub MCP write tool,
   when the repo is public. Visibility follows `tools/ship/_provenance.repo_visibility` (repos.yaml plus the private
@@ -333,7 +340,7 @@ from the main clone.
 Limits: these hooks read text, like the others. A merge run through a script, `bash -c`, `$(...)` capture or
 `cd tools/ship && ./merge` is not checked for its verdict; a `cd` through a variable is not followed; `just`
 recipes that call gh are not seen by the GH_TOKEN rule (`env -u GH_TOKEN just ...`); a time written by a program
-that does not name the file in the command is not seen.
+that does not name the file in the command is not seen; a handover file written through Bash is not seen.
 
 ### lane-brief-guard
 

@@ -6,7 +6,7 @@ Python 3.12, stdlib + PyYAML. Every tool reads `repos.yaml` plus the private ove
 | Recipe | Tool | Does |
 |---|---|---|
 | `just ws-sync` | `sync` | Clone missing repos, fast-forward clean ones, install the shared pre-push hook |
-| `just ws-status` | `status` | One line per repo, then the stale branches and leftover worktrees; `--strict` audits the setup |
+| `just ws-status` | `status` | One line per repo, then the stale branches and leftover worktrees; `--ci` adds the last run on main; `--strict` audits the setup |
 | `just ws-clean` | `clean` | Remove clean merged worktrees and merged local branches (dry run unless `--yes`) |
 | `just ws-workspace` | `workspace` | Write the local VS Code workspace with the private-manifest repos |
 | `just denylist` | `denylist-scan` | Denylist scan of tracked files (locations only, never the terms) |
@@ -67,6 +67,24 @@ a worktree whose ignored files add up to more than 50 MB and says so; move or de
 deletes a branch only when it is merged, is not checked out in a worktree that stays, and its tip has not moved since
 the check. It prunes worktrees whose folder is gone. `--fetch` runs `git fetch --prune origin` first, so deleted
 remote branches show as gone. `--no-gh` skips the merged-PR lookup.
+
+## `ws-status --ci`
+
+`just ws-status --ci` adds a `CI` column after `PRS`: the last workflow run on each repo's default branch, so session
+start reads every repo's CI from one command. One `gh run list --repo <org>/<repo> --branch <default> -L 1 --json
+conclusion,status,createdAt,workflowName` per repo, 8 at a time, each with a 30 s timeout and without `GH_TOKEN` and
+`GITHUB_TOKEN` in its environment (the gh login answers).
+
+| Cell | Means |
+|---|---|
+| `success 3h (ci)` | the run's conclusion (`success`, `failure`, `cancelled`, ...), its age (`m`, `h` up to 47 h, then `d`) and workflow |
+| `running 5m (ci)` | the run is queued or in progress |
+| `none` | the branch has no runs |
+| `?` | gh is missing, failed, timed out or returned something else |
+| `-` | `--no-gh` |
+
+Without `--ci` the table is unchanged. The column shows the last run of any workflow; a red run of one workflow can
+hide behind a later green run of another, so check `gh run list --status failure` when a repo had several workflows.
 
 ## `ws-status --strict`
 
