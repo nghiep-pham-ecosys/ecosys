@@ -154,7 +154,7 @@ v0.2 proposed one public monorepo. v0.3 uses the **day-job pattern** instead: on
 ├── .claude/
 │   ├── settings.json                   ← permissions + hooks (§9.7)
 │   ├── hooks/ hooks/tests/
-│   ├── agents/                         ← reviewer-privacy.md, reviewer-correctness.md
+│   ├── agents/                         ← lane.md, reviewer-privacy.md, reviewer-correctness.md
 │   └── skills -> ../skills
 ├── .kiro/steering -> ../agents/steering
 ├── docs/
@@ -544,6 +544,9 @@ sops + age for `vault/profile/private.sops.yaml` (salary history, references, co
 Code, commits, PRs, issues, ADRs and technical docs: English. Chat with Nghiep, session logs, memory and private notes: Vietnamese. Posts: per lab-to-prod rules. Style: short sentences, active voice, numbers with units, no claim without a source.
 
 ## Appendix C. Brief template for a lane
+
+Start every code lane with subagent type `lane` (`.claude/agents/lane.md`: file tools and Bash only, no MCP tools,
+so it starts with a small context; ecosys#184). The brief below is its prompt.
 
 ```markdown
 Task: <repo>#<n>: <title>. Do ONLY this task.

@@ -25,6 +25,7 @@ How work moves in this workspace. Details live in the skills named here.
 
 - One lane = one issue = one worktree at `.tmp-session/wt/<session>-<lane>/` on branch `<type>/<n>-<slug>` from `origin/main`.
 - Use lanes only for independent parallel work. Plan limits are the real constraint.
+- Start every lane with subagent type `lane` (`.claude/agents/lane.md`: file tools and Bash, no MCP tools, so a small context).
 - Brief every lane with the template in spec Appendix C. The lane returns JSON:
   `{ready, blocked_reason, branch, commits, summary, followups, lessons}`.
 

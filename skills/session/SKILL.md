@@ -81,8 +81,8 @@ proposed items.
   `.tmp-session/lessons-pending.md`. Lanes return lessons in their JSON; the orchestrator writes them here.
 - **Each item, when it starts:** 3–6 lines in Vietnamese to Nghiep: problem / what will be done / who does it / how it
   will be checked.
-- **Lanes:** briefed with the template in `core` (`references/issue-and-brief.md`). One worktree per lane under
-  `.tmp-session/wt/<session>-<lane>`. Lanes never push, merge or run workflows (`ship-guard`).
+- **Lanes:** briefed with the template in `core` (`references/issue-and-brief.md`) and started as subagent type
+  `lane`. One worktree per lane under `.tmp-session/wt/<session>-<lane>`. Lanes never push, merge or run workflows (`ship-guard`).
 - **Shipping:** only the orchestrator pushes, opens PRs and merges, following `ship`.
 - **Scripts that live longer than one turn** go to `.tmp-session/<session>/`, not to the agent scratchpad.
 - **External drafts** (post text, e-mails, application answers) are collected in `.tmp-session/drafts.md` for one

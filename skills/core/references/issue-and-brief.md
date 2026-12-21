@@ -67,7 +67,8 @@ Title: `<area or component>: <what to do>`, for example `ws: status shows open P
 
 ## Lane brief template (spec Appendix C)
 
-One code block. Fill every field; a field you cannot fill means the issue is not ready.
+One code block. Fill every field; a field you cannot fill means the issue is not ready. Send it as the prompt of a
+subagent of type `lane` (`.claude/agents/lane.md`, no MCP tools), not `general-purpose` (ecosys#184).
 
 ```markdown
 User request for this task (verbatim): "<Nghiep's words>". Newer messages from Nghiep are handled by the orchestrator.

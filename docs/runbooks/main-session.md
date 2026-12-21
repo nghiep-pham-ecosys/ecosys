@@ -58,7 +58,7 @@ The CC Team session runs the lane queue itself (`.tmp-session/lanes.yaml`, `.tmp
 Nghiep only approves the plan; he never copies text between sessions.
 
 1. Write the brief in `.tmp-session/briefs/<id>.md` from `_template.md` and add the lane to `lanes.yaml` as `queued`.
-2. Start the lane as a subagent in its worktree under `.tmp-session/wt/`.
+2. Start the lane as a subagent of type `lane` (`.claude/agents/lane.md`) in its worktree under `.tmp-session/wt/`.
 3. The lane returns its JSON result and the session writes `lanes-status.md`.
 4. The session checks the result itself (frames, tests, gate), pushes, opens the PR, merges with
    `tools/ship/merge`, cleans the worktree and sets the lane to `merged`.
