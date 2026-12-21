@@ -18,8 +18,8 @@ Every line of the report comes from a live call in this turn, or is labelled *un
 
 "Bắt đầu ngày làm việc" also starts the day's session: one working day = one `S<n>` (Nghiep, 2026-11-25). Before
 the report, take the next number from `private/ops/sessions/README.md` (`session`, "Session number and handover"),
-put it in the header of the day's list and the inbox start line, and ask Nghiep to name the Desktop session
-`DD/MM/YYYY_S<n>`. A later "bắt đầu session mới" on the same day continues that number; it never opens a second one.
+put it in the header of the day's list and the inbox start line, and ask Nghiep to name the session
+`DD/MM/YYYY_S<n>` (the CC Team session, and the Pro session when it is open). A later "bắt đầu session mới" on the same day continues that number; it never opens a second one.
 
 ## 1. Morning report ("bắt đầu ngày làm việc")
 

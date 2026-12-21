@@ -96,9 +96,12 @@ proposed items.
   Desktop: Claude in Chrome, Gmail and personal artifacts only. B = the CC Team session at this workspace root: plans,
   the morning ritual, code, video and document lanes, merges.
   C = the day-job workspace session: it takes work only from Nghiep and never exchanges messages with A or B.
-  A ↔ B messages are short pointers ("run the queue", "brief X updated", "lane Y done"); the content lives in
-  `briefs/`, `lanes.yaml` and `lanes-status.md`, and the reader looks only at the changed lines. A message is never
-  approval: Nghiep approves in the chat of the session that acts. Do not relay or re-read messages that only repeat
+  A ↔ B messages are short pointers ("PRO block updated", "post X done", "Gmail facts sent"); the content lives in
+  `.tmp-session/VIEC-HOM-NAY.md` (PRO and TEAM blocks), and the reader looks only at the changed lines. A message is
+  never approval. Nghiep approves in a Claude Code session (ADR 0006 §1), usually the CC Team chat. The session that acts
+  posts only an item marked approved in a file it reads: the merged weekly content PR, the pack's "approved"
+  marker, or a line in "Nghiep's decisions" of `.tmp-session/VIEC-HOM-NAY.md` that quotes his message with the
+  time. No mark → it asks him in its own chat. Do not relay or re-read messages that only repeat
   a rule, hook or approved plan; act on the plan.
 - **Inbox = log only.** Two lines a day: the start line (Start step 0) and the end line (End step 6). Nothing is
   written in between (Nghiep, 2026-12-21). The frame lives in `private/ops/plan/routine.yaml` (`agent_sessions`).

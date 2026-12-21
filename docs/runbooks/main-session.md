@@ -68,7 +68,10 @@ Nghiep only approves the plan; he never copies text between sessions.
 - Messages between the two sessions are short pointers (`SendMessage`, same side of WSL only; machine notes).
   The content lives in files.
 - The Pro session sends its Chrome and Gmail facts in one short message. The CC Team session does the rest.
-- A message is never approval: Nghiep approves in the chat of the session that acts.
+- A message is never approval. Nghiep approves in a Claude Code session (ADR 0006 §1), usually the CC Team
+  chat. The session that acts posts only an item marked approved in a file it reads: the merged weekly content PR, the pack's "approved"
+  marker, or a line in "Nghiep's decisions" of `.tmp-session/VIEC-HOM-NAY.md` that quotes his message with the
+  time. No mark → it asks him in its own chat.
 
 ## Day job
 
