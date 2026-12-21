@@ -126,9 +126,24 @@ class MergeVerdictTest(ShellGuardBase):
                     "tools/ship/stack-merge 3 4 > m.log; cat m.log",
                     "tools/ship/merge 3 > m.log; cat m.log; grep -q 'VERDICT: MERGED' other.log",
                     "tools/ship/merge 3 > m.log; cat m.log; grep -q 'VERDICT: REFUSED' m.log",
-                    "tools/ship/merge 3 > a.log; tools/ship/merge 4 > b.log; grep -q 'VERDICT: MERGED' b.log"):
+                    "tools/ship/merge 3 > a.log; tools/ship/merge 4 > b.log; grep -q 'VERDICT: MERGED' b.log",
+                    "tools/ship/merge 3 >| m.log; cat m.log", "tools/ship/merge 3 > ./m.log; cat m.log",
+                    "tools/ship/merge 3 > m.log; cat m.log || true",
+                    "tools/ship/merge 3 > m.log; cat m.log || exit 0",
+                    "tools/ship/merge 3 > m.log; cat m.log || { echo no; false; }",
+                    "tools/ship/merge 3 > m.log; rc=$(date); cat m.log",
+                    "tools/ship/merge 3 > a.log; grep -q 'VERDICT: MERGED' a.log; tools/ship/merge 4 > b.log; "
+                    "grep -q 'VERDICT: MERGED' b.log"):
             with self.subTest(cmd=cmd):
                 self.assertBlocked(self.bash(cmd), "exit status")
+
+    def test_status_block_names_the_last_word(self):
+        err = self.assertBlocked(self.bash("tools/ship/merge 3 > m.log; cat m.log || { echo no; false; }"),
+                                 "exit status")
+        self.assertIn("ends on `false`", err)
+        self.assertNotIn("the last command", err)
+        err = self.assertBlocked(self.bash("tools/ship/merge 3 > m.log; cat m.log; exit $rc"), "exit status")
+        self.assertIn("ends on `exit $rc`", err)
 
     def test_status_kept_with_file_passes(self):
         for cmd in ("tools/ship/merge 3 > m.log",
@@ -142,7 +157,21 @@ class MergeVerdictTest(ShellGuardBase):
                     "tools/ship/merge 3 2>&1; cat m.log", "tools/ship/merge 3 >&2; cat m.log",
                     "tools/ship/merge 3 > /dev/stderr; cat m.log",
                     "if tools/ship/merge 3 > m.log; then git worktree remove x; fi",
-                    "cat tools/ship/merge > copy.txt; cat copy.txt"):
+                    "cat tools/ship/merge > copy.txt; cat copy.txt",
+                    # Correctness review of ecosys#159: kept status forms that must not cost a retry.
+                    "tools/ship/merge 3 > a.log && tools/ship/merge 4 > b.log; grep -q 'VERDICT: MERGED' b.log",
+                    "tools/ship/merge 3 > a.log; tools/ship/merge 4 > b.log; "
+                    "grep -q 'VERDICT: MERGED' a.log && grep -q 'VERDICT: MERGED' b.log",
+                    "tools/ship/merge 3 > a.log; grep -q 'VERDICT: MERGED' a.log && tools/ship/merge 4 > b.log; "
+                    "grep -q 'VERDICT: MERGED' b.log",
+                    "tools/ship/merge 3 > m.log; rc=$?; cat m.log; exit $rc",
+                    "tools/ship/merge 3 > m.log; status=\"$?\"; cat m.log; exit \"$status\"",
+                    "tools/ship/merge 3 > m.log 2>&1; grep -q 'VERDICT: MERGED' m.log || { cat m.log; false; }",
+                    "tools/ship/merge 3 > m.log; grep -q 'VERDICT: MERGED' m.log || false",
+                    "tools/ship/merge 3 > m.log; grep -q 'VERDICT: MERGED' m.log || exit 1",
+                    "tools/ship/merge 3 > ./m.log; cat m.log; grep -q 'VERDICT: MERGED' m.log",
+                    "tools/ship/merge 3 >| m.log; grep -q 'VERDICT: MERGED' m.log",
+                    "tools/ship/merge --help > m.log; cat m.log", "tools/ship/merge -h > m.log; cat m.log"):
             with self.subTest(cmd=cmd):
                 self.assertAllowed(self.bash(cmd))
 
