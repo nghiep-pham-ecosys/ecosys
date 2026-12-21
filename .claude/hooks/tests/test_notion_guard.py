@@ -45,10 +45,12 @@ class NotionGuardTest(unittest.TestCase):
     def tearDownClass(cls):
         shutil.rmtree(cls.tmp, ignore_errors=True)
 
-    def run_guard(self, tool, tool_input, denylist=None):
+    def run_guard(self, tool, tool_input, denylist=None, config=None):
         payload = {"session_id": "test", "hook_event_name": "PreToolUse", "cwd": self.tmp,
                    "tool_name": tool, "tool_input": tool_input}
-        env = {"PUBLIC_SAFE_GUARD_DENYLIST": denylist or self.denylist}
+        # The text checks run without notion.yaml (absent file); the id checks have their own tests below.
+        env = {"PUBLIC_SAFE_GUARD_DENYLIST": denylist or self.denylist,
+               "NOTION_GUARD_CONFIG": config or os.path.join(self.tmp, "absent-notion.yaml")}
         self.assertTrue(env["PUBLIC_SAFE_GUARD_DENYLIST"].startswith(self.tmp), "tests use a synthetic denylist only")
         return run_raw(HOOK, json.dumps(payload), env_extra=env)
 
@@ -135,7 +137,7 @@ class NotionGuardTest(unittest.TestCase):
         absent = os.path.join(self.tmp, "absent.txt")
         err = self.allowed(P + "create-pages", {"pages": [{"content": "Acme Widgets"}]}, denylist=absent)
         self.assertIn("no local denylist", err)
-        self.assertEqual(len(err.strip().splitlines()), 1)
+        self.assertEqual(len([ln for ln in err.strip().splitlines() if "denylist" in ln]), 1)
         self.blocked(P + "create-pages", {"pages": [{"content": "40 triệu"}]}, "a pay figure", denylist=absent)
 
     def test_read_and_other_tools_pass(self):

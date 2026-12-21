@@ -34,6 +34,35 @@ an edit removes or locates. Anywhere else those keys are scanned like any key.
 A block names the category and the field, never the matched text, and gives
 the replacement tokens. Bad input or a crash blocks (fail closed), as in
 public-safe-guard.
+
+Id checks (ecosys#180) use the workspace's `private/ops/notion.yaml` (read with
+PyYAML, or with a small line parser when PyYAML is missing, as in the hook-tests
+CI job; `NOTION_GUARD_CONFIG` names another file, the tests use a synthetic
+one). Known ids: `home`, `inbox`, `inbox_archive`, `docs_index` and every
+`databases.<name>.database` / `data_source`. Ids are compared without dashes and
+case; a Notion URL or a `collection://` id counts by its last 32 hex digits.
+
+- A create blocks when its target id is not known: `create-pages` and
+  `create-database` (`parent.page_id` / `database_id` / `data_source_id`; no
+  parent, `memory` or a teamspace blocks too), `move-pages` (`new_parent`; the
+  workspace level blocks), `duplicate-page` and `create-comment` (`page_id`),
+  and any other `create-*` tool that has a `parent` key.
+- An `update-page` of the inbox page may add only CC session lines, the formats
+  of `sync.inbox` in notion.yaml:
+  `YYYY-MM-DD · CC · Bắt đầu S<n> HH:MM · việc: ...` (start) and
+  `YYYY-MM-DD · CC · S<n> · Xong: ... / Dở: ... / Cần anh: ...` (end).
+  New lines are the lines of `content` (insert_content), of the top-level
+  `new_str` (replace_content), of each `content_updates[].new_str` that its
+  `old_str` does not already hold, and string `properties` values. A leading
+  list marker (`- `, `* `, `1. `, `> `) and `<empty-block/>` lines are ignored.
+  `apply_template` on the inbox blocks. The message gives the two formats and
+  never quotes the line.
+- An update of any other existing page (a database row, home, the dashboard)
+  passes the id checks: the hook cannot see a row's parent.
+
+A missing notion.yaml, or one without ids, skips the id checks with a one-line
+notice; the text checks still run. A notion.yaml that is not valid YAML blocks
+(fail closed).
 """
 
 from __future__ import annotations
@@ -41,6 +70,7 @@ from __future__ import annotations
 import os
 import re
 import sys
+import unicodedata
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
@@ -81,6 +111,169 @@ PAY_RE = re.compile(
 HOW = ("Notion takes only public-safe text and totals; the details stay in private/ops. Write `[công ty]` or "
        "`#<id>` for an employer, `[người liên hệ]` for a person, `[mức lương]` for pay (`[chi phí]` for a "
        "price), `[day job]` for a day-job name, and drop claude.ai links (name the page instead)")
+
+
+CONFIG_ENV = "NOTION_GUARD_CONFIG"
+CONFIG_REL = os.path.join("private", "ops", "notion.yaml")
+PAGE_KEYS = ("home", "inbox", "inbox_archive", "docs_index")
+ID_KEYS = ("database", "data_source")
+HEX_RUN_RE = re.compile(r"[0-9a-f]+")
+_RAW_ID = r"['\"]?([0-9A-Fa-f][0-9A-Fa-f-]{30,40})['\"]?"
+FALLBACK_PAGE_RE = re.compile(r"^\s*(" + "|".join(PAGE_KEYS) + r")\s*:\s*" + _RAW_ID, re.MULTILINE)
+FALLBACK_DB_RE = re.compile(r"(?<![\w-])(" + "|".join(ID_KEYS) + r")\s*:\s*" + _RAW_ID)
+PARENT_KEYS = ("page_id", "database_id", "data_source_id", "teamspace_id")
+_DOT = r"[ \t\u00a0]*·[ \t\u00a0]*"
+_DATE = r"\d{4}-\d{2}-\d{2}"
+INBOX_LINE_RES = (
+    re.compile(rf"^{_DATE}{_DOT}CC{_DOT}Bắt đầu S\d+ \d{{1,2}}:\d{{2}}{_DOT}việc: \S.*$"),
+    re.compile(rf"^{_DATE}{_DOT}CC{_DOT}S\d+{_DOT}Xong: \S.*? / Dở: \S.*? / Cần anh: \S.*$"),
+)
+LIST_MARK_RE = re.compile(r"^(?:[-*+]|\d+[.)]|>)\s+")
+EMPTY_BLOCK_RE = re.compile(r"^<empty-block\s*/?>$")
+INBOX_FORMATS = ("`YYYY-MM-DD · CC · Bắt đầu S<n> HH:MM · việc: ...` at session start and "
+                 "`YYYY-MM-DD · CC · S<n> · Xong: ... / Dở: ... / Cần anh: ...` at session end")
+
+
+def norm_id(value):
+    """A Notion id without dashes, lower case: the last run of 32+ hex digits (its last 32), else None."""
+    if not isinstance(value, str):
+        return None
+    text = value.strip().lower().split("?")[0].split("#")[0].replace("-", "")
+    runs = [r for r in HEX_RUN_RE.findall(text) if len(r) >= 32]
+    return runs[-1][-32:] if runs else None
+
+
+def config_path(payload) -> str:
+    return os.environ.get(CONFIG_ENV) or os.path.join(g.workspace_root(g.project_dir(payload)), CONFIG_REL)
+
+
+def parse_config(text: str, use_yaml: bool = True):
+    """{"ids": set of known ids, "inbox": inbox id or None}. Raises on YAML that does not parse."""
+    ids: set = set()
+    inbox = None
+    data = None
+    if use_yaml:
+        try:
+            import yaml
+        except ImportError:
+            yaml = None
+        if yaml is not None:
+            data = yaml.safe_load(text)
+            if not isinstance(data, dict):
+                raise ValueError("notion.yaml is not a mapping")
+    if data is not None:
+        for key in PAGE_KEYS:
+            nid = norm_id(data.get(key))
+            if nid:
+                ids.add(nid)
+                if key == "inbox":
+                    inbox = nid
+        dbs = data.get("databases")
+        for entry in (dbs.values() if isinstance(dbs, dict) else ()):
+            if isinstance(entry, dict):
+                ids.update(n for n in (norm_id(entry.get(k)) for k in ID_KEYS) if n)
+    else:
+        for key, raw in FALLBACK_PAGE_RE.findall(text):
+            nid = norm_id(raw)
+            if nid:
+                ids.add(nid)
+                if key == "inbox":
+                    inbox = nid
+        ids.update(n for n in (norm_id(raw) for _k, raw in FALLBACK_DB_RE.findall(text)) if n)
+    return {"ids": ids, "inbox": inbox}
+
+
+def load_config(payload):
+    """The parsed notion.yaml, or None with a one-line notice when it is missing or holds no ids."""
+    path = config_path(payload)
+    if not os.path.isfile(path):
+        sys.stderr.write(f"{NAME}: no private/ops/notion.yaml; id checks skipped\n")
+        return None
+    with open(path, encoding="utf-8", errors="replace") as fh:
+        config = parse_config(fh.read())
+    if not config["ids"]:
+        sys.stderr.write(f"{NAME}: private/ops/notion.yaml holds no ids; id checks skipped\n")
+        return None
+    return config
+
+
+def short_name(tool: str) -> str:
+    for prefix in PREFIXES:
+        if tool.startswith(prefix):
+            short = tool[len(prefix):]
+            return short[len("notion-"):] if short.startswith("notion-") else short
+    return tool
+
+
+def _parent_targets(field: str, parent) -> list:
+    """(field, raw id or None) for a parent value: a mapping with an id key, a bare string or nothing."""
+    if isinstance(parent, dict):
+        found = [(f"{field}.{k}", parent.get(k)) for k in PARENT_KEYS if k in parent]
+        return found or [(field, None)]
+    return [(field, parent if isinstance(parent, str) else None)]
+
+
+def create_targets(short: str, tool_input: dict) -> list:
+    """(field, raw id or None) for each id a create or move would write under; [] when the tool is not one."""
+    if short in ("create-pages", "create-database"):
+        return _parent_targets("parent", tool_input.get("parent"))
+    if short == "move-pages":
+        return _parent_targets("new_parent", tool_input.get("new_parent"))
+    if short in ("duplicate-page", "create-comment"):
+        return [("page_id", tool_input.get("page_id"))]
+    if short.startswith("create-") and "parent" in tool_input:
+        return _parent_targets("parent", tool_input.get("parent"))
+    return []
+
+
+def _lines(text) -> list:
+    return text.splitlines() if isinstance(text, str) else []
+
+
+def inbox_new_lines(tool_input: dict) -> list:
+    """The lines an update of the inbox page adds."""
+    new = _lines(tool_input.get("content")) + _lines(tool_input.get("new_str"))
+    for item in tool_input.get("content_updates") or ():
+        if isinstance(item, dict):
+            old = {ln.strip() for ln in _lines(item.get("old_str"))}
+            new += [ln for ln in _lines(item.get("new_str")) if ln.strip() not in old]
+    props = tool_input.get("properties")
+    if isinstance(props, dict):
+        for value in props.values():
+            new += _lines(value)
+    return new
+
+
+def is_inbox_line(line: str) -> bool:
+    text = LIST_MARK_RE.sub("", unicodedata.normalize("NFC", line).strip(), count=1).strip()
+    if not text or EMPTY_BLOCK_RE.match(text):
+        return True
+    return any(rx.match(text) for rx in INBOX_LINE_RES)
+
+
+def id_reason(tool: str, tool_input, config) -> str | None:
+    if not config or not isinstance(tool_input, dict):
+        return None
+    short = short_name(tool)
+    bad = []
+    for field, raw in create_targets(short, tool_input):
+        nid = norm_id(raw)
+        if nid not in config["ids"]:
+            shown = nid or ("nothing" if raw is None else "a value that is not a Notion id")
+            bad.append(f"{field} = {shown}")
+    if bad:
+        return (f"{tool} would create or move content under {', '.join(bad)}, which is not a page or database of "
+                f"private/ops/notion.yaml (home, inbox, inbox_archive, docs_index, databases.*). Write under one of "
+                f"those ids; a new mirror page needs its id in notion.yaml first")
+    if short == "update-page" and config["inbox"] and norm_id(tool_input.get("page_id")) == config["inbox"]:
+        if tool_input.get("command") == "apply_template":
+            return f"{tool} would apply a template to the inbox page. The inbox takes only CC lines: {INBOX_FORMATS}"
+        for n, line in enumerate(inbox_new_lines(tool_input), 1):
+            if not is_inbox_line(line):
+                return (f"{tool} would add a line to the inbox page that is not a CC session line (new line {n}). "
+                        f"The inbox takes only {INBOX_FORMATS} (private/ops/notion.yaml sync.inbox); progress during "
+                        f"the day stays in .tmp-session/VIEC-HOM-NAY.md")
+    return None
 
 
 def is_read(tool: str) -> bool:
@@ -158,10 +351,14 @@ def check(payload):
     for path, text in walk(tool_input):
         for cat in categories(text, terms):
             hits.setdefault(cat, label(path, terms))
-    if not hits:
-        return None
-    what = "; ".join(f"{cat} (in {where})" for cat, where in hits.items())
-    return f"{tool} would write private data to Notion: {what}. {HOW}"
+    reasons = []
+    if hits:
+        what = "; ".join(f"{cat} (in {where})" for cat, where in hits.items())
+        reasons.append(f"{tool} would write private data to Notion: {what}. {HOW}")
+    ids = id_reason(tool, tool_input, load_config(payload))
+    if ids:
+        reasons.append(ids)
+    return ". ".join(reasons) or None
 
 
 if __name__ == "__main__":

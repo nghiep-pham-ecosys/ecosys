@@ -22,7 +22,7 @@ see and which controls catch it instead.
 | `handover-guard.py` | Write, Edit, MultiEdit, NotebookEdit | a handover file beside the day's list: `handover*.md`/`handoff*.md` in the workspace's `.tmp-session/` (not `wt/`, `review/`, `archive/`), `handover.md`/`handoff.md` at the workspace root (points at `.tmp-session/VIEC-HOM-NAY.md`) |
 | `claude-link-guard.py` | Bash, GitHub MCP tools | a claude.ai link in a commit, PR, issue or release text of a public repo |
 | `mail-guard.py` | Gmail MCP tools | write tools of Google's Gmail MCP server; warns (never blocks) on write tools and connecting of the claude.ai Gmail connector |
-| `notion-guard.py` | Notion MCP tools (project server and claude.ai connector) | a local-denylist term, a pay figure or a claude.ai link in the new text of any Notion tool that is not a read (see [notion-guard](#notion-guard)) |
+| `notion-guard.py` | Notion MCP tools (project server and claude.ai connector) | a local-denylist term, a pay figure or a claude.ai link in the new text of any Notion tool that is not a read; a create or move under an id that `private/ops/notion.yaml` does not list; a new inbox line that is not a CC start or end line (see [notion-guard](#notion-guard)) |
 | `lane-brief-guard.py` | Agent, Task | a lane brief (`Task:`, `Worktree:` and a no-push `Ending:` line) whose Test command is certainly missing in the target repo or that has no Test line, or a `feat`/`fix` brief without a `Checked:` line; warns on a command no README or CI holds (see [lane-brief-guard](#lane-brief-guard)) |
 | `session-start-check.py` | SessionStart | never blocks; warns when a session starts inside a worktree, names each standing daily job without a numbered daily-start step, warns when the study book or the listening list does not cover the next days, names each scheduled GitHub workflow without a row in `private/ops/automations.md`, and warns when the auto-memory index is over 6 KB |
 
@@ -206,6 +206,23 @@ and totals (data rules, `private/ops/notion.yaml`). It runs for everyone and fai
   `[người liên hệ]`, `[mức lương]`, `[chi phí]`, `[day job]`.
 - **Missing denylist.** A missing, unreadable or empty denylist skips the term check with a one-line notice; the pay
   and link checks still run.
+- **Id checks** (ecosys#180). The hook reads the workspace's `private/ops/notion.yaml` (PyYAML, or a line parser
+  when PyYAML is missing, as in the hook-tests CI job; `NOTION_GUARD_CONFIG` names another file for tests). Known
+  ids: `home`, `inbox`, `inbox_archive`, `docs_index` and each `databases.<name>.database` / `data_source`, compared
+  without dashes and case (a Notion URL or `collection://` id counts by its last 32 hex digits).
+  * A create or move blocks when its target is not a known id: `create-pages` and `create-database`
+    (`parent.page_id` / `database_id` / `data_source_id`; no parent, `memory` or a teamspace blocks too),
+    `move-pages` (`new_parent`; the workspace level blocks), `duplicate-page` and `create-comment` (`page_id`), and
+    any other `create-*` tool with a `parent` key. A new mirror page needs its id in notion.yaml first.
+  * An `update-page` of the inbox page may add only the two CC lines of `sync.inbox`:
+    `YYYY-MM-DD · CC · Bắt đầu S<n> HH:MM · việc: ...` and
+    `YYYY-MM-DD · CC · S<n> · Xong: ... / Dở: ... / Cần anh: ...`. New lines are the lines of `content`, of the
+    top-level `new_str`, of each `content_updates[].new_str` that its `old_str` does not hold, and string
+    `properties` values; a list marker and `<empty-block/>` lines are ignored. `apply_template` on the inbox blocks.
+    The message gives both formats and never quotes the line. Removing lines (the Sunday archive) passes.
+  * An update of any other existing page (a database row, home) passes: the hook cannot see a row's parent.
+  * A missing notion.yaml, or one without ids, skips the id checks with a one-line notice. YAML that does not
+    parse blocks (fail closed). Tests: `tests/test_notion_guard_ids.py`, synthetic ids.
 
 Limits:
 
