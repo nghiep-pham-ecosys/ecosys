@@ -300,6 +300,13 @@ class LaneBriefGuardTest(unittest.TestCase):
                                                                                         "from origin/main", "")
         self.assertRefused(prompt, "`Checked:` line")
 
+    def test_lane_agent_type_is_checked(self):
+        # `lane` (.claude/agents/lane.md, ecosys#184) is a code lane, never a read-only type.
+        self.assertFalse(lb.is_read_only("lane"))
+        self.assertRefused(self.brief(None), "no `Test:` line", agent_type="lane")
+        self.assertRefused(self.brief(f"`env -C {self.acme_wt} just ci`", checked=False), "`Checked:` line",
+                           agent_type="lane")
+
     def test_task_tool_name_is_checked_too(self):
         self.assertRefused(self.brief(f"`env -C {self.acme_wt} just lint`"), "`lint`", tool="Task")
 
