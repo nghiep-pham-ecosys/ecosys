@@ -5,8 +5,10 @@ Usage:
   tools/session/tokens [--source cli|desktop|both] [--date YYYY-MM-DD] [--days N] [--session ID_PREFIX]
                        [--summary-line] [--root PATH]
 
-Sources: `cli` = ~/.claude/projects (Claude Code CLI on the Team seat, "Team (CLI)"); `desktop` = every
-/mnt/c/Users/*/.claude/projects that exists (Claude Desktop on the Pro account, "Desktop (Pro)"); default both.
+Folders read: ~/.claude/projects (WSL) and every /mnt/c/Users/*/.claude/projects that exists (Windows). Each reply's
+seat comes from its `entrypoint`: `claude-desktop` = "Desktop (Pro)", any other client (cli, sdk-cli, claude-vscode)
+= "Team (CLI)"; a record without one takes the seat of its folder (WSL = cli, Windows = desktop). Both folders are
+always read, so a Desktop transcript kept in both counts once; --source picks the seats shown (default both).
 The window is the N days (default 1) that end on --date (default today), in Asia/Ho_Chi_Minh time. With --session
 and no --date or --days, every reply of the matching session counts, whatever its day. A session belongs to
 `personal` when it was started under the workspace root (worktrees included), else to `other: <last path part>`.
@@ -48,7 +50,7 @@ def _positive(text: str) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="tools/session/tokens", description=__doc__.splitlines()[0])
-    ap.add_argument("--source", choices=("cli", "desktop", "both"), default="both", help="which seat (default both)")
+    ap.add_argument("--source", choices=("cli", "desktop", "both"), default="both", help="which seats to show (default both)")
     ap.add_argument("--date", type=_iso_day, help="last day of the window (default: today in Asia/Ho_Chi_Minh)")
     ap.add_argument("--days", type=_positive, help="number of days in the window, ending on --date (default 1)")
     ap.add_argument("--session", metavar="ID_PREFIX", help="only sessions whose id starts with this")
@@ -60,7 +62,8 @@ def main(argv: list[str] | None = None) -> int:
 
     root = tl.workspace_root(args.root or CHECKOUT)
     sources = ["cli", "desktop"] if args.source == "both" else [args.source]
-    dirs = {s: tl.source_dirs(s, home=args.home, windows_glob=args.desktop_glob) for s in sources}
+    dirs = {s: tl.source_dirs(s, home=args.home, windows_glob=args.desktop_glob) for s in ("cli", "desktop")}
+    missing = frozenset(s for s in sources if not dirs[s])
 
     day = args.date or dt.datetime.now(tl.VN_TZ).date()
     days = args.days or 1
@@ -73,13 +76,10 @@ def main(argv: list[str] | None = None) -> int:
 
     stats = tl.collect(dirs, window, root, args.session)
     if args.summary_line:
-        print(tl.summary_line(stats, sources, label))
+        print(tl.summary_line(stats, sources, label, missing))
         return 0
     print(f"tokens {label} (workspace root {root})")
-    for source in sources:
-        if not dirs[source]:
-            print(f"n/a: {tl.SOURCE_LABELS[source]}: no transcript folder found")
-    for line in tl.report(stats, sources, multi_day=window.start is None or days > 1):
+    for line in tl.report(stats, sources, window.start is None or days > 1, missing):
         print(line)
     return 0
 

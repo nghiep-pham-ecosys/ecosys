@@ -1,11 +1,14 @@
 """Token use of local Claude Code sessions, read from their transcript files (ecosys#182).
 
 Claude Code writes one JSONL transcript per session under `<projects>/<slug>/<session-id>.jsonl`, and the transcripts
-of its subagents under `<projects>/<slug>/<session-id>/subagents/`. Each API reply is an `assistant` line with
-`message.usage`. This module reads only these fields of those lines: `message.id`, `requestId`, `message.model`,
-`message.usage` (input, output, cache write, cache read), `timestamp`, `sessionId`, `cwd` and `isSidechain`. It never
-keeps or prints message content. Streaming writes the same reply on several lines with the same message id and the
-same usage, so replies are counted once per (message id, request id).
+of its subagents under `<projects>/<slug>/<session-id>/subagents/` (older layout: `<projects>/<slug>/agent-*.jsonl`).
+Workflow inline model calls go to `<session-id>/subagents/model-calls/*.jsonl.record`. Each API reply is an
+`assistant` line with `message.usage`, or in a `.record` file an `attachment` line of type `model_call` with
+`came.usage`. This module reads only these fields: the message id, `requestId`, the model, the usage counts (input,
+output, cache write, cache read), `timestamp`, `sessionId`, `cwd`, `isSidechain` and `entrypoint`. It never keeps or
+prints message content. Streaming writes the same reply on several lines with the same message id and the same usage,
+and Claude Desktop keeps a copy of its transcripts in both the WSL and the Windows folder, so each reply is counted
+once per (message id, request id) across all folders. The seat comes from `entrypoint`, not from the folder.
 
 Other-workspace numbers are shown in the chat only and never written to a file, commit or inbox.
 """
@@ -99,10 +102,23 @@ def parse_ts(text: str | None) -> dt.datetime | None:
     return value if value.tzinfo else value.replace(tzinfo=dt.timezone.utc)
 
 
+# Seat of a reply: the record's `entrypoint` says which client wrote it. Claude Desktop also writes its transcripts
+# into the WSL folder, so the folder alone cannot tell the seat. Any other entrypoint (cli, sdk-cli, claude-vscode)
+# runs on the WSL login, the Team seat. A record without an entrypoint takes the seat of the folder it was found in.
+DESKTOP_ENTRYPOINTS = frozenset({"claude-desktop"})
+
+
+def seat_of(entrypoint: object, folder_seat: str) -> str:
+    if not entrypoint:
+        return folder_seat
+    return "desktop" if entrypoint in DESKTOP_ENTRYPOINTS else "cli"
+
+
 @dataclasses.dataclass
 class Reply:
     """One API reply: only counts and the metadata the report needs."""
 
+    seat: str
     session: str
     when: dt.datetime | None
     cwd: str
@@ -110,23 +126,31 @@ class Reply:
     tokens: dict[str, int]
 
 
+def _is_transcript(name: str) -> bool:
+    return name.endswith(".jsonl") or name.endswith(".jsonl.record")
+
+
 def transcript_files(root: Path, window: Window, session_prefix: str | None = None) -> list[Path]:
-    """Every *.jsonl under root; files modified before the window start are skipped without being opened."""
+    """Every *.jsonl and *.jsonl.record under root; files modified before the window start are not opened.
+
+    With a session prefix only that session's files are listed, plus old-layout `<slug>/agent-*.jsonl` subagent
+    files, whose records carry the parent session id (the caller filters replies on it).
+    """
     out: list[Path] = []
     floor = window.start.timestamp() if window.start is not None else None
     for dirpath, dirnames, filenames in os.walk(root):
-        if session_prefix:
-            rel = os.path.relpath(dirpath, root).split(os.sep)
+        rel = os.path.relpath(dirpath, root).split(os.sep)
+        if session_prefix and len(rel) >= 2 and rel[0] != "." and not rel[1].startswith(session_prefix):
             # depth 0 = projects, 1 = <slug>, 2+ = <slug>/<session-id>/...
-            if len(rel) >= 2 and rel[0] != "." and not rel[1].startswith(session_prefix):
-                dirnames[:] = []
-                continue
+            dirnames[:] = []
+            continue
+        slug_level = len(rel) == 1 and rel[0] != "."
         for name in filenames:
-            if not name.endswith(".jsonl"):
+            if not _is_transcript(name):
+                continue
+            if session_prefix and slug_level and not (name.startswith(session_prefix) or name.startswith("agent-")):
                 continue
             path = Path(dirpath) / name
-            if session_prefix and path.parent.parent == root and not name.startswith(session_prefix):
-                continue
             if floor is not None:
                 try:
                     if path.stat().st_mtime < floor:
@@ -137,10 +161,23 @@ def transcript_files(root: Path, window: Window, session_prefix: str | None = No
     return sorted(out)
 
 
-def read_replies(path: Path, window: Window, seen: set[tuple[str, str]]) -> list[Reply]:
-    """The deduplicated, non-synthetic replies of one transcript inside the window."""
-    in_subagents = "subagents" in path.parts
-    fallback_session = path.parent.parent.name if in_subagents else path.stem
+def _fallback_session(path: Path) -> str:
+    parts = path.parts
+    if "subagents" in parts:
+        idx = len(parts) - 1 - parts[::-1].index("subagents")
+        if idx > 0:
+            return parts[idx - 1]
+    return path.name.split(".", 1)[0]
+
+
+def read_replies(path: Path, window: Window, seen: set[tuple[str, str]], folder_seat: str = "cli") -> list[Reply]:
+    """The deduplicated, non-synthetic replies of one transcript inside the window.
+
+    Two line shapes carry usage: an `assistant` line (`message.usage`) and, in `*.jsonl.record` files of Workflow
+    inline model calls, an `attachment` line of type `model_call` whose `came` part holds `requestId` and `usage`.
+    """
+    in_subagents = "subagents" in path.parts or path.name.startswith("agent-")
+    fallback_session = _fallback_session(path)
     replies: list[Reply] = []
     try:
         fh = open(path, "rb", buffering=READ_BUFFER)
@@ -154,31 +191,40 @@ def read_replies(path: Path, window: Window, seen: set[tuple[str, str]]) -> list
                 rec = json.loads(raw)
             except ValueError:
                 continue
-            if not isinstance(rec, dict) or rec.get("type") != "assistant":
+            if not isinstance(rec, dict):
                 continue
-            msg = rec.get("message")
-            if not isinstance(msg, dict):
+            kind = rec.get("type")
+            if kind == "assistant":
+                msg = rec.get("message")
+                if not isinstance(msg, dict):
+                    continue
+                usage, model = msg.get("usage"), msg.get("model")
+                key = (str(msg.get("id") or ""), str(rec.get("requestId") or ""))
+            elif kind == "attachment":
+                att = rec.get("attachment")
+                came = att.get("came") if isinstance(att, dict) and att.get("type") == "model_call" else None
+                if not isinstance(came, dict):
+                    continue
+                usage, model = came.get("usage"), None
+                key = ("model_call", str(came.get("requestId") or ""))
+            else:
                 continue
-            usage = msg.get("usage")
-            model = msg.get("model")
-            mid = msg.get("id")
-            rid = rec.get("requestId") or ""
             when = parse_ts(rec.get("timestamp"))
             session = rec.get("sessionId") or fallback_session
             cwd = rec.get("cwd") or ""
             sidechain = bool(rec.get("isSidechain"))
-            del rec, msg  # nothing but the fields above is kept
+            seat = seat_of(rec.get("entrypoint"), folder_seat)
+            del rec  # nothing but the fields above is kept
             if not isinstance(usage, dict) or model == SYNTHETIC_MODEL:
                 continue
             if not window.contains(when):
                 continue
-            if mid:
-                key = (str(mid), str(rid))
+            if key[0] or key[1]:
                 if key in seen:
                     continue
                 seen.add(key)
             tokens = {f: _int(usage.get(k)) for f, k in USAGE_KEYS.items()}
-            replies.append(Reply(str(session), when, str(cwd), in_subagents or sidechain, tokens))
+            replies.append(Reply(seat, str(session), when, str(cwd), in_subagents or sidechain, tokens))
     return replies
 
 
@@ -188,15 +234,20 @@ def _int(value: object) -> int:
 
 @dataclasses.dataclass
 class SessionStat:
-    source: str
+    seat: str
     session: str
     group: str = ""
     start: dt.datetime | None = None
     end: dt.datetime | None = None
-    turns: int = 0
+    main_replies: int = 0
+    sub_replies: int = 0
     main: dict[str, int] = dataclasses.field(default_factory=lambda: dict.fromkeys(FIELDS, 0))
     sub: dict[str, int] = dataclasses.field(default_factory=lambda: dict.fromkeys(FIELDS, 0))
     first_cwd: tuple[tuple[bool, dt.datetime], str] | None = None
+
+    @property
+    def replies(self) -> int:
+        return self.main_replies + self.sub_replies
 
     @property
     def tokens(self) -> dict[str, int]:
@@ -207,8 +258,12 @@ class SessionStat:
         return sum(self.tokens.values())
 
     def add(self, reply: Reply) -> None:
-        self.turns += 1
-        bucket = self.sub if reply.subagent else self.main
+        if reply.subagent:
+            self.sub_replies += 1
+            bucket = self.sub
+        else:
+            self.main_replies += 1
+            bucket = self.main
         for f in FIELDS:
             bucket[f] += reply.tokens[f]
         if reply.when is not None:
@@ -220,17 +275,18 @@ class SessionStat:
             self.first_cwd = (rank, reply.cwd)
 
 
-def collect(sources: dict[str, list[Path]], window: Window, root: Path, session_prefix: str | None = None) -> list[SessionStat]:
-    """Session stats per source; replies are deduplicated within each source."""
+def collect(roots: dict[str, list[Path]], window: Window, root: Path, session_prefix: str | None = None) -> list[SessionStat]:
+    """Session stats per seat. `roots` maps a folder seat to its folders; one dedupe set spans all of them, because
+    Claude Desktop keeps the same transcript in the WSL folder and in its Windows folder."""
     stats: dict[tuple[str, str], SessionStat] = {}
-    for source, dirs in sources.items():
-        seen: set[tuple[str, str]] = set()
+    seen: set[tuple[str, str]] = set()
+    for folder_seat, dirs in roots.items():
         for base in dirs:
             for path in transcript_files(base, window, session_prefix):
-                for reply in read_replies(path, window, seen):
+                for reply in read_replies(path, window, seen, folder_seat):
                     if session_prefix and not reply.session.startswith(session_prefix):
                         continue
-                    stat = stats.setdefault((source, reply.session), SessionStat(source, reply.session))
+                    stat = stats.setdefault((reply.seat, reply.session), SessionStat(reply.seat, reply.session))
                     stat.add(reply)
     for stat in stats.values():
         stat.group = classify(stat.first_cwd[1] if stat.first_cwd else "", root)
@@ -266,12 +322,19 @@ def _cells(tokens: dict[str, int]) -> str:
     return "  ".join(f"{label} {human(tokens[f]):>6}" for f, label in zip(FIELDS, ("in", "out", "cw", "cr")))
 
 
-def report(stats: list[SessionStat], sources: list[str], multi_day: bool = False) -> list[str]:
-    """Per source and group: one line per session sorted by total, then a total line per group."""
+def _replies(main: int, sub: int) -> str:
+    return f"replies {main + sub:>4} ({main} main, {sub} sub)"
+
+
+def report(stats: list[SessionStat], seats: list[str], multi_day: bool = False, missing: frozenset[str] = frozenset()) -> list[str]:
+    """Per seat and group: one line per session sorted by total, then a total line per group."""
     lines: list[str] = []
-    for source in sources:
-        mine = [s for s in stats if s.source == source]
-        lines.append(f"== {SOURCE_LABELS[source]}: {len(mine)} session(s), total {human(sum(s.total for s in mine))}")
+    for seat in seats:
+        mine = [s for s in stats if s.seat == seat]
+        if not mine and seat in missing:
+            lines.append(f"== {SOURCE_LABELS[seat]}: n/a (no transcript folder)")
+            continue
+        lines.append(f"== {SOURCE_LABELS[seat]}: {len(mine)} session(s), total {human(sum(s.total for s in mine))}")
         groups = sorted({s.group for s in mine}, key=lambda g: (g != PERSONAL, g))
         for group in groups:
             rows = sorted((s for s in mine if s.group == group), key=lambda s: s.total, reverse=True)
@@ -279,13 +342,15 @@ def report(stats: list[SessionStat], sources: list[str], multi_day: bool = False
             for s in rows:
                 span = f"{_clock(s.start, multi_day)}-{_clock(s.end, multi_day)}"
                 lines.append(
-                    f"  {s.session[:8]}  {span:>{23 if multi_day else 11}}  turns {s.turns:>4}  {_cells(s.tokens)}"
-                    f"  total {human(s.total):>6}  (main {human(sum(s.main.values()))}, sub {human(sum(s.sub.values()))})"
+                    f"  {s.session[:8]}  {span:>{23 if multi_day else 11}}  {_replies(s.main_replies, s.sub_replies)}"
+                    f"  {_cells(s.tokens)}  total {human(s.total):>6}"
+                    f"  (main {human(sum(s.main.values()))}, sub {human(sum(s.sub.values()))})"
                 )
             main, sub = _sum(rows, "main"), _sum(rows, "sub")
             tot = {f: main[f] + sub[f] for f in FIELDS}
             lines.append(
-                f"  TOTAL {group}: {len(rows)} session(s), turns {sum(s.turns for s in rows)}  {_cells(tot)}"
+                f"  TOTAL {group}: {len(rows)} session(s), "
+                f"{_replies(sum(s.main_replies for s in rows), sum(s.sub_replies for s in rows))}  {_cells(tot)}"
                 f"  total {human(sum(tot.values()))}  (main {human(sum(main.values()))}, sub {human(sum(sub.values()))})"
             )
         if not mine:
@@ -294,15 +359,19 @@ def report(stats: list[SessionStat], sources: list[str], multi_day: bool = False
     return lines
 
 
-def summary_line(stats: list[SessionStat], sources: list[str], label: str) -> str:
-    """One line with the personal totals only, per source; no other group appears."""
+def summary_line(stats: list[SessionStat], seats: list[str], label: str, missing: frozenset[str] = frozenset()) -> str:
+    """One line with the personal totals only, per seat; no other group appears."""
     parts = []
-    for source in sources:
-        rows = [s for s in stats if s.source == source and s.group == PERSONAL]
+    for seat in seats:
+        if seat in missing and not any(s.seat == seat for s in stats):
+            parts.append(f"{SOURCE_LABELS[seat]} n/a")
+            continue
+        rows = [s for s in stats if s.seat == seat and s.group == PERSONAL]
         main, sub = _sum(rows, "main"), _sum(rows, "sub")
         tot = {f: main[f] + sub[f] for f in FIELDS}
+        n_main, n_sub = sum(s.main_replies for s in rows), sum(s.sub_replies for s in rows)
         parts.append(
-            f"{SOURCE_LABELS[source]} {len(rows)} session(s), {sum(s.turns for s in rows)} turns, "
+            f"{SOURCE_LABELS[seat]} {len(rows)} session(s), {n_main + n_sub} replies ({n_main} main, {n_sub} sub), "
             f"in {human(tot['input'])} out {human(tot['output'])} cw {human(tot['cache_write'])} "
             f"cr {human(tot['cache_read'])}, total {human(sum(tot.values()))} (sub {human(sum(sub.values()))})"
         )

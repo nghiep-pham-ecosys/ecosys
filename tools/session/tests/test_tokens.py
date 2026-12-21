@@ -20,12 +20,28 @@ ROOT = "/work/example-ws"
 
 
 def reply(mid, *, session="sess-aaaa1111", ts="2026-03-02T03:00:00Z", cwd=ROOT, model="claude-test-1",
-          inp=10, out=20, cw=30, cr=40, rid="req-1", sidechain=False):
+          inp=10, out=20, cw=30, cr=40, rid="req-1", sidechain=False, entrypoint=None):
     usage = {"input_tokens": inp, "output_tokens": out, "cache_creation_input_tokens": cw,
              "cache_read_input_tokens": cr}
-    return {"type": "assistant", "sessionId": session, "timestamp": ts, "cwd": cwd, "isSidechain": sidechain,
+    rec = {"type": "assistant", "sessionId": session, "timestamp": ts, "cwd": cwd, "isSidechain": sidechain,
             "requestId": rid, "message": {"id": mid, "model": model, "role": "assistant", "usage": usage,
                                           "content": [{"type": "text", "text": "SECRET-CONTENT Acme"}]}}
+    if entrypoint:
+        rec["entrypoint"] = entrypoint
+    return rec
+
+
+def model_call(rid, *, session="sess-aaaa1111", ts="2026-03-02T03:00:00Z", cwd=ROOT, out=7):
+    """The two attachment lines of a Workflow inline model call in a calls.jsonl.record file."""
+    base = {"type": "attachment", "sessionId": session, "timestamp": ts, "cwd": cwd, "isSidechain": True,
+            "entrypoint": "cli"}
+    sent = dict(base, attachment={"type": "model_call", "source": "compact",
+                                  "sent": {"model": "claude-test-1", "turns": [{"text": "SECRET-CONTENT"}]}})
+    came = dict(base, attachment={"type": "model_call", "source": "compact",
+                                  "came": {"requestId": rid, "stop_reason": "end_turn",
+                                           "usage": {"input_tokens": 1, "output_tokens": out,
+                                                     "cache_creation_input_tokens": 2, "cache_read_input_tokens": 3}}})
+    return [sent, came]
 
 
 def user_line(session="sess-aaaa1111"):
@@ -70,18 +86,18 @@ class DedupeAndModel(Fixture):
     def test_repeated_message_id_counts_once(self):
         self.write("slug/sess-aaaa1111.jsonl", [reply("m1"), reply("m1"), reply("m1"), user_line(), reply("m2")])
         [stat] = self.collect()
-        self.assertEqual(stat.turns, 2)
+        self.assertEqual(stat.replies, 2)
         self.assertEqual(stat.tokens, {"input": 20, "output": 40, "cache_write": 60, "cache_read": 80})
 
     def test_same_message_id_other_request_counts_again(self):
         self.write("slug/sess-aaaa1111.jsonl", [reply("m1", rid="r1"), reply("m1", rid="r2")])
         [stat] = self.collect()
-        self.assertEqual(stat.turns, 2)
+        self.assertEqual(stat.replies, 2)
 
     def test_synthetic_model_skipped(self):
         self.write("slug/sess-aaaa1111.jsonl", [reply("m1"), reply("m2", model="<synthetic>", out=999)])
         [stat] = self.collect()
-        self.assertEqual(stat.turns, 1)
+        self.assertEqual(stat.replies, 1)
         self.assertEqual(stat.tokens["output"], 20)
 
 
@@ -91,7 +107,7 @@ class SubagentSplit(Fixture):
         self.write("slug/sess-aaaa1111/subagents/agent-x.jsonl",
                    [reply("s1", cwd=ROOT + "/.tmp-session/wt/S1-lane", sidechain=True, out=100)])
         [stat] = self.collect()
-        self.assertEqual(stat.turns, 2)
+        self.assertEqual(stat.replies, 2)
         self.assertEqual(stat.main["output"], 20)
         self.assertEqual(stat.sub["output"], 100)
         self.assertEqual(stat.group, tl.PERSONAL)
@@ -140,14 +156,14 @@ class Window(Fixture):
             reply("late", ts="2026-03-02T17:00:00Z"),
         ])
         [stat] = self.collect()
-        self.assertEqual(stat.turns, 2)
+        self.assertEqual(stat.replies, 2)
         self.assertEqual(stat.start.astimezone(tl.VN_TZ).strftime("%H:%M"), "00:00")
         self.assertEqual(stat.end.astimezone(tl.VN_TZ).strftime("%H:%M"), "23:59")
 
     def test_days_widen_the_window(self):
         self.write("slug/sess-aaaa1111.jsonl", [reply("a", ts="2026-02-28T03:00:00Z"), reply("b")])
         [stat] = self.collect(window=tl.day_window(DAY, 3))
-        self.assertEqual(stat.turns, 2)
+        self.assertEqual(stat.replies, 2)
 
     def test_old_mtime_file_not_opened(self):
         old = dt.datetime(2026, 2, 1, tzinfo=dt.timezone.utc).timestamp()
@@ -166,7 +182,58 @@ class Window(Fixture):
         files = tl.transcript_files(self.projects, tl.Window(None, None), "sess-bbbb")
         self.assertEqual(sorted(p.name for p in files), ["agent-z.jsonl", "sess-bbbb2222.jsonl"])
         [stat] = self.collect(window=tl.Window(None, None), session="sess-bbbb")
-        self.assertEqual(stat.turns, 2)
+        self.assertEqual(stat.replies, 2)
+
+
+class Seats(Fixture):
+    def both_roots(self):
+        return {"cli": [self.projects], "desktop": [self.desktop]}
+
+    def test_desktop_copy_in_both_roots_counts_once_under_entrypoint_seat(self):
+        records = [reply("m1", entrypoint="claude-desktop"), reply("m2", entrypoint="claude-desktop")]
+        self.write("-work-example-ws/sess-aaaa1111.jsonl", records)
+        self.write("ssh-0000/sess-aaaa1111.jsonl", records, base=self.desktop)
+        [stat] = self.collect(sources=self.both_roots())
+        self.assertEqual((stat.seat, stat.replies), ("desktop", 2))
+
+    def test_entrypoint_beats_folder(self):
+        self.write("ssh-0000/sess-aaaa1111.jsonl", [reply("m1", entrypoint="sdk-cli")], base=self.desktop)
+        self.write("slug/sess-bbbb2222.jsonl", [reply("m2", session="sess-bbbb2222", entrypoint="claude-vscode")])
+        self.write("slug/sess-cccc3333.jsonl", [reply("m3", session="sess-cccc3333", entrypoint="claude-desktop")])
+        seats = {s.session: s.seat for s in self.collect(sources=self.both_roots())}
+        self.assertEqual(seats, {"sess-aaaa1111": "cli", "sess-bbbb2222": "cli", "sess-cccc3333": "desktop"})
+
+    def test_no_entrypoint_takes_folder_seat(self):
+        self.write("slug/sess-aaaa1111.jsonl", [reply("m1")])
+        self.write("ssh-0000/sess-bbbb2222.jsonl", [reply("m2", session="sess-bbbb2222")], base=self.desktop)
+        seats = {s.session: s.seat for s in self.collect(sources=self.both_roots())}
+        self.assertEqual(seats, {"sess-aaaa1111": "cli", "sess-bbbb2222": "desktop"})
+
+
+class OtherFiles(Fixture):
+    def test_old_layout_agent_file_kept_with_session_prefix(self):
+        self.write("slug/sess-aaaa1111.jsonl", [reply("m1")])
+        self.write("slug/agent-1234abcd.jsonl", [reply("a1", sidechain=True, out=50)])
+        self.write("slug/agent-5678ef00.jsonl", [reply("a2", session="sess-bbbb2222", sidechain=True)])
+        [stat] = self.collect(window=tl.Window(None, None), session="sess-aaaa")
+        self.assertEqual((stat.main_replies, stat.sub_replies), (1, 1))
+        self.assertEqual(stat.sub["output"], 50)
+
+    def test_model_call_record_counted_as_sub(self):
+        self.write("slug/sess-aaaa1111.jsonl", [reply("m1")])
+        self.write("slug/sess-aaaa1111/subagents/model-calls/calls.jsonl.record",
+                   model_call("req-x") + model_call("req-x") + model_call("req-y", out=3))
+        [stat] = self.collect()
+        self.assertEqual((stat.main_replies, stat.sub_replies), (1, 2))
+        self.assertEqual(stat.sub, {"input": 2, "output": 10, "cache_write": 4, "cache_read": 6})
+
+    def test_record_without_session_id_uses_session_folder(self):
+        lines = model_call("req-z")
+        for line in lines:
+            del line["sessionId"]
+        self.write("slug/sess-dddd4444/subagents/model-calls/calls.jsonl.record", lines)
+        [stat] = self.collect()
+        self.assertEqual(stat.session, "sess-dddd4444")
 
 
 class Output(Fixture):
@@ -192,7 +259,7 @@ class Output(Fixture):
         self.assertIn("== Desktop (Pro): 1 session(s)", out)
         self.assertIn("-- personal", out)
         self.assertIn("-- other: acme-app", out)
-        self.assertIn("TOTAL personal: 1 session(s), turns 2", out)
+        self.assertIn("TOTAL personal: 1 session(s), replies    2 (1 main, 1 sub)", out)
         self.assertIn("out  2.50M", out)
         self.assertIn("sub 1.26k", out)  # 10 + 20 + 30 + 1,200
         self.assertNotIn("SECRET-CONTENT", out)
@@ -201,8 +268,8 @@ class Output(Fixture):
     def test_summary_line_has_no_other_group(self):
         out = self.run_tool("--date", "2026-03-02", "--summary-line")
         self.assertEqual(len(out.strip().splitlines()), 1)
-        self.assertTrue(out.startswith("tokens 2026-03-02 personal: Team (CLI) 1 session(s), 2 turns"), out)
-        self.assertIn("Desktop (Pro) 1 session(s), 1 turns", out)
+        self.assertTrue(out.startswith("tokens 2026-03-02 personal: Team (CLI) 1 session(s), 2 replies (1 main, 1 sub)"), out)
+        self.assertIn("Desktop (Pro) 1 session(s), 1 replies (1 main, 0 sub)", out)
         self.assertNotIn("other", out)
         self.assertNotIn("acme", out)
 
@@ -213,7 +280,15 @@ class Output(Fixture):
 
     def test_session_without_date_ignores_window(self):
         out = self.run_tool("--session", "sess-aaaa", "--summary-line")
-        self.assertIn("tokens session sess-aaaa personal: Team (CLI) 1 session(s), 2 turns", out)
+        self.assertIn("tokens session sess-aaaa personal: Team (CLI) 1 session(s), 2 replies", out)
+
+    def test_missing_desktop_folder_prints_na(self):
+        cmd = [sys.executable, str(TOKENS), "--root", ROOT, "--home", str(self.base / "home"),
+               "--desktop-glob", str(self.base / "nowhere" / "*"), "--date", "2026-03-02"]
+        out = subprocess.run([*cmd, "--summary-line"], capture_output=True, text=True, timeout=60).stdout
+        self.assertIn("; Desktop (Pro) n/a", out)
+        full = subprocess.run(cmd, capture_output=True, text=True, timeout=60).stdout
+        self.assertIn("== Desktop (Pro): n/a (no transcript folder)", full)
 
     def test_bad_date_exits_2(self):
         res = subprocess.run([sys.executable, str(TOKENS), "--date", "02/03/2026"], capture_output=True, text=True)
