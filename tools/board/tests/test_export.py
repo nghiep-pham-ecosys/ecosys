@@ -1,5 +1,7 @@
 import datetime as dt
 import json
+import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -64,6 +66,74 @@ class RenderTest(unittest.TestCase):
         self.assertNotIn("## ", text)
 
 
+class GhEnvTest(unittest.TestCase):
+    def test_drops_token_vars_and_keeps_the_rest(self):
+        env = {"PATH": "/usr/bin", "HOME": "/home/example", "GH_TOKEN": "fake-1", "GITHUB_TOKEN": "fake-2"}
+        self.assertEqual(bl.gh_env(env), {"PATH": "/usr/bin", "HOME": "/home/example"})
+
+    def test_does_not_change_the_input(self):
+        env = {"GH_TOKEN": "fake-1"}
+        bl.gh_env(env)
+        self.assertEqual(env, {"GH_TOKEN": "fake-1"})
+
+
+# A stand-in for gh: records which token variables it saw, then prints the JSON in FAKE_GH_OUT.
+FAKE_GH = """#!/usr/bin/env python3
+import json, os, sys
+seen = [k for k in ("GH_TOKEN", "GITHUB_TOKEN") if k in os.environ]
+with open(os.environ["FAKE_GH_LOG"], "w", encoding="utf-8") as fh:
+    json.dump({"argv": sys.argv[1:], "tokens": seen}, fh)
+with open(os.environ["FAKE_GH_OUT"], encoding="utf-8") as fh:
+    sys.stdout.write(fh.read())
+"""
+
+
+class FakeGhTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        bindir = self.tmp / "bin"
+        bindir.mkdir()
+        gh = bindir / "gh"
+        gh.write_text(FAKE_GH, encoding="utf-8")
+        gh.chmod(0o755)
+        self.log = self.tmp / "gh-log.json"
+        self.answer = self.tmp / "gh-out.json"
+        self.env = dict(os.environ, PATH=f"{bindir}{os.pathsep}{os.environ.get('PATH', '')}",
+                        FAKE_GH_LOG=str(self.log), FAKE_GH_OUT=str(self.answer),
+                        GH_TOKEN="fake-session-token", GITHUB_TOKEN="fake-ci-token")
+
+    def run_cli(self, *args):
+        return subprocess.run([sys.executable, str(EXPORT), *args], capture_output=True, text=True,
+                              check=False, env=self.env)
+
+    def test_gh_runs_without_token_vars(self):
+        self.answer.write_text(json.dumps({"items": ITEMS, "totalCount": 4}), encoding="utf-8")
+        proc = self.run_cli("--stdout", "--owner", "acme")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertIn("4 items:", proc.stdout)
+        log = json.loads(self.log.read_text(encoding="utf-8"))
+        self.assertEqual(log["tokens"], [])
+        self.assertEqual(log["argv"][:2], ["project", "item-list"])
+
+    def test_zero_items_from_gh_fail_with_auth_hint_and_keep_the_file(self):
+        self.answer.write_text(json.dumps({"items": [], "totalCount": 0}), encoding="utf-8")
+        out = self.tmp / "board.md"
+        out.write_text("snapshot: old\n", encoding="utf-8")
+        proc = self.run_cli("--out", str(out), "--owner", "acme")
+        self.assertEqual(proc.returncode, 1)
+        self.assertIn("0 items", proc.stderr)
+        self.assertIn("gh auth status", proc.stderr)
+        self.assertIn("project", proc.stderr)
+        self.assertEqual(out.read_text(encoding="utf-8"), "snapshot: old\n")
+
+    def test_zero_items_from_gh_fail_with_stdout_too(self):
+        self.answer.write_text(json.dumps({"items": []}), encoding="utf-8")
+        proc = self.run_cli("--stdout", "--owner", "acme")
+        self.assertEqual(proc.returncode, 1)
+        self.assertEqual(proc.stdout, "")
+
+
 class CliTest(unittest.TestCase):
     def run_cli(self, *args):
         return subprocess.run([sys.executable, str(EXPORT), *args], capture_output=True, text=True, check=False)
@@ -84,6 +154,14 @@ class CliTest(unittest.TestCase):
             proc = self.run_cli("--input", str(src), "--stdout")
             self.assertEqual(proc.returncode, 1)
             self.assertIn("only 4 of 9", proc.stderr)
+
+    def test_empty_input_file_is_allowed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            src = Path(tmp) / "items.json"
+            src.write_text(json.dumps({"items": []}), encoding="utf-8")
+            proc = self.run_cli("--input", str(src), "--stdout")
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertIn("0 items.", proc.stdout)
 
     def test_missing_out_folder_is_an_error(self):
         with tempfile.TemporaryDirectory() as tmp:
