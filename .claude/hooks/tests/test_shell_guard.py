@@ -252,7 +252,10 @@ class GhTokenTest(ShellGuardBase):
                     "tools/ship/stack-merge --repo example-org/acme 3 4 2>&1 | tail -1",
                     "tools/board/export --stdout", "just board-export", "tools/ws/status --strict",
                     "tools/ws/sync", "tools/ws/clean --fetch --yes", "just ws-status", "just ws-sync",
-                    "just ws-clean --fetch"):
+                    "just ws-clean --fetch",
+                    # Any path that ends in tools/ship/merge passes too: the rule no longer looks at the
+                    # merge tools at all, so a copy elsewhere is not checked for the token either.
+                    "/tmp/x/tools/ship/merge 7"):
             for env in (self.TOKEN, both):
                 with self.subTest(cmd=cmd, env=sorted(env)):
                     self.assertAllowed(self.bash(cmd, env=env))

@@ -789,7 +789,7 @@ class CiColumnTests(GitSandbox):
         self._fake_gh(
             'if [ -n "$GH_TOKEN$GITHUB_TOKEN" ]; then echo "token leaked" >&2; exit 9; fi\n'
             'case "$*" in\n'
-            '  "pr list"*) echo "[]" ;;\n'
+            '  "pr list"*) echo "[]"; exit 0 ;;\n'
             '  *"run list"*"--branch main"*) ;;\n'
             '  *"run list"*) echo "wrong branch: $*" >&2; exit 8 ;;\n'
             '  *) echo "[]"; exit 0 ;;\n'
@@ -845,8 +845,9 @@ class CiColumnTests(GitSandbox):
         lines = proc.stdout.splitlines()
         self.assertEqual(lines[0].split()[:7], ["REPO", "PATH", "BRANCH", "DIRTY", "AHEAD/BEHIND", "PRS", "CI"])
         row = {l.split()[0]: l for l in lines[1:5]}
-        self.assertRegex(row["alpha"], r"\s(\?|0)\s+success \d+[mhd] \(ci\)")
-        self.assertRegex(row["beta"], r"failure \d+[mhd] \(ci\)")
+        # PRS is 0, not '?': open_pr_count also runs gh without the token variables (ecosys#172).
+        self.assertRegex(row["alpha"], r"\s0\s+success \d+[mhd] \(ci\)")
+        self.assertRegex(row["beta"], r"\s0\s+failure \d+[mhd] \(ci\)")
         self.assertRegex(row["gamma"], r"\bnone\s+missing$")
         self.assertRegex(row["epsilon"], r"\?\s+missing$")
 

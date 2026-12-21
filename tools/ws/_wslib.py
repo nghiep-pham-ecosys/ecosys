@@ -692,11 +692,6 @@ def format_status_table(statuses: list[RepoStatus], ci: list[str] | None = None)
 
 CI_UNKNOWN = "?"
 CI_NONE = "none"
-CI_TOKEN_VARS = ("GH_TOKEN", "GITHUB_TOKEN")  # a session token can override the gh login
-
-
-def _ci_env() -> dict:
-    return {k: v for k, v in os.environ.items() if k not in CI_TOKEN_VARS}
 
 
 def format_age(seconds: float) -> str:
@@ -733,7 +728,7 @@ def last_main_run(org: str, name: str, branch: str, *, timeout: int = 30, now=No
     cmd = ["gh", "run", "list", "--repo", f"{org}/{name}", "--branch", branch, "-L", "1",
            "--json", "conclusion,status,createdAt,workflowName"]
     try:
-        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, env=_ci_env())
+        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, env=gh_env())
         if proc.returncode != 0:
             return CI_UNKNOWN
         data = json.loads(proc.stdout or "[]")
