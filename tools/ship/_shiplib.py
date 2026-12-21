@@ -13,7 +13,9 @@ private repos skip those checks (ecosys#142).
 The required checks come from --require, else from `required_checks` in
 repos.yaml, else DEFAULT_REQUIRED. With wait=True the tool polls while the only
 blockers are pending or missing checks, instead of refusing at once. A pending
-check whose workflow run has already completed gets a `gh run rerun` hint.
+check whose workflow run has already completed gets a `gh run rerun` hint; with
+wait=True it stops the wait once it stays so for STALE_GRACE_SECONDS. Every
+output line is flushed at once, so a wait sent to a file shows its progress.
 
 Stdlib only here (_provenance.py reads repos.yaml with PyYAML). The gh runner,
 the sleep function and the visibility lookup are parameters so tests can
@@ -40,6 +42,9 @@ DEFAULT_REQUIRED = ("ci-result", "pr-title")
 DEFAULT_WAIT_SECONDS = 20.0
 DEFAULT_WAIT_TIMEOUT = 1800.0  # --wait gives up after 30 min
 DEFAULT_POLL_SECONDS = 30.0
+# With --wait, a check that stays pending this long after its workflow run
+# completed stops the wait with the rerun command (ecosys#160).
+STALE_GRACE_SECONDS = 120.0
 # A claude.ai link (a session URL) never reaches a public repo (spec §10.2).
 # A path after the domain, or a bare URL with a scheme (any subdomain); the
 # word alone in plain text ("claude.ai here") is allowed.
@@ -280,14 +285,35 @@ def squash_message_setting(runner: Runner, repo: str) -> str:
     return str(data.get("squash_merge_commit_message") or "COMMIT_MESSAGES").upper()
 
 
-def stale_hints(runner: Runner, repo: str, checks: Sequence[Check]) -> list[str]:
-    """For each pending check whose workflow run already completed, a rerun hint.
+@dataclass(frozen=True)
+class StaleRun:
+    """A pending check whose workflow run has already completed."""
+
+    check: Check
+    run_id: str
+    conclusion: str
+
+    def hint(self, repo: str) -> str:
+        return (
+            f"check {self.check.label} still shows {self.check.raw} but its run {self.run_id} "
+            f"completed ({self.conclusion}); GitHub did not refresh the check. If it stays so "
+            f"for {STALE_GRACE_SECONDS / 60:g} min, run: {rerun_command(self.run_id, repo)} and merge again"
+        )
+
+
+def rerun_command(run_id: str, repo: str) -> str:
+    return f"gh run rerun {run_id} --repo {repo}"
+
+
+def stale_runs(runner: Runner, repo: str, checks: Sequence[Check]) -> list[StaleRun]:
+    """The pending checks whose workflow run already completed, one per run.
 
     GitHub sometimes leaves a check run in_progress after its run finished
     (lessons "Rerun a workflow whose check stays pending" and "A check run can
-    stay in_progress"); only a rerun refreshes it. A failed lookup gives no hint.
+    stay in_progress"); only a rerun refreshes it. A failed lookup counts as
+    not stale.
     """
-    hints = []
+    found = []
     seen: set[str] = set()
     for check in checks:
         run_id = check.run_id
@@ -302,13 +328,13 @@ def stale_hints(runner: Runner, repo: str, checks: Sequence[Check]) -> list[str]
             continue
         if str(data.get("status") or "").lower() != "completed":
             continue
-        conclusion = str(data.get("conclusion") or "?").lower()
-        hints.append(
-            f"check {check.label} still shows {check.raw} but its run {run_id} completed "
-            f"({conclusion}); GitHub did not refresh the check. If it stays so for 2 min, run: "
-            f"gh run rerun {run_id} --repo {repo} and merge again"
-        )
-    return hints
+        found.append(StaleRun(check, run_id, str(data.get("conclusion") or "?").lower()))
+    return found
+
+
+def stale_hints(runner: Runner, repo: str, checks: Sequence[Check]) -> list[str]:
+    """For each pending check whose workflow run already completed, a rerun hint."""
+    return [s.hint(repo) for s in stale_runs(runner, repo, checks)]
 
 
 def _gh_json(runner: Runner, args: Sequence[str]) -> dict:
@@ -397,15 +423,18 @@ def merge(
 
     required=None reads the repo's required checks from repos.yaml. wait=True
     polls every poll_seconds, up to timeout seconds, while the only blockers
-    are ones that waiting can clear (pending or missing checks).
+    are ones that waiting can clear (pending or missing checks). A pending check
+    whose run completed STALE_GRACE_SECONDS ago or more stops the wait.
     """
     stream = out or sys.stdout
 
+    # flush=True: stdout to a file or pipe is block-buffered, and a --wait run
+    # would show nothing until it ends (ecosys#160).
     def say(line: str) -> None:
-        print(f"merge: {line}", file=stream)
+        print(f"merge: {line}", file=stream, flush=True)
 
     def verdict(word: str, target: str, detail: str) -> None:
-        print(f"VERDICT: {word} {target}: {detail}", file=stream)
+        print(f"VERDICT: {word} {target}: {detail}", file=stream, flush=True)
 
     target = f"{repo or '?'}#{number}"
     squash_setting: list[str] = []  # looked up once, only when a commit has a link
@@ -470,6 +499,35 @@ def merge(
             sleep(poll_seconds)
             return True
 
+        stale_since: dict[str, float] = {}  # run id -> when it was first seen stale
+
+        def stale_stop(a: Assessment) -> int | None:
+            """With --wait: refuse when a stale check outlived the grace time."""
+            if not wait:
+                return None
+            pending = a.pending()
+            found = stale_runs(runner, repo, pending) if pending else []
+            now = clock()
+            ids = {s.run_id for s in found}
+            for run_id in list(stale_since):
+                if run_id not in ids:
+                    del stale_since[run_id]
+            for s in found:
+                if s.run_id not in stale_since:
+                    stale_since[s.run_id] = now
+                    say("hint: " + s.hint(repo))
+            old = [s for s in found if now - stale_since[s.run_id] >= STALE_GRACE_SECONDS]
+            if not old:
+                return None
+            detail = "; ".join(
+                f"check {s.check.label} still shows {s.check.raw} {now - stale_since[s.run_id]:.0f} s "
+                f"after its run {s.run_id} completed ({s.conclusion}); run: "
+                f"{rerun_command(s.run_id, repo)} and merge again"
+                for s in old
+            )
+            verdict("REFUSED", target, "stale check, stopped waiting: " + detail)
+            return EXIT_REFUSED
+
         def timed_out(a: Assessment) -> str:
             if wait and a.can_wait() and clock() >= deadline:
                 return f"gave up after {timeout:g} s of waiting: "
@@ -494,8 +552,12 @@ def merge(
                 if link:
                     first.reasons.append(link)
             if first.reasons:
-                if first.can_wait() and keep_waiting(first, "; ".join(first.reasons)):
-                    continue
+                if first.can_wait():
+                    stop = stale_stop(first)
+                    if stop is not None:
+                        return stop
+                    if keep_waiting(first, "; ".join(first.reasons)):
+                        continue
                 return refuse(timed_out(first), first)
             say(
                 f"read 1: {target} head {first.sha[:7]}, {len(first.checks)} checks green; "
@@ -512,8 +574,12 @@ def merge(
                 )
                 return EXIT_REFUSED
             if second.reasons:
-                if second.can_wait() and keep_waiting(second, "read 2: " + "; ".join(second.reasons)):
-                    continue
+                if second.can_wait():
+                    stop = stale_stop(second)
+                    if stop is not None:
+                        return stop
+                    if keep_waiting(second, "read 2: " + "; ".join(second.reasons)):
+                        continue
                 return refuse("read 2: " + timed_out(second), second)
             if second.fingerprint() != first.fingerprint():
                 change = "checks changed between reads: " + diff_checks(first, second)

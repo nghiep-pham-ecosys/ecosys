@@ -14,6 +14,7 @@ import sys
 import tempfile
 import textwrap
 import unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SHIP = os.path.dirname(HERE)
@@ -383,6 +384,28 @@ class FakeClock:
         self.now += seconds
 
 
+class FlushProbe(io.StringIO):
+    """A stream that notes what was written between flushes."""
+
+    def __init__(self):
+        super().__init__()
+        self.pending = ""  # written since the last flush
+        self.chunks = []  # the text each flush pushed out
+        self.late = []  # complete lines still unflushed when more text came
+
+    def write(self, text):
+        if "\n" in self.pending:
+            self.late.append(self.pending)
+        self.pending += text
+        return super().write(text)
+
+    def flush(self):
+        if self.pending:
+            self.chunks.append(self.pending)
+            self.pending = ""
+        super().flush()
+
+
 def pending_run(name, run_id="123", workflow="ci"):
     entry = run(name, status="IN_PROGRESS", workflow=workflow)
     entry["detailsUrl"] = f"https://github.com/acme/demo/actions/runs/{run_id}/job/9"
@@ -582,6 +605,81 @@ class GuardTest(unittest.TestCase):
         self.assertEqual(code, lib.EXIT_REFUSED)
         self.assertIn("gave up after 60 s", text)
         self.assertIn("gh run rerun 77 --repo acme/demo", text)
+
+    # --- stale check stops --wait (ecosys#160) ----------------------------
+
+    def stale_gh(self, views=None, runs=None):
+        views = views or [pr(statusCheckRollup=green() + [pending_run("yaml", run_id="77")])]
+        return FakeGh(views, runs=runs or {"77": {"status": "completed", "conclusion": "success"}})
+
+    def test_wait_stops_on_a_stale_check_after_the_grace(self):
+        code, gh, clock, text = self.go([], gh=self.stale_gh(), wait=True, poll_seconds=30)
+        self.assertEqual(code, lib.EXIT_REFUSED, text)
+        self.assertEqual(clock.sleeps, [30, 30, 30, 30], "stops after 120 s, not the 1800 s timeout")
+        self.assertIn("VERDICT: REFUSED acme/demo#7: stale check, stopped waiting: "
+                      "check ci / yaml still shows IN_PROGRESS 120 s after its run 77 completed "
+                      "(success); run: gh run rerun 77 --repo acme/demo and merge again", text)
+        self.assertNotIn("gave up", text)
+        self.assertEqual(text.count("merge: hint: "), 1, "the hint is printed once, when first seen")
+        self.assertEqual(gh.merge_calls, [])
+
+    def test_stale_grace_is_a_module_constant(self):
+        with mock.patch.object(lib, "STALE_GRACE_SECONDS", 60.0):
+            code, _, clock, text = self.go([], gh=self.stale_gh(), wait=True, poll_seconds=30)
+        self.assertEqual(code, lib.EXIT_REFUSED, text)
+        self.assertEqual(clock.sleeps, [30, 30])
+        self.assertIn("If it stays so for 1 min", text)
+        self.assertIn("gh run rerun 77 --repo acme/demo", text)
+
+    def test_stale_check_that_refreshes_in_time_is_merged(self):
+        stale = pr(statusCheckRollup=green() + [pending_run("yaml", run_id="77")])
+        done = pr(statusCheckRollup=green() + [run("yaml")])
+        gh = self.stale_gh(views=[stale, stale, done, done])
+        code, gh, clock, text = self.go([], gh=gh, wait=True, poll_seconds=30)
+        self.assertEqual(code, lib.EXIT_OK, text)
+        self.assertEqual(clock.sleeps, [30, 30, 20.0])
+        self.assertEqual(len(gh.merge_calls), 1)
+
+    def test_stale_time_restarts_when_the_check_is_not_stale(self):
+        stale = pr(statusCheckRollup=green() + [pending_run("yaml", run_id="77")])
+        rerun = pr(statusCheckRollup=green() + [pending_run("yaml", run_id="88")])
+        gh = self.stale_gh(views=[stale, stale, stale, rerun, stale],
+                           runs={"77": {"status": "completed", "conclusion": "success"},
+                                 "88": {"status": "in_progress", "conclusion": ""}})
+        code, _, clock, text = self.go([], gh=gh, wait=True, poll_seconds=30)
+        self.assertEqual(code, lib.EXIT_REFUSED, text)
+        # stale at 0, 30, 60 s; running at 90 s; stale again from 120 s, stop at 240 s
+        self.assertEqual(clock.sleeps, [30] * 8)
+        self.assertIn("still shows IN_PROGRESS 120 s after its run 77 completed", text)
+
+    def test_running_check_does_not_stop_the_wait(self):
+        gh = self.stale_gh(runs={"77": {"status": "in_progress", "conclusion": ""}})
+        code, _, clock, text = self.go([], gh=gh, wait=True, timeout=300, poll_seconds=30)
+        self.assertEqual(code, lib.EXIT_REFUSED, text)
+        self.assertIn("gave up after 300 s", text)
+        self.assertNotIn("stale check", text)
+
+    # --- output is flushed line by line (ecosys#160) -----------------------
+
+    def test_every_output_line_is_flushed_when_printed(self):
+        probe = FlushProbe()
+        busy = green() + [pending_run("yaml", run_id="77")]
+        views = [pr(statusCheckRollup=busy), pr(), pr()]
+        gh = FakeGh(views, runs={"77": {"status": "completed", "conclusion": "success"}})
+        clock = FakeClock()
+        code = lib.merge(7, repo=REPO, runner=gh, sleep=clock.sleep, clock=clock, out=probe,
+                         wait=True, poll_seconds=30,
+                         visibility=lambda repo: prov.Visibility(prov.PUBLIC, "public in a test"),
+                         required_lookup=lambda repo: prov.RequiredChecks(None, "none in a test"))
+        text = probe.getvalue()
+        self.assertEqual(code, lib.EXIT_OK, text)
+        self.assertEqual(probe.late, [], "a full line sat in the buffer before the next write")
+        self.assertEqual(probe.pending, "", "the last line was not flushed")
+        lines = text.splitlines(keepends=True)
+        self.assertGreaterEqual(len(lines), 6)
+        self.assertEqual(probe.chunks, lines, "one flush per printed line")
+        self.assertTrue(any(c.startswith("merge: waiting: ") for c in probe.chunks))
+        self.assertTrue(probe.chunks[-1].startswith("VERDICT: MERGED"))
 
     # --- claude.ai links (L30, L57, L109) --------------------------------
 

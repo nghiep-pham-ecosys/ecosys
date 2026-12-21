@@ -103,9 +103,12 @@ Run `tools/ship/merge --help` for its arguments. If it refuses, fix the cause; n
   `tools/ship/merge <n> --repo <org>/<repo> --wait`. While the only blockers are pending checks, missing checks or
   mergeability not yet computed, it looks again instead of refusing; anything else (red, draft, conflict,
   provenance, a link) refuses at once. A check that appears between the two reads sends it back to waiting.
-- **Stale check:** when a check stays pending but its workflow run has completed, the refusal prints
-  `hint: ... gh run rerun <id> --repo <org>/<repo>`. If the check still shows pending 2 min later, run that command
-  and merge again.
+- **Stale check:** when a check stays pending but its workflow run has completed, the tool prints
+  `hint: ... gh run rerun <id> --repo <org>/<repo>`. With `--wait` it stops after the check stays so for 2 min and
+  refuses with that command in the `VERDICT:` line; without `--wait`, run it if the check still shows pending 2 min
+  later. Then merge again.
+- Every `merge:` and `VERDICT:` line is flushed as it is printed, so a `--wait` run sent to a log file shows its
+  progress live (no `python3 -u` needed).
 - Read the `VERDICT:` line or the exit code; never pipe the tool into `tail` or `head` before a cleanup step.
 
 **A PR stack** (each PR based on the branch of the one before it) is merged with
