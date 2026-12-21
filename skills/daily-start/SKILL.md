@@ -43,7 +43,8 @@ the first Chrome step of the day, and add a recipe there when a step took more t
 
 **Start with `just morning`** (ecosys#176), in parallel with the connector calls its `kết nối:` line names (and, on
 the Pro seat, the Chrome steps its `Chrome:` line names). It writes the local detail to
-`.tmp-session/morning-YYYY-MM-DD.md` and keeps any text below its block, so add the connector results there. A
+`.tmp-session/morning-YYYY-MM-DD.md` and keeps any text below its block, so add the connector results there, except
+section 5 (day job), which stays in the session chat only and is never written to any file. A
 line that says `n/a` names the missing tool or file: run that source by hand or report it as *unverified*. Then write
 one short block per section, in this order:
 
