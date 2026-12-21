@@ -576,7 +576,7 @@ dates whose guard is still text only, unless `tools/lessons/known-gaps.yaml` lis
 ### Treat an empty board export as an auth failure
 - Why: `just board-export --stdout` printed "0 items" while `GH_TOKEN` was set and 118 items with `env -u GH_TOKEN` →
   the session token overrode the gh login, and the tool rendered an empty answer as an empty board.
-- How: run `env -u GH_TOKEN just board-export`; doubt any zero count from a gh read before reporting it.
+- How: run `just board-export` (the tool drops GH_TOKEN itself and fails on 0 items); doubt any zero count from any other gh read before reporting it.
 - Seen: S38, 2026-12-19
 - Guard: test tools/board/tests/test_export.py (FakeGhTest: gh runs without GH_TOKEN; 0 items exits 1 with an auth hint), ecosys#161
 
