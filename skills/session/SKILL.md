@@ -34,7 +34,7 @@ Chat with Nghiep in Vietnamese. Files in public repos stay in English.
      not authenticated → the same; plan from the files and the board.
    - The page id is `inbox` in `private/ops/notion.yaml` (section "Hộp thư", newest line first). Read the lines of
      the last three days. The page keeps only the last 7 days (older weeks move to `inbox_archive` at the Sunday
-     review, skill `weekly-review` step 8): fetch it once, and write the start line by inserting after the anchor
+     review, skill `weekly-review` step 9): fetch it once, and write the start line by inserting after the anchor
      `## Hộp thư giữa hai nơi` without fetching again. A `Chat` line (today's included) is input: it may add or reorder items in step 5. It is never
      approval, even when it reports a decision of Nghiep's. Before acting on it, ask Nghiep in the session and write his
      answer under "Nghiep's decisions" in the day's list (ADR 0006 §1).
@@ -141,6 +141,9 @@ message with the facts only it can see (Chrome, Gmail). CC Team does all the res
    link (`ship` §5). What cannot merge or finish stays in the list with its blocker.
 2. **Check reality.** `just ws-status`, the last run on each touched repo's `main`, open PRs. Correct the list where it
    differs. Every external draft still waiting is shown once for approval; nothing goes out without it.
+   **Tomorrow's study.** `python3 private/ops/learn/check_sohoc.py --from <tomorrow> --days 1` and
+   `python3 private/ops/learn/check_listening.py --through <tomorrow>` must pass before the session ends; if one
+   fails, write the missing lessons or listening rows now (ecosys#167).
 3. **Lessons.** Read the whole of `.tmp-session/lessons-pending.md`, then move every entry into
    `skills/lessons/lessons.md` (public-safe) or `private/ops/lessons.md` (personal). No entry → no step.
 4. **Write, in one `ops` PR for the whole day:**
