@@ -8,8 +8,8 @@ trackers, Gmail) and never writes day-job data: it prints one `kết nối:` lin
 
 Every source is optional. A missing tool or file, a timeout or a crash gives one `n/a` line, never a crash of the
 gather. The output block in the file sits between BEGIN and END markers; text outside the block (a hand-written
-report, the session's connector notes) is kept when the block is rewritten. A second run within REUSE_HOURS prints
-the stored summary unless `--fresh`.
+report, the session's connector notes) is kept when the block is rewritten. A second run on the same date and seat within
+REUSE_HOURS prints the stored summary unless `--fresh` (reuse assumes `--today` is the real date).
 
 Stdlib + PyYAML only (sessions.yaml); every external command is injectable through Context for the tests.
 """
@@ -53,7 +53,8 @@ SKIPS = {
 # Sections the session still gathers through a connector, and through Claude in Chrome (Pro seat only).
 CONNECTORS = {1: "lịch", 2: "Gmail", 5: "day-job", 6: "Gmail", 9: "Gmail"}
 CHROME = (8, 9, 12, 13, 14)
-# Section steps the session still runs itself after the gather (neither a connector nor only a `just morning` line).
+# Steps the session runs itself after the gather, in the order it runs them (page rebuild first, then comments,
+# then the upload check); section 9 is also a connector and a Chrome step.
 SESSION_STEPS = ((10, "trang"), (9, "comments"), (11, "kiểm upload"))
 
 
