@@ -10,10 +10,10 @@ kept. The seat comes from `claude auth status` (subscriptionType team = Team sea
 Saturday/Sunday skips come from the SKIPS table in _morninglib.py. Sources (each optional, with a timeout; a missing
 tool or file prints one n/a line): tools/ws/status --ci, gh search prs (merged since yesterday), tools/board/export
 --stdout, tools/jobs/check --section closures|followups|prep, private/ops/learn/deadlines.py --days 14,
-check_sohoc.py --days 2 and check_listening.py --through <tomorrow>, lab-to-prod tools/post_status.py --days 3
---fetch, today's rows of private/ops/plan/sessions.yaml, and `just pending-cleanup` in nghiep-motion-studio.
+check_sohoc.py --days 2 and check_listening.py --through <tomorrow>, lab-to-prod tools/post_status.py --days
+<days of the week so far, at least 3> --fetch, today's rows of private/ops/plan/sessions.yaml, and `just pending-cleanup` in nghiep-motion-studio.
 Connectors (calendar, day-job trackers, Gmail) are never called: one `kết nối:` line names what the session calls.
-A second run within 4 h prints the stored summary unless --fresh.
+A second run on the same day and seat within 4 h prints the stored summary unless --fresh.
 The root defaults to the workspace that holds this checkout (a lane worktree resolves to its workspace root).
 Exit codes: 0 ok (n/a lines included), 2 bad arguments.
 """
@@ -69,17 +69,17 @@ def main(argv: list[str] | None = None) -> int:
     out_path = root / ".tmp-session" / f"morning-{today.isoformat()}.md"
     label = f".tmp-session/{out_path.name}"
 
-    if not args.fresh:
-        stored = ml.reusable(out_path, now)
-        if stored is not None:
-            when, _ = ml.stored_summary(out_path.read_text(encoding="utf-8"))
-            print("\n".join(ml.reuse_lines(stored, f"bản {when:%H:%M}, dùng lại (--fresh để gom lại)")))
-            return 0
-
     if args.seat:
         seat, seat_source = args.seat, "--seat"
     else:
         seat, seat_source = ml.detect_seat([args.claude, "auth", "status"], env)
+
+    if not args.fresh:
+        stored = ml.reusable(out_path, now, seat, today)
+        if stored is not None:
+            when, lines = stored
+            print("\n".join(ml.reuse_lines(lines, f"bản {when:%H:%M}, dùng lại (--fresh để gom lại)")))
+            return 0
     gh = shutil.which(args.gh)
     ctx = ml.Context(root=root, today=today, now=now, seat=seat, seat_source=seat_source, python=sys.executable,
                      gh=[gh] if gh else None,

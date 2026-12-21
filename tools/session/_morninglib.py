@@ -53,6 +53,8 @@ SKIPS = {
 # Sections the session still gathers through a connector, and through Claude in Chrome (Pro seat only).
 CONNECTORS = {1: "lịch", 2: "Gmail", 5: "day-job", 6: "Gmail", 9: "Gmail"}
 CHROME = (8, 9, 12, 13, 14)
+# Section steps the session still runs itself after the gather (neither a connector nor only a `just morning` line).
+SESSION_STEPS = ((10, "trang"), (9, "comments"), (11, "kiểm upload"))
 
 
 # --------------------------------------------------------------------------
@@ -168,6 +170,18 @@ def chrome_line(seat: str, day: dt.date) -> str | None:
     states = plan(seat, day)
     left = [n for n in CHROME if states[n] == "run"]
     return f"Chrome: mục {_numbers(left)} → làm trong phiên (chrome-recipes)" if left else None
+
+
+def session_line(seat: str, day: dt.date) -> str | None:
+    """The section steps the session still runs after the gather, for the sections this seat and day run."""
+    states = plan(seat, day)
+    left = [f"{what} (mục {n})" for n, what in SESSION_STEPS if states[n] == "run"]
+    return f"phiên: {', '.join(left)}" if left else None
+
+
+def post_days(day: dt.date) -> int:
+    """post_status --days: every day of the week so far (Mon=1 ... Sun=7), at least 3."""
+    return max(3, day.isoweekday())
 
 
 # --------------------------------------------------------------------------
@@ -551,12 +565,13 @@ def src_study(ctx: Context, timeout: float) -> Section:
 
 
 def src_posts(ctx: Context, timeout: float) -> Section:
-    label, source = "Bài đăng", "post_status --days 3 --fetch"
+    days = post_days(ctx.today)
+    label, source = "Bài đăng", f"post_status --days {days} --fetch"
     repo = ctx.root / "projects" / "lab-to-prod"
     tool = repo / "tools" / "post_status.py"
     if not tool.is_file():
         return na("posts", 8, label, f"không thấy {_rel(ctx, tool)}", source)
-    res = run([ctx.python, str(tool), "--days", "3", "--fetch"], repo, timeout, ctx.env)
+    res = run([ctx.python, str(tool), "--days", str(days), "--fetch"], repo, timeout, ctx.env)
     if res.status != "ok":
         return na("posts", 8, label, res.note, source)
     if res.rc > 1:
@@ -567,7 +582,7 @@ def src_posts(ctx: Context, timeout: float) -> Section:
         if m:
             gaps.append(f"{m.group(3)}/{m.group(2)} {m.group(4)}")
     total = re.search(r"(\d+) post\(s\) due", res.out)
-    head = f"{total.group(1)} bài 3 ngày" if total else "?"
+    head = f"{total.group(1)} bài {days} ngày" if total else "?"
     line = f"{label}: {head}, thiếu {len(gaps)} kênh" + (f": {', '.join(gaps[:5])}" if gaps else "")
     if ctx.seat == "team" and plan(ctx.seat, ctx.today)[8] == "run":
         line += f"; {SKIPS['team']['parts'][8]} = {SKIPS['team']['label']}"
@@ -652,9 +667,9 @@ def summary_lines(ctx: Context, sections: list[Section], file_label: str) -> lis
     for s in sections:
         lines.append(f"{s.section}. {s.line}" if s.section else s.line)
     lines.append(connector_line(ctx.seat, ctx.today))
-    chrome = chrome_line(ctx.seat, ctx.today)
-    if chrome:
-        lines.append(chrome)
+    for extra in (chrome_line(ctx.seat, ctx.today), session_line(ctx.seat, ctx.today)):
+        if extra:
+            lines.append(extra)
     return cap(lines, f"Chi tiết: {file_label}")
 
 
@@ -687,32 +702,36 @@ def merge_block(existing: str | None, block: str) -> str:
     return block + "\n" + existing
 
 
-def stored_summary(text: str) -> tuple[dt.datetime | None, list[str]]:
-    """(generated time, summary lines) of the tool's block in a morning file."""
-    m = re.search(re.escape(BEGIN) + r" generated=(\S+)", text)
+def stored_summary(text: str) -> tuple[dt.datetime | None, str | None, list[str]]:
+    """(generated time, seat, summary lines) of the tool's block in a morning file."""
+    m = re.search(re.escape(BEGIN) + r" generated=(\S+)(?: seat=(\w+))?", text)
     if not m:
-        return None, []
+        return None, None, []
     try:
         when = dt.datetime.fromisoformat(m.group(1))
     except ValueError:
-        return None, []
+        return None, None, []
     block = text[m.start():]
     s = re.search(r"## Tóm tắt\n\n~~~~text\n(.*?)\n~~~~", block, re.S)
-    return when, (s.group(1).splitlines() if s else [])
+    return when, m.group(2), (s.group(1).splitlines() if s else [])
 
 
-def reusable(path: Path, now: dt.datetime, hours: float = REUSE_HOURS) -> list[str] | None:
-    """The stored summary when the file's block was generated less than `hours` ago, else None."""
+def reusable(path: Path, now: dt.datetime, seat: str, today: dt.date,
+             hours: float = REUSE_HOURS) -> tuple[dt.datetime, list[str]] | None:
+    """(generated time, stored summary) when the file's block is for the same seat and the same day and was
+    generated less than `hours` ago, else None (gather again)."""
     try:
         text = path.read_text(encoding="utf-8")
     except OSError:
         return None
-    when, lines = stored_summary(text)
-    if when is None or not lines or when.tzinfo is None:
+    when, stored_seat, lines = stored_summary(text)
+    if when is None or not lines or when.tzinfo is None or stored_seat != seat:
+        return None
+    if when.astimezone(VN_TZ).date() != today:
         return None
     age = now - when
     if dt.timedelta(0) <= age < dt.timedelta(hours=hours):
-        return lines
+        return when, lines
     return None
 
 

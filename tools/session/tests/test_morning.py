@@ -248,7 +248,7 @@ class FullRunTest(CliCase):
 
     def test_posts(self):
         line = self.line("8. Bài đăng:")
-        self.assertIn("1 bài 3 ngày, thiếu 1 kênh: 02/03 x", line)
+        self.assertIn("1 bài 3 ngày, thiếu 1 kênh: 02/03 x", line)  # Monday: at least 3 days
         self.assertIn("X + FB cá nhân = phiên Pro", line)
         self.assertIn("post_status.py --days 3 --fetch", self.calls())
         self.assertNotIn("--dispatch", self.calls())
@@ -277,6 +277,8 @@ class SeatAndWeekendTest(CliCase):
         self.assertFalse([ln for ln in lines if ln.startswith("Ghế Team")])
         self.assertIn("kết nối: lịch, Gmail, day-job → gọi song song trong phiên", lines)
         self.assertIn("Chrome: mục 8, 9, 12, 13, 14 → làm trong phiên (chrome-recipes)", lines)
+        self.assertIn("phiên: trang (mục 10), comments (mục 9), kiểm upload (mục 11)", lines)
+        self.assertLessEqual(len(lines), ml.MAX_LINES)
         post = next(ln for ln in lines if ln.startswith("8. "))
         self.assertNotIn("phiên Pro", post)
 
@@ -293,6 +295,21 @@ class SeatAndWeekendTest(CliCase):
         self.assertFalse([ln for ln in lines if ln.startswith("8. ")])
         self.assertNotIn("post_status.py", self.calls())
         self.assertIn("kết nối: lịch → gọi song song trong phiên", lines)
+        self.assertIn("phiên: kiểm upload (mục 11)", lines)
+
+    def test_team_weekday_session_line(self):
+        cmds = build_workspace(self.root, seat="team")
+        lines = self.run_morning(cmds=cmds)
+        self.assertIn("phiên: kiểm upload (mục 11)", lines)
+
+    def test_thursday_checks_the_whole_week(self):
+        cmds = build_workspace(self.root, seat="team")
+        thu = dt.date(2026, 3, 5)
+        lines = self.run_morning(cmds=cmds, today=thu, now=dt.datetime(2026, 3, 5, 8, 30, tzinfo=ml.VN_TZ))
+        self.assertIn("post_status.py --days 4 --fetch", self.calls())
+        post = next(ln for ln in lines if ln.startswith("8. "))
+        self.assertIn("1 bài 4 ngày", post)
+        self.assertIn("(post_status --days 4 --fetch)", post)
 
     def test_seat_flag_skips_claude(self):
         cmds = build_workspace(self.root, seat="team")
@@ -349,7 +366,38 @@ class ReuseTest(CliCase):
         self.assertEqual(lines[:-1], self.first[:-1])
         self.assertIn("bản 08:30, dùng lại", lines[-1])
         self.assertLessEqual(len(lines), ml.MAX_LINES)
-        self.assertEqual(self.calls(), "")
+        self.assertEqual(self.calls(), "claude auth status\n")  # only the seat check runs
+
+    def test_other_seat_within_4h_gathers_again(self):
+        stub(self.root / "bin" / "claude", "print(json.dumps({'subscriptionType': 'pro'}))\n")
+        lines = self.run_morning(cmds=self.cmds, now=NOW + dt.timedelta(hours=1))
+        self.assertIn("status --ci", self.calls())
+        self.assertIn("ghế Pro", lines[0])
+        self.assertIn("Chrome: mục 8, 9, 12, 13, 14 → làm trong phiên (chrome-recipes)", lines)
+        self.assertNotIn("dùng lại", lines[-1])
+        self.assertIn("seat=pro", self.out_file().read_text(encoding="utf-8"))
+
+    def test_seat_flag_counts_for_reuse(self):
+        self.run_morning("--seat", "pro", cmds=self.cmds, now=NOW + dt.timedelta(hours=1))
+        self.assertIn("status --ci", self.calls())
+
+    def test_new_date_never_reuses_yesterday(self):
+        tuesday = MONDAY + dt.timedelta(days=1)
+        late = dt.datetime(2026, 3, 3, 0, 30, tzinfo=ml.VN_TZ)
+        # Even a copy of Monday's block under Tuesday's name (generated 16 h earlier, and on another date) is not reused.
+        self.out_file(tuesday).write_text(self.out_file().read_text(encoding="utf-8"), encoding="utf-8")
+        lines = self.run_morning(cmds=self.cmds, today=tuesday, now=late)
+        self.assertIn("status --ci", self.calls())
+        self.assertTrue(lines[0].startswith("Gom sáng T3 03/03/2026 00:30"))
+        self.assertNotIn("dùng lại", lines[-1])
+
+    def test_block_from_another_date_within_4h_is_not_reused(self):
+        path = self.out_file()
+        when = NOW + dt.timedelta(hours=1)
+        lines = ml.reusable(path, when, "team", MONDAY)
+        self.assertIsNotNone(lines)
+        self.assertIsNone(ml.reusable(path, when, "team", MONDAY + dt.timedelta(days=1)))
+        self.assertIsNone(ml.reusable(path, when, "pro", MONDAY))
 
     def test_after_4h_gathers_again(self):
         self.run_morning(cmds=self.cmds, now=NOW + dt.timedelta(hours=4))
@@ -373,6 +421,9 @@ class ReuseTest(CliCase):
 
 
 class LibTest(unittest.TestCase):
+    def test_post_days(self):
+        self.assertEqual([ml.post_days(MONDAY + dt.timedelta(days=i)) for i in range(7)], [3, 3, 3, 4, 5, 6, 7])
+
     def test_skip_table_drives_plan(self):
         team_mon = ml.plan("team", MONDAY)
         self.assertEqual(sorted(n for n, s in team_mon.items() if s == "pro"), [2, 6, 9, 10, 12, 13, 14])

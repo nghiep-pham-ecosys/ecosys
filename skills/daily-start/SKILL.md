@@ -35,7 +35,8 @@ during a study block on the calendar. Work that already has a rule (posts on the
 merging green routine PRs, study-book lessons) runs and only reports its result.
 
 **Token budget** (Nghiep, 2026-12-15). One gather pass: `just morning` for every local fact (at most 15 lines; a
-rerun within 4 h reuses its file, `--fresh` gathers again), the connector calls in parallel with it. Read large files with `grep` or `head`, never whole. Do not re-read a file, message or page already
+rerun on the same day and seat within 4 h reuses its file, `--fresh` gathers again; its `phiên:` line names the
+section steps the session still runs itself), the connector calls in parallel with it. Read large files with `grep` or `head`, never whole. Do not re-read a file, message or page already
 read this turn. A research answer is written once (machine notes or memory) and reused, not researched again. A
 step that already has a rule, hook or approved plan runs and reports; it is not asked again.
 Browser, mail and posting steps follow [`references/chrome-recipes.md`](references/chrome-recipes.md): read it once, before
@@ -68,9 +69,10 @@ one short block per section, in this order:
 7. **Bài học hôm nay.** The `7.` line of `just morning` (`check_sohoc.py --days 2`, `check_listening.py`). Missing →
    write it now (§2), and record the slip as a lesson (the lessons were due at the evening close and the Sunday
    review, ecosys#167).
-8. **Bài đăng.** The `8.` line of `just morning` (lab-to-prod `tools/post_status.py --days 3 --fetch`,
-   lab-to-prod#113) names each approved post of the last 3 days with no record on a channel; its file section gives
-   the record or dispatch step. GitHub cron runs late or not at all (lab-to-prod#32), so an API channel still missing
+8. **Bài đăng.** The `8.` line of `just morning` (lab-to-prod `tools/post_status.py --days <N> --fetch`,
+   lab-to-prod#113; N = the days of the week so far, Monday 1 to Sunday 7, at least 3, so a missed day earlier in the
+   week still shows) names each approved post with no record on a channel; its file section gives the record or
+   dispatch step. GitHub cron runs late or not at all (lab-to-prod#32), so an API channel still missing
    at 08:45 is dispatched without asking (Nghiep, 2026-12-15: the merged weekly content PR is the approval) and the
    run and post link are reported: `gh workflow run publish.yml -R <org>/lab-to-prod -f event=daily`. A dispatch
    skips every channel already in `published.json`, so it never posts twice.
