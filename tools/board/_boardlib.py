@@ -9,6 +9,16 @@ import datetime as dt
 from collections.abc import Iterable, Mapping
 from typing import Any
 
+# Token variables that override the `gh auth login` session. A session token often lacks the
+# `project` scope, and then `gh project item-list` returns no items instead of an error.
+GH_TOKEN_VARS = ("GH_TOKEN", "GITHUB_TOKEN")
+
+
+def gh_env(environ: Mapping[str, str]) -> dict[str, str]:
+    """Return a copy of ``environ`` without the token variables, so gh uses its own login."""
+    return {key: value for key, value in environ.items() if key not in GH_TOKEN_VARS}
+
+
 # Board order of the Status field; unknown statuses go last, in name order.
 STATUS_ORDER = ("In progress", "This week", "Blocked", "Next", "Inbox", "Paused", "Done", "Dropped")
 NO_STATUS = "(no status)"

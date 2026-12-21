@@ -7,7 +7,9 @@ Usage:
 Reads items with `gh project item-list <N> --owner <ORG> --format json`, or from --input (a saved
 JSON file, for tests and offline use), and writes private/ops/plan/board.md by default.
 The first line is `snapshot: <ISO time, +07:00>`. The board stays the source of truth.
-Exit codes: 0 ok, 1 gh or input error, 2 bad arguments.
+gh runs without GH_TOKEN and GITHUB_TOKEN, so it uses the `gh auth login` session (which has the
+`project` scope). Zero items from gh is an error, never an empty snapshot; the output file is kept.
+Exit codes: 0 ok, 1 gh or input error (an empty gh answer included), 2 bad arguments.
 """
 
 from __future__ import annotations
@@ -15,6 +17,7 @@ from __future__ import annotations
 import argparse
 import datetime as dt
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -33,7 +36,7 @@ def _load(args: argparse.Namespace) -> list[dict]:
     else:
         cmd = ["gh", "project", "item-list", str(args.project), "--owner", args.owner,
                "--format", "json", "--limit", "1000"]
-        proc = subprocess.run(cmd, capture_output=True, text=True, check=False)
+        proc = subprocess.run(cmd, capture_output=True, text=True, check=False, env=bl.gh_env(os.environ))
         if proc.returncode != 0:
             raise RuntimeError(f"gh failed ({proc.returncode}): {proc.stderr.strip()}")
         data = json.loads(proc.stdout)
@@ -43,6 +46,12 @@ def _load(args: argparse.Namespace) -> list[dict]:
     total = data.get("totalCount") if isinstance(data, dict) else None
     if isinstance(total, int) and total > len(items):
         raise RuntimeError(f"only {len(items)} of {total} items returned; raise --limit")
+    if not items and not args.input:
+        raise RuntimeError(
+            "gh returned 0 items, which is likely an auth problem, not an empty board: a token "
+            "without the 'project' scope (GH_TOKEN and GITHUB_TOKEN are dropped here, so check the "
+            "gh login with `gh auth status`; `gh auth refresh -s project` adds the scope). "
+            "The output file was not changed.")
     return items
 
 
