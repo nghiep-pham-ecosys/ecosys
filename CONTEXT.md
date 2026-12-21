@@ -37,6 +37,7 @@ merge it, and `just ws-workspace` writes a gitignored local VS Code workspace th
 | `process-sim-lab` | public | `projects/process-sim-lab` | lab | chemical process and equipment simulation with an agent interface |
 | `d2l-notes` | private | `projects/d2l-notes` | learn | Dive into Deep Learning study notes and executed code, English and Vietnamese |
 | `ple-harness` | private | `projects/ple-harness` | lab | agent harness for the Kaggle PLE engineering benchmark |
+| `hcmc-aqi-mlops` | public | `projects/hcmc-aqi-mlops` | lab | MLOps learning project: PM2.5 forecast for Ho Chi Minh City with Airflow, MLflow, FastAPI and Grafana |
 
 Not part of this workspace: other folders under `~/projects`, forks of third-party repos, and anything owned by an employer or client.
 
