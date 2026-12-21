@@ -914,6 +914,24 @@ class CliTest(unittest.TestCase):
         proc = subprocess.run([sys.executable, MERGE, "0"], capture_output=True, text=True)
         self.assertEqual(proc.returncode, 2)
 
+    def test_cli_usage_error_prints_a_verdict_on_stdout(self):
+        # ecosys#159: `merge acme/demo 7 > log; cat log` showed nothing but a usage line on stderr.
+        # The VERDICT line goes to stdout, so a log of stdout alone still holds it; the exit code stays 2.
+        for argv in (["acme/demo", "7"], ["0"], ["7", "--wait", "--poll-seconds", "0"], ["7", "--no-such-flag"], []):
+            with self.subTest(argv=argv):
+                proc = subprocess.run([sys.executable, MERGE, *argv], capture_output=True, text=True, timeout=60)
+                self.assertEqual(proc.returncode, 2, proc.stdout + proc.stderr)
+                lines = proc.stdout.splitlines()
+                self.assertEqual(len(lines), 1, proc.stdout)
+                self.assertTrue(lines[0].startswith("VERDICT: ERROR ?#?: usage error: "), lines[0])
+                self.assertNotIn("VERDICT: MERGED", proc.stdout)
+                self.assertIn("usage: tools/ship/merge", proc.stderr)
+
+    def test_cli_help_prints_no_verdict(self):
+        proc = subprocess.run([sys.executable, MERGE, "--help"], capture_output=True, text=True, timeout=60)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertNotIn("VERDICT", proc.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()

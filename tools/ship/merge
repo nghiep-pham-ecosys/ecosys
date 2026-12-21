@@ -14,7 +14,8 @@ Usage:
                    [--poll-seconds 30]] [--dry-run]
 
 Exit codes: 0 merged (or dry run passed), 1 refused, 2 usage or gh read
-error, 3 the merge command failed or could not be confirmed.
+error, 3 the merge command failed or could not be confirmed. Every outcome,
+a usage error included, prints one `VERDICT: <WORD> ...` line on stdout.
 """
 
 from __future__ import annotations
@@ -29,7 +30,7 @@ import _shiplib  # noqa: E402
 
 
 def parse_args(argv: list[str]) -> argparse.Namespace:
-    parser = argparse.ArgumentParser(
+    parser = _shiplib.VerdictArgumentParser(
         prog="tools/ship/merge",
         description=(
             "Squash-merge a PR after two reads, some seconds apart, both show it "

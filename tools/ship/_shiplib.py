@@ -24,6 +24,7 @@ replace them.
 
 from __future__ import annotations
 
+import argparse
 import json
 import re
 import subprocess
@@ -62,6 +63,20 @@ EXIT_OK = 0
 EXIT_REFUSED = 1
 EXIT_ERROR = 2
 EXIT_MERGE_FAILED = 3
+
+
+class VerdictArgumentParser(argparse.ArgumentParser):
+    """An ArgumentParser whose usage errors also print a `VERDICT: ERROR` line on
+    stdout, flushed, before argparse prints the usage to stderr and exits with 2.
+
+    A caller that keeps only stdout (`merge N > log; grep -q 'VERDICT: MERGED' log`)
+    then still sees why nothing was merged (ecosys#159). `--help` is not an error.
+    """
+
+    def error(self, message: str):  # type: ignore[override]
+        print(f"VERDICT: ERROR ?#?: usage error: {message}", file=sys.stdout, flush=True)
+        super().error(message)
+
 
 PASS = "pass"
 FAIL = "fail"

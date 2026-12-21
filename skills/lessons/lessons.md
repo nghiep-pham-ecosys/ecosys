@@ -555,7 +555,8 @@ dates whose guard is still text only, unless `tools/lessons/known-gaps.yaml` lis
 - How: call `tools/ship/merge --repo <org/repo> <n>`; end the command with `grep -q 'VERDICT: MERGED' <log>`.
 - Seen: S38, 2026-12-19; again at the S38 day close (a worktree was removed after a REFUSED verdict,
   because the cleanup ran after `;`)
-- Guard: pending ecosys#159
+- Guard: test .claude/hooks/tests/test_shell_guard.py (MergeVerdictTest: a merge with stdout to a file that ends on
+  `cat <log>` is blocked), test tools/ship/tests/test_merge.py (a usage error prints `VERDICT: ERROR` on stdout), ecosys#159
 
 ### Run a long merge wait unbuffered and rerun a stale check early
 - Why: `tools/ship/merge --wait` sent to a file printed nothing for 21 min while a stale `gitleaks` check stayed
