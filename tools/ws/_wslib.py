@@ -665,7 +665,7 @@ def format_status_table(statuses: list[RepoStatus], ci: list[str] | None = None)
             )
         )
     if ci is not None:  # --ci: one more column after PRS
-        rows = [row[:6] + (cell,) + row[6:] for row, cell in zip(rows, ["CI", *ci])]
+        rows = [row[:6] + (cell,) + row[6:] for row, cell in zip(rows, ["CI", *ci], strict=True)]
     widths = [max(len(row[i]) for row in rows) for i in range(len(rows[0]))]
     lines = ["  ".join(cell.ljust(w) for cell, w in zip(row, widths)).rstrip() for row in rows]
     return "\n".join(lines)

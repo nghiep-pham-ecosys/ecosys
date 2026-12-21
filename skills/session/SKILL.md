@@ -20,7 +20,7 @@ Chat with Nghiep in Vietnamese. Files in public repos stay in English.
 - Handover (for example Claude Code hits its limit and Kiro continues): the next agent reads
   `.tmp-session/VIEC-HOM-NAY.md` first, keeps the same `S<n>`, adds its name to the `Agent:` line, and goes on
   from the first open item. The day's list is the only handover note: no new handoff files (hook `handover-guard`
-  blocks `.tmp-session/handover*.md`, `handoff*.md` there and `handoff.md` anywhere).
+  blocks `handover*.md` and `handoff*.md` in `.tmp-session/`, and `handoff.md` at the workspace root).
 
 ## Start (spec §9.2)
 
