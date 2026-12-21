@@ -1,0 +1,79 @@
+#!/usr/bin/env python3
+"""Fail when a scheduled GitHub workflow has no row in private/ops/automations.md (ecosys#180).
+
+Reads every repo of repos.yaml plus the private overlay private/ops/repos.private.yaml (when it exists), lists
+the workflows of each local clone with an `on.schedule` trigger, and checks that a table row of the automations
+file names the repo and the workflow file (or the workflow's `name:`). Match rules: `_automations.py`.
+
+Run from a lane worktree, the default root is the workspace root the worktree belongs to, so the private files
+are found.
+
+Output: one line per scheduled workflow without a row, or one OK line. Exit code: 0 when every scheduled
+workflow has a row, 1 when one or more have none, 2 when the automations file is missing, the manifest is bad
+or PyYAML is not installed. Repos that are not cloned are skipped with a note on stderr.
+"""
+
+from __future__ import annotations
+
+import argparse
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import _automations as am  # noqa: E402
+import _wslib as ws  # noqa: E402
+
+NAME = "automations-check"
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog=NAME, description=__doc__.splitlines()[0])
+    ws.add_manifest_args(parser)
+    parser.add_argument("--automations", type=Path, default=None, metavar="PATH",
+                        help=f"automations file (default: <root>/{am.AUTOMATIONS_REL})")
+    args = parser.parse_args(argv)
+    if args.root is None:
+        args.root = am.workspace_root_of(ws.default_root())
+
+    root, manifest_path, private_path = ws.manifest_paths(args)
+    automations = args.automations or root / am.AUTOMATIONS_REL
+    if not automations.is_file():
+        print(f"{NAME}: {automations} not found; cannot check the scheduled workflows. Clone private/ops "
+              f"(just ws-sync) or pass --automations PATH.", file=sys.stderr)
+        return 2
+    try:
+        import yaml  # noqa: F401
+    except ImportError:
+        print(f"{NAME}: PyYAML is not installed for {sys.executable}; use /usr/bin/python3.", file=sys.stderr)
+        return 2
+    try:
+        manifest, _ = ws.load_workspace_manifest(manifest_path, private_path)
+    except ws.ManifestError as exc:
+        print(f"{NAME}: {exc}", file=sys.stderr)
+        return 2
+
+    workflows: list[am.Workflow] = []
+    repos = 0
+    for repo in manifest.repos:
+        path = ws.repo_dir(root, repo)
+        if not path.is_dir():
+            print(f"{NAME}: note: {repo.name} is not cloned at {repo.path}; skipped", file=sys.stderr)
+            continue
+        repos += 1
+        workflows.extend(am.scheduled_workflows(repo.name, path))
+
+    text = automations.read_text(encoding="utf-8", errors="replace")
+    missing = am.missing_rows(workflows, text)
+    for wf in missing:
+        print(f"{NAME}: {wf.label()} runs on a schedule and has no row in {am.AUTOMATIONS_REL}; add a row that "
+              f"names the repo and the workflow file")
+    if missing:
+        return 1
+    print(f"{NAME}: OK, {len(workflows)} scheduled workflow{'s' if len(workflows) != 1 else ''} in {repos} "
+          f"cloned repo{'s' if repos != 1 else ''}, each has a row")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

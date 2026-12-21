@@ -22,9 +22,9 @@ see and which controls catch it instead.
 | `handover-guard.py` | Write, Edit, MultiEdit, NotebookEdit | a handover file beside the day's list: `handover*.md`/`handoff*.md` in the workspace's `.tmp-session/` (not `wt/`, `review/`, `archive/`), `handover.md`/`handoff.md` at the workspace root (points at `.tmp-session/VIEC-HOM-NAY.md`) |
 | `claude-link-guard.py` | Bash, GitHub MCP tools | a claude.ai link in a commit, PR, issue or release text of a public repo |
 | `mail-guard.py` | Gmail MCP tools | write tools of Google's Gmail MCP server; warns (never blocks) on write tools and connecting of the claude.ai Gmail connector |
-| `notion-guard.py` | Notion MCP tools (project server and claude.ai connector) | a local-denylist term, a pay figure or a claude.ai link in the new text of any Notion tool that is not a read (see [notion-guard](#notion-guard)) |
+| `notion-guard.py` | Notion MCP tools (project server and claude.ai connector) | a local-denylist term, a pay figure or a claude.ai link in the new text of any Notion tool that is not a read; a create or move under an id that `private/ops/notion.yaml` does not list; a new inbox CC line that is neither a start nor an end line (see [notion-guard](#notion-guard)) |
 | `lane-brief-guard.py` | Agent, Task | a lane brief (`Task:`, `Worktree:` and a no-push `Ending:` line) whose Test command is certainly missing in the target repo or that has no Test line, or a `feat`/`fix` brief without a `Checked:` line; warns on a command no README or CI holds (see [lane-brief-guard](#lane-brief-guard)) |
-| `session-start-check.py` | SessionStart | never blocks; warns when a session starts inside a worktree, names each standing daily job without a numbered daily-start step, and warns when the study book or the listening list does not cover the next days |
+| `session-start-check.py` | SessionStart | never blocks; warns when a session starts inside a worktree, names each standing daily job without a numbered daily-start step, warns when the study book or the listening list does not cover the next days, names each scheduled GitHub workflow without a row in `private/ops/automations.md`, and warns when the auto-memory index is over 6 KB |
 
 Shared parsing lives in `_guardlib.py`. Tests: `python3 -m unittest discover -s tests -p 'test_*.py'`.
 
@@ -206,6 +206,30 @@ and totals (data rules, `private/ops/notion.yaml`). It runs for everyone and fai
   `[người liên hệ]`, `[mức lương]`, `[chi phí]`, `[day job]`.
 - **Missing denylist.** A missing, unreadable or empty denylist skips the term check with a one-line notice; the pay
   and link checks still run.
+- **Id checks** (ecosys#180). The hook reads the workspace's `private/ops/notion.yaml` (PyYAML, or a line parser
+  when PyYAML is missing, as in the hook-tests CI job; `NOTION_GUARD_CONFIG` names another file for tests). Known
+  ids: `home`, `inbox`, `inbox_archive`, `docs_index` and each `databases.<name>.database` / `data_source`, compared
+  without dashes and case (a Notion URL or `collection://` id counts by its last 32 hex digits).
+  * A create or move blocks when its target is not a known id: `create-pages` and `create-database`
+    (`parent.page_id` / `database_id` / `data_source_id`; no parent, `memory` or a teamspace blocks too),
+    `move-pages` (`new_parent`; the workspace level blocks), and any other `create-*` tool with a `parent` key
+    (`create-view`). A new mirror page needs its id in notion.yaml first. `duplicate-page` and `create-comment` are
+    not checked: they create nothing under a new parent.
+  * An `update-page` of the inbox page may add CC lines only in the two shapes of `sync.inbox`:
+    `YYYY-MM-DD · CC · Bắt đầu S<n> HH:MM · việc: ...` and
+    `YYYY-MM-DD · CC · S<n> · Xong: ... / Dở: ... / Cần anh: ...`. The check is loose and sees CC lines only. New
+    lines are the lines of `content`, of the top-level `new_str`, of each `content_updates[].new_str` that its
+    `old_str` does not hold, and string `properties` values. Each line is normalised: a list marker, `**`, `<b>`,
+    `<strong>` and their closing tags go, and a `<date start="X" .../>` or `<mention-date start="X" .../>` tag
+    becomes X. Only a line that then starts with `YYYY-MM-DD · CC ·` is checked; headings, callouts, Chat lines,
+    notes and fragments of a partial edit are ignored, so the Sunday archive rewrite (`replace_content` with the
+    kept page) passes. A CC line passes as a start line (`Bắt đầu S<n>`, later `· việc:` and text) or an end line
+    (`S<n>`, later `Xong:`, `/ Dở:`, `/ Cần anh:` in that order; a title such as `Chốt ngày 23:3x` may sit
+    between). Any other CC line, such as the retired midday line `CC · trưa: ...` or a handover line, blocks.
+    `apply_template` on the inbox blocks. The message gives both formats and never quotes the line.
+  * An update of any other existing page (a database row, home) passes: the hook cannot see a row's parent.
+  * A missing notion.yaml, or one without ids, skips the id checks with a one-line notice. YAML that does not
+    parse blocks (fail closed). Tests: `tests/test_notion_guard_ids.py`, synthetic ids.
 
 Limits:
 
@@ -337,6 +361,15 @@ from the main clone.
     one line per command with the first 5 lines of its output, joined by ` | `, and asks for the missing lessons or
     listening rows before the block starts. A timeout or a run error gives one short line. Each check sits in its own
     `try`, so one failing check never hides the others. Tests: `tests/test_study_coverage.py`, stub scripts.
+  - It runs `tools/ws/automations-check --root <workspace root>` of the session's checkout (ecosys#180; 20 s at
+    most) and prints one warning line per scheduled workflow (`on.schedule`) of a cloned repo whose repo and file
+    name (or workflow `name:`) no table row of `private/ops/automations.md` names (rows under a "Retired" heading do
+    not count). A missing tool is skipped; a missing automations file, a bad manifest, no PyYAML, a timeout or a run
+    error gives one line. Run `just automations-check` by hand for the same check.
+  - It warns when the auto-memory index is over 6,144 bytes (6 KB) and names its size (ecosys#180). The index is
+    `~/.claude/projects/<slug>/memory/MEMORY.md`; the slug is the absolute workspace root (a worktree maps to its
+    root) with every character other than a letter or a digit replaced by `-`, as Claude Code names the folder.
+    `SESSION_START_MEMORY_INDEX` names another file (tests). A missing index is silent. Tests: `tests/test_session_start_g6.py`, synthetic files and stubs.
 - **settings.json** also asks before the `Workflow` tool (lanes are plain subagents).
 
 Limits: these hooks read text, like the others. A merge run through a script, `bash -c`, `$(...)` capture or
