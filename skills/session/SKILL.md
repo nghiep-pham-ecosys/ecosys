@@ -141,8 +141,9 @@ message with the facts only it can see (Chrome, Gmail). CC Team does all the res
    link (`ship` §5). What cannot merge or finish stays in the list with its blocker.
 2. **Check reality.** `just ws-status`, the last run on each touched repo's `main`, open PRs. Correct the list where it
    differs. Every external draft still waiting is shown once for approval; nothing goes out without it.
-   **Tomorrow's study.** `python3 private/ops/learn/check_sohoc.py --from <tomorrow> --days 1` must pass before the
-   session ends; if it fails, write the missing lessons now (ecosys#167).
+   **Tomorrow's study.** `python3 private/ops/learn/check_sohoc.py --from <tomorrow> --days 1` and
+   `python3 private/ops/learn/check_listening.py --through <tomorrow>` must pass before the session ends; if one
+   fails, write the missing lessons or listening rows now (ecosys#167).
 3. **Lessons.** Read the whole of `.tmp-session/lessons-pending.md`, then move every entry into
    `skills/lessons/lessons.md` (public-safe) or `private/ops/lessons.md` (personal). No entry → no step.
 4. **Write, in one `ops` PR for the whole day:**

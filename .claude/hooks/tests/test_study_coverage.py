@@ -131,7 +131,10 @@ class StudyCoverageTest(unittest.TestCase):
         self.stub("check_sohoc.py", "import sys\nsys.exit(3)\n")
         code, err, out = self.start()
         self.assertEqual(code, 0, err)
-        self.assertIn("failed: exit 3, no output.", json.loads(out)["systemMessage"])
+        message = json.loads(out)["systemMessage"]
+        self.assertIn("failed: exit 3, no output.", message)
+        self.assertIn("fix its input and run it by hand", message)
+        self.assertNotIn("Write the missing lessons", message)
 
     def test_worktree_session_uses_the_workspace_scripts(self):
         self.stub("check_sohoc.py", MISSING)

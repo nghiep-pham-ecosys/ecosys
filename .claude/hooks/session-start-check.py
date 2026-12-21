@@ -110,8 +110,11 @@ def study_notes(project: str, today: dt.date | None = None) -> list[str]:
             continue
         lines = [ln.rstrip() for ln in (proc.stdout + proc.stderr).splitlines() if ln.strip()][:5]
         output = " | ".join(lines) or f"exit {proc.returncode}, no output"
-        notes.append(f"{NAME}: {shown} failed: {output}. Write the missing lessons or listening rows before the "
-                     f"block starts (lesson: {STUDY_LESSON}).")
+        if proc.returncode == 1:
+            advice = "Write the missing lessons or listening rows before the block starts"
+        else:
+            advice = "The check itself could not finish: fix its input and run it by hand"
+        notes.append(f"{NAME}: {shown} failed: {output}. {advice} (lesson: {STUDY_LESSON}).")
     return notes
 
 
