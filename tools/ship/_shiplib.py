@@ -520,8 +520,8 @@ def merge(
             if not old:
                 return None
             detail = "; ".join(
-                f"check {s.check.label} still shows {s.check.raw} {now - stale_since[s.run_id]:.0f} s "
-                f"after its run {s.run_id} completed ({s.conclusion}); run: "
+                f"check {s.check.label} still shows {s.check.raw}, stale for {now - stale_since[s.run_id]:.0f} s "
+                f"of this wait, though its run {s.run_id} completed ({s.conclusion}); run: "
                 f"{rerun_command(s.run_id, repo)} and merge again"
                 for s in old
             )

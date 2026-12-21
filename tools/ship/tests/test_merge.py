@@ -617,7 +617,7 @@ class GuardTest(unittest.TestCase):
         self.assertEqual(code, lib.EXIT_REFUSED, text)
         self.assertEqual(clock.sleeps, [30, 30, 30, 30], "stops after 120 s, not the 1800 s timeout")
         self.assertIn("VERDICT: REFUSED acme/demo#7: stale check, stopped waiting: "
-                      "check ci / yaml still shows IN_PROGRESS 120 s after its run 77 completed "
+                      "check ci / yaml still shows IN_PROGRESS, stale for 120 s of this wait, though its run 77 completed "
                       "(success); run: gh run rerun 77 --repo acme/demo and merge again", text)
         self.assertNotIn("gave up", text)
         self.assertEqual(text.count("merge: hint: "), 1, "the hint is printed once, when first seen")
@@ -650,7 +650,7 @@ class GuardTest(unittest.TestCase):
         self.assertEqual(code, lib.EXIT_REFUSED, text)
         # stale at 0, 30, 60 s; running at 90 s; stale again from 120 s, stop at 240 s
         self.assertEqual(clock.sleeps, [30] * 8)
-        self.assertIn("still shows IN_PROGRESS 120 s after its run 77 completed", text)
+        self.assertIn("still shows IN_PROGRESS, stale for 120 s of this wait, though its run 77 completed", text)
 
     def test_running_check_does_not_stop_the_wait(self):
         gh = self.stale_gh(runs={"77": {"status": "in_progress", "conclusion": ""}})
