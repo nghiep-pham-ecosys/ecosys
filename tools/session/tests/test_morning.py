@@ -62,6 +62,16 @@ snapshot: 2026-03-02T08:00+07:00
 | Old item | ecosys | 2026-03-03 |  | 1 h | [acme#5](https://example.com/5) |
 """
 
+# The exact output format of private/ops/learn/deadlines.py --days N (ops#321), synthetic items.
+DEADLINES_OUT = """\
+OVERDUE 2026-02-28 acme-voucher: Acme exam voucher
+OVERDUE 2026-03-01 21:30 example-quiz-0: Example Co course quiz 0
+2026-03-03 20:00 example-quiz-1: Example Co course quiz 1 !48h
+2026-03-04 acme-cert [code_expires]: Acme certificate code !48h
+2026-03-10 example-exam: Example Co exam
+deadlines: 2026-03-02..2026-03-15, 3 coming (2 within 48 h), 2 overdue
+"""
+
 JOBS = {
     "closures": ("30-DAY CLOSURES (proposed ghosted, Nghiep confirms) · 1 proposed, 0 held",
                  ["2026-01-20 #7 Example Co — Engineer · applied · 41 days"]),
@@ -108,8 +118,7 @@ def build_workspace(root: Path, seat: str = "team") -> dict:
     stub(learn / "check_sohoc.py", "print('sohoc: 2026-03-02..2026-03-03, 4 study block(s), 1 missing')\n"
                                    "sys.exit(1)\n")
     stub(learn / "check_listening.py", "print('listening: 7 day(s), 0 problem(s)')\n")
-    stub(learn / "deadlines.py", "print('2026-03-03 !48h Example course quiz')\n"
-                                 "print('2026-02-28 OVERDUE Acme voucher')\nprint('2026-03-10 Example exam')\n")
+    stub(learn / "deadlines.py", f"print({DEADLINES_OUT!r}, end='')\n")
     plan_dir = root / "private" / "ops" / "plan"
     plan_dir.mkdir(parents=True)
     (plan_dir / "sessions.yaml").write_text(
@@ -210,9 +219,26 @@ class FullRunTest(CliCase):
         self.assertNotIn("Acme (AI)", self.text)  # names stay in the file, not in chat
 
     def test_deadlines(self):
-        line = self.line("Hạn gần:")
-        self.assertIn("3 dòng/14 ngày, 1 trong 48 h, 1 quá hạn", line)
+        self.assertEqual(self.line("Hạn gần:"),
+                         "Hạn gần: 3 mục/14 ngày, 2 quá hạn (acme-voucher 28/02, example-quiz-0 01/03 21:30), "
+                         "2 trong 48 h (example-quiz-1 03/03 20:00, acme-cert 04/03) (deadlines.py --days 14)")
+        self.assertNotIn("Example Co course quiz", self.text)  # the `what` text stays in the file
+        self.assertIn("Example Co course quiz 1", self.out_file().read_text(encoding="utf-8"))
         self.assertIn("deadlines.py --days 14", self.calls())
+
+    def test_deadlines_bad_file_is_na(self):
+        stub(self.root / "private" / "ops" / "learn" / "deadlines.py",
+             "print('ERROR deadlines.yaml: item 3: no due')\nprint('deadlines: 4 item(s), 1 problem(s)')\n"
+             "sys.exit(2)\n")
+        lines = self.run_morning("--fresh", cmds=self.cmds)
+        line = next(ln for ln in lines if ln.startswith("Hạn gần:"))
+        self.assertEqual(line, "Hạn gần: n/a (exit 2: ERROR deadlines.yaml: item 3: no due) (deadlines.py --days 14)")
+
+    def test_deadlines_empty_window(self):
+        stub(self.root / "private" / "ops" / "learn" / "deadlines.py",
+             "print('deadlines: 2026-03-02..2026-03-15, 0 coming (0 within 48 h), 0 overdue')\n")
+        lines = self.run_morning("--fresh", cmds=self.cmds)
+        self.assertIn("Hạn gần: 0 mục/14 ngày, 0 quá hạn, 0 trong 48 h (deadlines.py --days 14)", lines)
 
     def test_study(self):
         line = self.line("7. Sổ học:")
@@ -260,7 +286,7 @@ class SeatAndWeekendTest(CliCase):
         lines = self.run_morning(cmds=cmds, today=SATURDAY, now=sat_now)
         self.assertLessEqual(len(lines), ml.MAX_LINES)
         self.assertTrue(lines[0].startswith("Gom sáng T7 07/03/2026"))
-        self.assertIn("T7/CN: bỏ T7/CN mục 2, 5, 6, 8, 9, 12 (daily-start §1)", lines)
+        self.assertIn("T7/CN: bỏ mục 2, 5, 6, 8, 9, 12 (daily-start §1)", lines)
         team = next(ln for ln in lines if ln.startswith("Ghế Team:"))
         self.assertIn("mục 10, 13, 14 = phiên Pro", team)
         self.assertNotIn("mục 8", team)

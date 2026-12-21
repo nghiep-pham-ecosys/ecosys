@@ -147,7 +147,7 @@ def skip_lines(seat: str, day: dt.date) -> list[str]:
         if body:
             lines.append(f"Ghế Team: {body} = {SKIPS['team']['label']} (daily-start, Team seat fast path)")
     if day.weekday() >= 5:
-        lines.append(f"T7/CN: {SKIPS['weekend']['label']} mục {_numbers(SKIPS['weekend']['sections'])} "
+        lines.append(f"T7/CN: bỏ mục {_numbers(SKIPS['weekend']['sections'])} "
                      f"(daily-start §1)")
     return lines
 
@@ -481,8 +481,23 @@ def src_jobs(ctx: Context, timeout: float) -> Section:
     return Section("jobs", 4, f"{label}: {', '.join(parts)} ({source})", "\n\n".join(detail), source)
 
 
+DEADLINE_SUMMARY = re.compile(r"^deadlines: \S+\.\.\S+, (\d+) coming \((\d+) within 48 h\), (\d+) overdue")
+DEADLINE_ITEM = re.compile(r"^(OVERDUE )?(\d{4})-(\d{2})-(\d{2})(?: (\d{2}:\d{2}))? (\S+?)(?: \[[^\]]+\])?: ")
+
+
+def deadline_tag(line: str) -> str | None:
+    """`id dd/mm[ HH:MM]` of one deadlines.py item line (no `what` text: the line goes to chat)."""
+    m = DEADLINE_ITEM.match(line)
+    if not m:
+        return None
+    when = f"{m.group(4)}/{m.group(3)}" + (f" {m.group(5)}" if m.group(5) else "")
+    return f"{m.group(6)} {when}"
+
+
 def src_deadlines(ctx: Context, timeout: float) -> Section:
-    """private/ops/learn/deadlines.py --days 14: one line per item, `!48h` mark, `OVERDUE` lines (ops#321)."""
+    """private/ops/learn/deadlines.py --days 14 (ops#321): `OVERDUE ...` lines first, then
+    `<YYYY-MM-DD[ HH:MM]> <id>: <what>` with ` !48h` at the end, then the summary line
+    `deadlines: <from>..<to>, N coming (M within 48 h), K overdue`. Exit 0 for a listing, 2 for a bad file."""
     label, source = "Hạn gần", "deadlines.py --days 14"
     tool = ctx.root / "private" / "ops" / "learn" / "deadlines.py"
     if not tool.is_file():
@@ -490,15 +505,21 @@ def src_deadlines(ctx: Context, timeout: float) -> Section:
     res = run([ctx.python, str(tool), "--days", "14"], tool.parent, timeout, ctx.env)
     if res.status != "ok":
         return na("deadlines", None, label, res.note, source)
+    if res.rc != 0:
+        return Section("deadlines", None, f"{label}: n/a (exit {res.rc}: {first_line(res.text)}) ({source})",
+                       fence(res.text), source)
     lines = [ln.strip() for ln in res.out.splitlines() if ln.strip()]
-    if res.rc > 1:
-        return na("deadlines", None, label, f"exit {res.rc}: {first_line(res.text)}", source)
-    overdue = [ln for ln in lines if "OVERDUE" in ln]
-    soon = [ln for ln in lines if "!48h" in ln and "OVERDUE" not in ln]
-    urgent = (overdue + soon)[:2]
-    parts = [f"{len(lines)} dòng/14 ngày", f"{len(soon)} trong 48 h", f"{len(overdue)} quá hạn"]
-    tail = f": {' | '.join(u[:50] for u in urgent)}" if urgent else ""
-    return Section("deadlines", None, f"{label}: {', '.join(parts)}{tail} ({source})", fence(res.text), source)
+    summary = next((DEADLINE_SUMMARY.match(ln) for ln in lines if DEADLINE_SUMMARY.match(ln)), None)
+    if summary is None:
+        return Section("deadlines", None, f"{label}: n/a (không có dòng tổng) ({source})", fence(res.text), source)
+    coming, soon_n, overdue_n = (int(x) for x in summary.groups())
+    overdue = [t for t in (deadline_tag(ln) for ln in lines if ln.startswith("OVERDUE ")) if t]
+    soon = [t for t in (deadline_tag(ln) for ln in lines
+                        if ln.endswith("!48h") and not ln.startswith("OVERDUE ")) if t]
+    parts = [f"{coming} mục/14 ngày"]
+    parts.append(f"{overdue_n} quá hạn" + (f" ({', '.join(overdue[:3])})" if overdue else ""))
+    parts.append(f"{soon_n} trong 48 h" + (f" ({', '.join(soon[:3])})" if soon else ""))
+    return Section("deadlines", None, f"{label}: {', '.join(parts)} ({source})", fence(res.text), source)
 
 
 def src_study(ctx: Context, timeout: float) -> Section:
