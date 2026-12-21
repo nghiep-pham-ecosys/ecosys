@@ -638,8 +638,8 @@ dates whose guard is still text only, unless `tools/lessons/known-gaps.yaml` lis
   pr-title run, GitHub cancelled it, and the cancelled run counted as the required check.
 - How: rerun the cancelled run with `gh run rerun <id>`, then merge again through `tools/ship/merge`.
 - Seen: S38, 2026-12-19
-- Guard: test tools/ship/tests/test_merge.py (a CANCELLED check is refused as failing); text (guard idea:
-  tools/ship/merge reads a cancelled required check as stale and prints the rerun hint)
+- Guard: text (guard idea: tools/ship/merge reads a cancelled required check as stale and prints the rerun hint);
+  today test tools/ship/tests/test_merge.py only refuses a CANCELLED check as failing
 
 ## Session S39 (2026-12-20)
 
@@ -699,7 +699,7 @@ dates whose guard is still text only, unless `tools/lessons/known-gaps.yaml` lis
 - How: when a hook validates staged content, materialize the whole staged folder (`git checkout-index --prefix`), and
   add a fixture that exercises every cross-file check of the tool.
 - Seen: S40, 2026-12-21
-- Guard: test in the private ops repo (ops#325)
+- Guard: test ops ci/test_ci.py (private repo; prep record staged / missing), ops#325
 
 ### Replay real history before a new blocking hook ships
 - Why: a new notion-guard inbox format check (ecosys#180) passed its synthetic tests but would have blocked 72 of 77
