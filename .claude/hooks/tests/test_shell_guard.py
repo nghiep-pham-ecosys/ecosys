@@ -109,6 +109,43 @@ class MergeVerdictTest(ShellGuardBase):
             with self.subTest(cmd=cmd):
                 self.assertAllowed(self.bash(cmd))
 
+    def test_status_ends_on_cat_blocks(self):
+        # ecosys#159 (lesson S38): `merge org/repo 12 > log; cat log` exited 0 from `cat` after a usage error.
+        err = self.assertBlocked(self.bash("tools/ship/merge 3 > m.log; cat m.log"), "exit status")
+        self.assertIn("`m.log`", err)
+        self.assertIn("`cat m.log`", err)
+        self.assertIn("grep -q 'VERDICT: MERGED'", err)
+        self.assertIn('echo "exit=$?"', err)
+        for cmd in ("tools/ship/merge 3 >m.log 2>&1; cat m.log", "tools/ship/merge 3 >> m.log; tail -5 m.log",
+                    "tools/ship/merge 3 1> m.log; cat m.log", "tools/ship/merge 3 &> m.log; cat m.log",
+                    "tools/ship/merge 3 >& m.log; cat m.log", "tools/ship/merge 3 > 'm x.log'; cat 'm x.log'",
+                    "tools/ship/merge 3 > m.log\ncat m.log", "tools/ship/merge 3 > m.log || cat m.log",
+                    "tools/ship/merge 3 > m.log; cat m.log; echo \"exit=$?\"",
+                    "python3 tools/ship/merge 3 > m.log; cat m.log",
+                    "env -u GH_TOKEN tools/ship/merge --repo example-org/acme 3 > .tmp-session/m.log; cat .tmp-session/m.log",
+                    "tools/ship/stack-merge 3 4 > m.log; cat m.log",
+                    "tools/ship/merge 3 > m.log; cat m.log; grep -q 'VERDICT: MERGED' other.log",
+                    "tools/ship/merge 3 > m.log; cat m.log; grep -q 'VERDICT: REFUSED' m.log",
+                    "tools/ship/merge 3 > a.log; tools/ship/merge 4 > b.log; grep -q 'VERDICT: MERGED' b.log"):
+            with self.subTest(cmd=cmd):
+                self.assertBlocked(self.bash(cmd), "exit status")
+
+    def test_status_kept_with_file_passes(self):
+        for cmd in ("tools/ship/merge 3 > m.log",
+                    "tools/ship/merge 3 > m.log; cat m.log; grep -q 'VERDICT: MERGED' m.log",
+                    "tools/ship/merge 3 > m.log 2>&1; cat m.log; grep -q 'VERDICT: MERGED' m.log && git worktree remove x",
+                    "tools/ship/merge 3 > 'm x.log'; grep -q 'VERDICT: MERGED' 'm x.log'",
+                    "tools/ship/merge 3 > m.log; echo $?; cat m.log", "tools/ship/merge 3 > m.log; echo \"exit=$?\"; cat m.log",
+                    "tools/ship/merge 3 > m.log || echo \"exit=$?\"; cat m.log",
+                    "tools/ship/merge 3 > m.log && cat m.log", "cat m.log; tools/ship/merge 3 > m.log",
+                    "tools/ship/merge 3 2> err.log; cat err.log", "tools/ship/merge 2> err.log; cat err.log",
+                    "tools/ship/merge 3 2>&1; cat m.log", "tools/ship/merge 3 >&2; cat m.log",
+                    "tools/ship/merge 3 > /dev/stderr; cat m.log",
+                    "if tools/ship/merge 3 > m.log; then git worktree remove x; fi",
+                    "cat tools/ship/merge > copy.txt; cat copy.txt"):
+            with self.subTest(cmd=cmd):
+                self.assertAllowed(self.bash(cmd))
+
 
 class LaneCdTest(ShellGuardBase):
     def test_main_session_lone_cd_blocks(self):

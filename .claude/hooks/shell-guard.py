@@ -10,7 +10,10 @@ Blocks (exit 2):
   `||`, or after `&&` behind a pipe without `set -o pipefail` (the pipe's exit
   status is the last command's). Read-only commands (echo, cat, grep, git
   status, gh pr view, ...) may follow; a `grep` for `MERGED` gates the
-  commands joined to it with `&&`.
+  commands joined to it with `&&`. When the merge's stdout goes to a file,
+  the command must also end with `grep -q 'VERDICT: MERGED' <that file>`
+  (optionally `&& <cleanup>`) or with the merge itself, or print `$?` right
+  after the merge (`echo "exit=$?"`): a final `cat <log>` hides its status.
 - lane cd (main session only): a `cd`/`pushd` outside `( ... )` that leaves
   the shell in `.tmp-session/wt/`. The main session's shell keeps its folder
   between calls, and ship-guard then treats it as a lane. Subagents (agent_id
@@ -121,6 +124,69 @@ def _stdout_lost_text(command: str) -> bool:
         if DEVNULL_RE.search(tail):
             return True
     return False
+
+
+# stdout to a file: `> f`, `>> f`, `>| f`, `1> f`, `&> f`, `&>> f`, `>& f` (not `2> f`, not `>&2`).
+STDOUT_FILE_RE = re.compile(r"(?:^|[^0-9>&])(?:1?>>?\|?|&>>?|>&)\s*(\"[^\"]*\"|'[^']*'|[^\s;&|<>()]+)")
+NOT_A_FILE = {"/dev/null", "/dev/stdout", "/dev/stderr", "/dev/tty", "-"}
+
+
+def _stdout_files_text(command: str) -> set:
+    """Files that the stdout of a merge tool call is written to, read from the text (as in
+    _stdout_lost_text: the tokens lose whether a digit is attached to `>`)."""
+    pre = g._prepass(command)
+    files = set()
+    for m in MERGE_TEXT_RE.finditer(pre):
+        tail = re.split(r"\|\||&&|[|;\n]", pre[m.end():], maxsplit=1)[0]
+        for r in STDOUT_FILE_RE.finditer(tail):
+            word = r.group(1)
+            if word[:1] in ("'", '"'):
+                word = word[1:-1]
+            if word not in NOT_A_FILE and not word.isdigit():
+                files.add(word)
+    return files
+
+
+def _redirect_files(raw) -> set:
+    """Redirect targets (`>`-like) of one simple command, as words."""
+    return {str(raw[k + 1]) for k, t in enumerate(raw[:-1])
+            if g.is_redirect(str(t)) and ">" in str(t) and not g.is_fd_dup(t, raw[k + 1])}
+
+
+def _exit_echo(core) -> bool:
+    """`echo $?`, `echo "exit=$?"`, `printf '%s\\n' "$?"`: prints the exit status of the command before it."""
+    return bool(core) and g.prog_name(core) in ("echo", "printf") and any("$?" in str(a) for a in core[1:])
+
+
+STATUS_FIX = ("end the command with `grep -q 'VERDICT: MERGED' <log>` (optionally `&& <cleanup>`), end it with the "
+              "merge itself, or print the status right after the merge: `tools/ship/merge N > <log>; "
+              "echo \"exit=$?\"; cat <log>` (lesson: Gate on the merge verdict, not on the exit status of a "
+              "background task)")
+
+
+def merge_status_reason(items, m, files):
+    """The merge at items[m] writes its stdout to `files`. Block when the call's exit status
+    ends on a later command (`cat log`, `tail log`, ...) instead of the merge's verdict."""
+    first = str(items[m]["raw"][0]) if items[m]["raw"] else ""
+    if first in ("if", "then", "elif", "else", "while", "until", "do", "!"):
+        return None  # a compound command: its status is judged by the rest of the merge verdict rule
+    if m + 1 < len(items) and items[m + 1]["op"] in ("seq", "or") and _exit_echo(items[m + 1]["core"]):
+        return None
+    # The last list: the commands after the last `;`, newline, `||` or `&`; the call's status is theirs.
+    start = 0
+    for i, it in enumerate(items):
+        if it["op"] not in ("and", "pipe"):
+            start = i
+    if m >= start:
+        return None
+    head = items[start]["core"]
+    if _is_merged_gate(head) and files & {str(a) for a in _positionals(head)}:
+        return None
+    shown = " ".join(str(w) for w in items[-1]["core"])[:80] or "the last command"
+    target = sorted(files)[0]
+    return (f"the merge tool's output goes to `{target}` and the command ends on `{shown}`, so the call's exit "
+            f"status is that command's, not the merge tool's (a usage error or a REFUSED verdict looks like "
+            f"success); {STATUS_FIX}")
 
 
 def _stdout_lost(raw) -> bool:
@@ -268,6 +334,7 @@ def _pipefail_before(items, idx) -> bool:
 
 def merge_verdict_reason(items, command):
     lost = _stdout_lost_text(command)
+    to_file = _stdout_files_text(command)
     for m, item in enumerate(items):
         if not is_merge_tool(item["core"]):
             continue
@@ -306,6 +373,11 @@ def merge_verdict_reason(items, command):
                     why = f"`{shown}` runs even when the merge tool refuses the PR"
                 return f"{why}; {MERGE_FIX}"
             gated = True if _is_merged_gate(it["core"]) else this_gated
+        files = _redirect_files(item["raw"]) & to_file
+        if files:
+            reason = merge_status_reason(items, m, files)
+            if reason:
+                return reason
     return None
 
 
