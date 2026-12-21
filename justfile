@@ -48,6 +48,10 @@ board-export *args:
 morning *args:
     @{{python}} tools/session/morning "$@"
 
+# Claude Code token use per session, by seat and workspace; chat only, writes nothing (args: --source cli|desktop|both, --date YYYY-MM-DD, --days N, --session ID_PREFIX, --summary-line)
+tokens *args:
+    @{{python}} tools/session/tokens "$@"
+
 # Zip each skill into dist/skills/<name>.zip for upload to Claude (args: skill names, default all)
 skills-zip *args:
     {{python}} tools/skills/pack "$@"

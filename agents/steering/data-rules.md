@@ -32,6 +32,8 @@ Never list the names you want to hide in a public file. A public file that lists
 - The day job shows up only as the weekly `work-block` item and as public-safe achievement text in `vault`.
 - Exception (Nghiep, 2026-11-22): the main session reads the day-job trackers read-only for a progress summary in its
   chat (`skills/daily-start`). Nothing from that read is written anywhere.
+- Exception (Nghiep, 2026-12-21): `just tokens` reads only the token counts of other local Claude Code projects and
+  shows them in the session chat; it never reads their messages and nothing from it is written anywhere.
 
 ## Where data goes
 

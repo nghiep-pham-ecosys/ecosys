@@ -1,0 +1,88 @@
+#!/usr/bin/env python3
+"""Claude Code token use per session, split by seat and by workspace (ecosys#182).
+
+Usage:
+  tools/session/tokens [--source cli|desktop|both] [--date YYYY-MM-DD] [--days N] [--session ID_PREFIX]
+                       [--summary-line] [--root PATH]
+
+Folders read: ~/.claude/projects (WSL) and every /mnt/c/Users/*/.claude/projects that exists (Windows). Each reply's
+seat comes from its `entrypoint`: `claude-desktop` = "Desktop (Pro)", any other client (cli, sdk-cli, claude-vscode)
+= "Team (CLI)"; a record without one takes the seat of its folder (WSL = cli, Windows = desktop). Both folders are
+always read, so a Desktop transcript kept in both counts once; --source picks the seats shown (default both).
+The window is the N days (default 1) that end on --date (default today), in Asia/Ho_Chi_Minh time. With --session
+and no --date or --days, every reply of the matching session counts, whatever its day. A session belongs to
+`personal` when it was started under the workspace root (worktrees included), else to `other: <last path part>`.
+Only token counts and their metadata are read (see _tokenslib.py); the tool never writes a file.
+Other-workspace numbers are shown in the chat only and never written to a file, commit or inbox.
+--summary-line prints one line with the personal totals only, for the session log.
+Exit codes: 0 ok, 2 bad arguments.
+"""
+
+from __future__ import annotations
+
+import argparse
+import datetime as dt
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import _tokenslib as tl  # noqa: E402
+
+CHECKOUT = Path(__file__).resolve().parents[2]
+
+
+def _iso_day(text: str) -> dt.date:
+    try:
+        return dt.date.fromisoformat(text)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(f"not a YYYY-MM-DD date: {text}") from exc
+
+
+def _positive(text: str) -> int:
+    try:
+        value = int(text)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(f"not a whole number: {text}") from exc
+    if value < 1:
+        raise argparse.ArgumentTypeError("must be 1 or more")
+    return value
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(prog="tools/session/tokens", description=__doc__.splitlines()[0])
+    ap.add_argument("--source", choices=("cli", "desktop", "both"), default="both", help="which seats to show (default both)")
+    ap.add_argument("--date", type=_iso_day, help="last day of the window (default: today in Asia/Ho_Chi_Minh)")
+    ap.add_argument("--days", type=_positive, help="number of days in the window, ending on --date (default 1)")
+    ap.add_argument("--session", metavar="ID_PREFIX", help="only sessions whose id starts with this")
+    ap.add_argument("--summary-line", action="store_true", help="one line, personal totals only")
+    ap.add_argument("--root", type=Path, help="workspace root (default: the workspace of this checkout)")
+    ap.add_argument("--home", type=Path, help=argparse.SUPPRESS)  # tests: a fake home for the cli source
+    ap.add_argument("--desktop-glob", default="/mnt/c/Users/*/.claude/projects", help=argparse.SUPPRESS)  # tests
+    args = ap.parse_args(argv)
+
+    root = tl.workspace_root(args.root or CHECKOUT)
+    sources = ["cli", "desktop"] if args.source == "both" else [args.source]
+    dirs = {s: tl.source_dirs(s, home=args.home, windows_glob=args.desktop_glob) for s in ("cli", "desktop")}
+    missing = frozenset(s for s in sources if not dirs[s])
+
+    day = args.date or dt.datetime.now(tl.VN_TZ).date()
+    days = args.days or 1
+    if args.session and args.date is None and args.days is None:
+        window = tl.Window(None, None)
+        label = f"session {args.session}"
+    else:
+        window = tl.day_window(day, days)
+        label = day.isoformat() if days == 1 else f"{(day - dt.timedelta(days=days - 1)).isoformat()}..{day.isoformat()}"
+
+    stats = tl.collect(dirs, window, root, args.session)
+    if args.summary_line:
+        print(tl.summary_line(stats, sources, label, missing))
+        return 0
+    print(f"tokens {label} (workspace root {root})")
+    for line in tl.report(stats, sources, window.start is None or days > 1, missing):
+        print(line)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

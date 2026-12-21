@@ -104,4 +104,5 @@ Claude Code reads skills through `.claude/skills -> ../skills`. Kiro reads steer
 | `just cv <variant>` | Build a CV PDF from the vault profile facts into `private/vault/out/` (`just cv-check` lists every number with its fact id). |
 | `just jobs-check` | Run `tools/jobs/check` on `private/ops/jobs/applications.yaml`. |
 | `just morning` | Gather every local fact of the morning report in one run: at most 15 lines, full detail in `.tmp-session/morning-<date>.md`; seat and weekend skips decided by the tool; a rerun on the same day and seat within 4 h reuses the file (`--fresh` gathers again). |
+| `just tokens` | Claude Code token use per session for today (`--date`, `--days`, `--session`): Team (CLI) and Desktop (Pro), split into `personal` and other workspaces, main thread versus subagents. Chat only; writes nothing. `--summary-line` gives the personal totals for the session log. |
 | `just review` `[P1]` | Build the weekly review draft. |
