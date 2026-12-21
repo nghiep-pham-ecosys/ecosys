@@ -809,6 +809,10 @@ STUB = textwrap.dedent("""\
     args = sys.argv[1:]
     with open(os.path.join(d, "calls.log"), "a") as f:
         f.write(json.dumps(args) + "\\n")
+    seen = [k for k in ("GH_TOKEN", "GITHUB_TOKEN") if k in os.environ]
+    if seen:
+        with open(os.path.join(d, "tokens.log"), "a") as f:
+            f.write(json.dumps([seen, args]) + "\\n")
     if args[:2] == ["pr", "view"] and "statusCheckRollup" in args[-1]:
         with open(os.path.join(d, "view.json")) as f:
             sys.stdout.write(f.read())
@@ -836,11 +840,11 @@ class CliTest(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
-    def cli(self, view, *extra):
+    def cli(self, view, *extra, env_extra=None):
         with open(os.path.join(self.dir, "view.json"), "w") as f:
             json.dump(view, f)
         env = dict(os.environ, FAKE_GH_DIR=self.dir,
-                   PATH=self.dir + os.pathsep + os.environ.get("PATH", ""))
+                   PATH=self.dir + os.pathsep + os.environ.get("PATH", ""), **(env_extra or {}))
         proc = subprocess.run(
             [sys.executable, MERGE, "7", "--repo", REPO, "--wait-seconds", "0", *extra],
             capture_output=True, text=True, env=env, timeout=60,
@@ -858,6 +862,30 @@ class CliTest(unittest.TestCase):
         self.assertIn("VERDICT: MERGED", proc.stdout)
         self.assertIn(["pr", "merge", "7", "--repo", REPO, "--squash",
                        "--match-head-commit", SHA, "--delete-branch"], calls)
+
+    def test_cli_gh_runs_without_a_session_token(self):
+        # ecosys#172: the tool drops GH_TOKEN and GITHUB_TOKEN itself, so a caller needs no
+        # `env -u GH_TOKEN` prefix and shell-guard no longer asks for one.
+        proc, calls = self.cli(pr(), env_extra={"GH_TOKEN": "fake-session-token", "GITHUB_TOKEN": "fake-ci-token"})
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertIn("VERDICT: MERGED", proc.stdout)
+        self.assertTrue([c for c in calls if c[:2] == ["pr", "merge"]])
+        self.assertFalse(os.path.exists(os.path.join(self.dir, "tokens.log")),
+                         "gh ran with a token variable set")
+
+    def test_run_gh_passes_an_environment_without_tokens(self):
+        seen = {}
+
+        def fake_run(cmd, **kw):
+            seen.update(kw)
+            return subprocess.CompletedProcess(cmd, 0, "", "")
+
+        with mock.patch.dict(os.environ, {"GH_TOKEN": "fake-1", "GITHUB_TOKEN": "fake-2", "SHIP_TEST_KEEP": "1"}), \
+                mock.patch.object(lib.subprocess, "run", fake_run):
+            lib.run_gh(["pr", "view", "7"])
+        self.assertNotIn("GH_TOKEN", seen["env"])
+        self.assertNotIn("GITHUB_TOKEN", seen["env"])
+        self.assertEqual(seen["env"]["SHIP_TEST_KEEP"], "1")
 
     def test_cli_refuses_draft(self):
         proc, calls = self.cli(pr(isDraft=True))

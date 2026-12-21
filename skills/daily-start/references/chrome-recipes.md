@@ -83,5 +83,5 @@ Not run yet: correct this recipe after the first post.
   below it), then compare a hash of the typed body with the approved text.
 - After sending, read the same thread again 5 to 10 minutes later for a bounce. Until then report "sent, delivery not
   confirmed".
-- Run `gh` and `git push` with `env -u GH_TOKEN`.
+- Run raw `gh` and `git push` with `env -u GH_TOKEN`; `tools/ship/merge` and `just ws-*` drop it themselves.
 - Push from the repo's own clone, in a command that names no worktree path (the ship guard reads such a command as a lane).

@@ -143,13 +143,19 @@ Hooks under `.claude/hooks/` that block agent shell and session slips.
 
 ### A session GH_TOKEN can override the gh login
 - Why: `git push` and private-repo calls returned 403 because a fine-grained token in the session environment took precedence over the signed-in account.
-- How: run git and gh with `env -u GH_TOKEN`, and push from the main clone, not a lane worktree. Remove a
-  `GH_TOKEN` export from the shell startup files.
+- How: run raw git and gh with `env -u GH_TOKEN`, and push from the main clone, not a lane worktree. The merge,
+  stack-merge, board and ws tools drop the token themselves and need no prefix. Remove a `GH_TOKEN` export from the
+  shell startup files.
 - Seen: S29, 2026-12-10; S30, 2026-12-11 (every push and private-repo call of the day); lab-to-prod `tools/state_sync.py push`, 2026-12-18 (three failed pushes with no error text);
   S39, 2026-12-20 (blocked; the token was still exported from `~/.zshenv`)
 - Guard: hook .claude/hooks/shell-guard.py (blocks git and gh against the org while `GH_TOKEN` is set and shows the
   `env -u GH_TOKEN` form; test .claude/hooks/tests/test_shell_guard.py GhTokenTest
-  test_push_and_gh_without_unset_block), ecosys#146; tool lab-to-prod tools/state_sync.py (git runs without GH_TOKEN
+  test_push_and_gh_without_unset_block, test_raw_git_and_gh_still_block_next_to_a_tool), ecosys#146; tools
+  tools/ship/merge, tools/ship/stack-merge and tools/ws (every gh and git call runs without GH_TOKEN and GITHUB_TOKEN;
+  tests tools/ship/tests/test_merge.py test_cli_gh_runs_without_a_session_token,
+  tools/ship/tests/test_stack_merge.py test_gh_and_the_merge_tool_run_without_a_session_token,
+  tools/ws/tests/test_ws.py TokenFreeCliTests; shell-guard lets them pass, test GhTokenTest
+  test_workspace_tools_pass_without_unset), ecosys#172; tool lab-to-prod tools/state_sync.py (git runs without GH_TOKEN
   and a failed push prints git's error; test tests/test_state_sync.py test_git_runs_without_a_session_gh_token),
   lab-to-prod#113
 

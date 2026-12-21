@@ -21,10 +21,13 @@ Blocks (exit 2):
   the shell in `.tmp-session/wt/`. The main session's shell keeps its folder
   between calls, and ship-guard then treats it as a lane. Subagents (agent_id
   in the payload) are lanes anyway and are not checked.
-- GH_TOKEN: `git push/fetch/pull/ls-remote/clone`, `gh ...` or the merge tools
-  against the workspace org while GH_TOKEN or GITHUB_TOKEN is set (in the
-  hook's environment, or in the Bash tool's shell, which reads ~/.zshenv),
-  without `env -u GH_TOKEN`, `unset GH_TOKEN` or `GH_TOKEN=` first.
+- GH_TOKEN: raw `git push/fetch/pull/ls-remote/clone` or `gh ...` against the
+  workspace org while GH_TOKEN or GITHUB_TOKEN is set (in the hook's
+  environment, or in the Bash tool's shell, which reads ~/.zshenv), without
+  `env -u GH_TOKEN`, `unset GH_TOKEN` or `GH_TOKEN=` first. The workspace
+  tools (tools/ship/merge, tools/ship/stack-merge, tools/board/export,
+  tools/ws/*, `just ws-*`) drop the token variables themselves (ecosys#172),
+  so they need no prefix.
 - zsh word split (only when the shell is zsh): `for x in $VAR` and
   `set -- $VAR` with an unquoted lone variable (zsh does not split it), and
   `$VAR:<letter>` (zsh reads `:s`, `:h`, ... as a history modifier).
@@ -574,7 +577,11 @@ def _gh_owner(core, args):
 
 
 def _targets_org(core, own, root, org, project, home):
-    """'git', 'gh' or 'merge' when the command talks to the workspace org on GitHub, else None."""
+    """'git' or 'gh' when a raw git or gh command talks to the workspace org on GitHub, else None.
+
+    The workspace tools (merge, stack-merge, board export, ws) drop GH_TOKEN and GITHUB_TOKEN
+    for their own gh and git calls (ecosys#172), so they are not checked here.
+    """
     in_ws = g.is_under(own, root)
     parts = g.git_parts(core)
     if parts:
@@ -607,11 +614,6 @@ def _targets_org(core, own, root, org, project, home):
         if any(str(a).startswith(f"{org}/") or str(a) == org for a in core[1:]):
             return "gh"
         return "gh" if in_ws else None
-    if is_merge_tool(core):
-        owner = _gh_owner(core, [])
-        if owner is not None:
-            return "merge" if owner.lower() == org.lower() else None
-        return "merge" if in_ws else None
     return None
 
 
@@ -638,7 +640,7 @@ def gh_token_reason(command, cwd, project, home, tokens, unset=frozenset(), dept
         if kind:
             names = [v for v in tokens.names() if v not in local]
             if names:
-                what = {"git": "git's gh credential helper", "gh": "gh", "merge": "the merge tool's gh calls"}[kind]
+                what = {"git": "git's gh credential helper", "gh": "gh"}[kind]
                 return (f"{' and '.join(names)} is set in this session's environment and wins over the gh login "
                         f"for {what}: pushes and private-repo calls in the {org} org then fail with 403 "
                         f"(lesson: A session GH_TOKEN can override the gh login). Run it as `{_fixed(core, names)}`")

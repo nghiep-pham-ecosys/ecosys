@@ -37,7 +37,7 @@ Each rule names what enforces it. A rule without a guard is a ritual step with a
 | 11 | Never read secrets: `.env*`, keys, sops decryption, the denylist file. | hook `secret-path-guard` + settings deny |
 | 12 | Repo transfer, delete, archive, visibility change, new token or OAuth app: only with Nghiep's yes for that item. | settings `ask`/`deny`; ritual |
 | 13 | Never touch other folders under `~/projects`; they are not part of this workspace. | hook `workspace-boundary-guard` |
-| 14 | Gate cleanup on the merge verdict; keep the main session's shell out of lane worktrees; run git and gh without `GH_TOKEN`; no `pgrep -f`, nested `flock`, untimed background watchers or stdlib-named scratch files. | hook `shell-guard` (+ a main-session hint in `ship-guard`) |
+| 14 | Gate cleanup on the merge verdict; keep the main session's shell out of lane worktrees; run raw git and gh without `GH_TOKEN` (the ship, ws and board tools drop it themselves); no `pgrep -f`, nested `flock`, untimed background watchers or stdlib-named scratch files. | hook `shell-guard` (+ a main-session hint in `ship-guard`) |
 | 15 | Write done-line times from the clock, never estimated. | hook `clock-guard` |
 | 16 | No claude.ai links in commits, PRs or issues of public repos; public commits carry only `Co-Authored-By`. | hook `claude-link-guard` |
 | 17 | Personal mail stays in the Pro main session; the claude.ai Gmail connector writes only there, with Nghiep's yes. | hook `mail-guard` (blocks the Gmail MCP server's writes, warns on the connector) + settings deny; settings `ask` for `Workflow` |

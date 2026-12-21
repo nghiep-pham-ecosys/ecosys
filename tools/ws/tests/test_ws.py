@@ -789,7 +789,7 @@ class CiColumnTests(GitSandbox):
         self._fake_gh(
             'if [ -n "$GH_TOKEN$GITHUB_TOKEN" ]; then echo "token leaked" >&2; exit 9; fi\n'
             'case "$*" in\n'
-            '  "pr list"*) echo "[]" ;;\n'
+            '  "pr list"*) echo "[]"; exit 0 ;;\n'
             '  *"run list"*"--branch main"*) ;;\n'
             '  *"run list"*) echo "wrong branch: $*" >&2; exit 8 ;;\n'
             '  *) echo "[]"; exit 0 ;;\n'
@@ -845,8 +845,9 @@ class CiColumnTests(GitSandbox):
         lines = proc.stdout.splitlines()
         self.assertEqual(lines[0].split()[:7], ["REPO", "PATH", "BRANCH", "DIRTY", "AHEAD/BEHIND", "PRS", "CI"])
         row = {l.split()[0]: l for l in lines[1:5]}
-        self.assertRegex(row["alpha"], r"\s(\?|0)\s+success \d+[mhd] \(ci\)")
-        self.assertRegex(row["beta"], r"failure \d+[mhd] \(ci\)")
+        # PRS is 0, not '?': open_pr_count also runs gh without the token variables (ecosys#172).
+        self.assertRegex(row["alpha"], r"\s0\s+success \d+[mhd] \(ci\)")
+        self.assertRegex(row["beta"], r"\s0\s+failure \d+[mhd] \(ci\)")
         self.assertRegex(row["gamma"], r"\bnone\s+missing$")
         self.assertRegex(row["epsilon"], r"\?\s+missing$")
 
@@ -868,6 +869,88 @@ class CiColumnTests(GitSandbox):
         self.assertEqual(proc.returncode, 0, proc.stderr)
         self.assertIn("CI", proc.stdout.splitlines()[0])
         self.assertRegex(proc.stdout.splitlines()[1], r"\+0/-0\s+-\s+-(\s|$)")
+
+
+class GhEnvTests(unittest.TestCase):
+    """ecosys#172: the ws tools drop GH_TOKEN and GITHUB_TOKEN themselves."""
+
+    def test_gh_env_drops_only_the_token_variables(self):
+        env = {"PATH": "/usr/bin", "HOME": "/home/example", "GH_TOKEN": "fake-1", "GITHUB_TOKEN": "fake-2"}
+        self.assertEqual(ws.gh_env(env), {"PATH": "/usr/bin", "HOME": "/home/example"})
+        self.assertIn("GH_TOKEN", env, "the input mapping is not changed")
+
+    def test_gh_env_defaults_to_the_process_environment(self):
+        old = dict(os.environ)
+        try:
+            os.environ["GH_TOKEN"] = "fake-1"
+            os.environ["WS_TEST_KEEP"] = "1"
+            env = ws.gh_env()
+            self.assertNotIn("GH_TOKEN", env)
+            self.assertEqual(env["WS_TEST_KEEP"], "1")
+        finally:
+            os.environ.clear()
+            os.environ.update(old)
+
+
+TOKEN_PROBE = """#!/bin/sh
+if [ -n "${GH_TOKEN+x}${GITHUB_TOKEN+x}" ]; then echo "NAME $*" >> "$TOKEN_LOG"; fi
+echo "NAME $*" >> "$CALL_LOG"
+"""
+
+
+class TokenFreeCliTests(GitSandbox):
+    """Runs status, sync and clean with a session GH_TOKEN and GITHUB_TOKEN set, and a git and gh
+    first on PATH that note every call made with a token variable in its environment (ecosys#172)."""
+
+    def setUp(self):
+        super().setUp()
+        import shutil
+
+        real_git = shutil.which("git")
+        self.bindir = self.tmp / "probe-bin"
+        self.bindir.mkdir()
+        self.token_log = self.tmp / "token-calls.log"
+        self.call_log = self.tmp / "calls.log"
+        git_probe = self.bindir / "git"
+        git_probe.write_text(TOKEN_PROBE.replace("NAME", "git") + f'exec "{real_git}" "$@"\n')
+        gh_probe = self.bindir / "gh"
+        gh_probe.write_text(TOKEN_PROBE.replace("NAME", "gh")
+                            + "case \"$1\" in api) echo '{\"enabled\": true}';; *) echo '[]';; esac\n")
+        for f in (git_probe, gh_probe):
+            f.chmod(f.stat().st_mode | stat.S_IXUSR)
+
+    def tool(self, name, manifest, *extra):
+        env = dict(os.environ, GH_TOKEN="fake-session-token", GITHUB_TOKEN="fake-ci-token",
+                   TOKEN_LOG=str(self.token_log), CALL_LOG=str(self.call_log),
+                   PATH=f"{self.bindir}{os.pathsep}{os.environ['PATH']}")
+        cmd = [sys.executable, str(WS_DIR / name), "--root", str(self.root), "--manifest", str(manifest), *extra]
+        return run(cmd, env=env, check=False)
+
+    def calls(self, path):
+        return path.read_text().splitlines() if path.exists() else []
+
+    def test_no_git_or_gh_call_sees_a_token(self):
+        self.make_remote("alpha")
+        self.make_remote("beta")
+        clone = self.clone_into_ws("alpha")
+        git(clone, "checkout", "-q", "-b", "feat/1-demo")
+        (clone / "demo.txt").write_text("demo\n")
+        git(clone, "add", "demo.txt")
+        git(clone, "commit", "-q", "-m", "add demo")
+        git(clone, "checkout", "-q", "main")
+        manifest = self.write_manifest([self.repo("alpha"), self.repo("beta")])
+        runs = {
+            "sync": self.tool("sync", manifest, "--url-template", self.url_template),
+            "status": self.tool("status", manifest),
+            "status --strict": self.tool("status", manifest, "--strict"),
+            "clean --fetch": self.tool("clean", manifest, "--fetch"),
+        }
+        for label, proc in runs.items():
+            self.assertIn(proc.returncode, (0, 1), f"{label}: {proc.stderr}")
+        calls = self.calls(self.call_log)
+        for want in ("git clone", "git fetch", "gh pr list", "gh api"):
+            self.assertTrue(any(c.startswith(want) for c in calls), f"no `{want}` call; calls: {calls}")
+        self.assertEqual(self.calls(self.token_log), [], "these calls ran with a token variable set")
 
 
 class DenylistScanTests(GitSandbox):

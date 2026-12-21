@@ -92,7 +92,7 @@ def _patch_ids(path: Path, text: str) -> list[tuple[str, str]]:
     if not text.strip():
         return []
     proc = subprocess.run(["git", "patch-id", "--verbatim"], cwd=str(path), input=text,
-                          capture_output=True, text=True)
+                          capture_output=True, text=True, env=ws.gh_env())
     if proc.returncode != 0:
         return []
     return [(parts[0], parts[1] if len(parts) > 1 else "") for parts in
@@ -109,13 +109,13 @@ def squash_merged(path: Path, tip: str, base: str) -> bool:
     if mb.code != 0 or not mb.out:
         return False
     diff = subprocess.run(["git", "diff", "--no-color", "--no-ext-diff", mb.out, tip],
-                          cwd=str(path), capture_output=True, text=True)
+                          cwd=str(path), capture_output=True, text=True, env=ws.gh_env())
     mine = _patch_ids(path, diff.stdout) if diff.returncode == 0 else []
     if not mine:
         return False
     want = mine[0][0]
     log = subprocess.run(["git", "log", "-p", "--no-color", "--no-ext-diff", "--no-merges", f"{mb.out}..{base}"],
-                         cwd=str(path), capture_output=True, text=True)
+                         cwd=str(path), capture_output=True, text=True, env=ws.gh_env())
     if log.returncode != 0:
         return False
     files = ws.git(path, "diff", "--name-only", "--no-renames", mb.out, tip)
@@ -135,7 +135,7 @@ def merged_pr_heads(org: str, name: str, base: str = "main", *, timeout: int = 3
     cmd = ["gh", "pr", "list", "--repo", f"{org}/{name}", "--state", "merged", "--base", base,
            "--json", "headRefOid", "--limit", "300"]
     try:
-        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, env=ws.gh_env())
     except (OSError, subprocess.TimeoutExpired):
         return None
     if proc.returncode != 0:
@@ -324,7 +324,7 @@ def actions_enabled(org: str, name: str, *, timeout: int = 30) -> bool | None:
     """The repo's Actions 'enabled' flag via `gh api`; None when gh is missing or the call fails."""
     try:
         proc = subprocess.run(["gh", "api", f"repos/{org}/{name}/actions/permissions"],
-                              capture_output=True, text=True, timeout=timeout)
+                              capture_output=True, text=True, timeout=timeout, env=ws.gh_env())
     except (OSError, subprocess.TimeoutExpired):
         return None
     if proc.returncode != 0:

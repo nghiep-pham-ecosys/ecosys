@@ -211,7 +211,7 @@ class GhTokenTest(ShellGuardBase):
         for cmd in ("git push -u origin feat/1-x", "git fetch origin", "git -C projects/acme-pub pull",
                     "gh pr view 3", "gh issue list -R example-org/ops", "gh api repos/example-org/ops/pulls",
                     "gh api graphql -f query='query { viewer { login } }'",
-                    "tools/ship/merge 3", HEREDOC_PR, "bash -c 'git push'"):
+                    HEREDOC_PR, "bash -c 'git push'", "tools/ship/merge 3 && git push"):
             with self.subTest(cmd=cmd):
                 err = self.assertBlocked(self.bash(cmd, env=self.TOKEN), "env -u GH_TOKEN")
                 self.assertIn("GH_TOKEN", err)
@@ -241,6 +241,30 @@ class GhTokenTest(ShellGuardBase):
         outside = os.path.join(self.tmp, "elsewhere")
         os.makedirs(outside, exist_ok=True)
         self.assertAllowed(self.bash("git push", cwd=outside, env=self.TOKEN))
+
+    def test_workspace_tools_pass_without_unset(self):
+        # ecosys#172: the merge, stack-merge, board and ws tools drop GH_TOKEN and GITHUB_TOKEN
+        # themselves (tests: tools/ship/tests CliTest token tests, tools/ws/tests TokenFreeCliTests),
+        # so a call without `env -u GH_TOKEN` no longer costs a block and a retry.
+        both = {"GH_TOKEN": "a", "GITHUB_TOKEN": "b"}
+        for cmd in ("tools/ship/merge 7 2>&1 | tail -1", "tools/ship/merge --repo example-org/acme 7",
+                    "python3 tools/ship/merge 7 --wait; echo \"exit=$?\"",
+                    "tools/ship/stack-merge --repo example-org/acme 3 4 2>&1 | tail -1",
+                    "tools/board/export --stdout", "just board-export", "tools/ws/status --strict",
+                    "tools/ws/sync", "tools/ws/clean --fetch --yes", "just ws-status", "just ws-sync",
+                    "just ws-clean --fetch",
+                    # Any path that ends in tools/ship/merge passes too: the rule no longer looks at the
+                    # merge tools at all, so a copy elsewhere is not checked for the token either.
+                    "/tmp/x/tools/ship/merge 7"):
+            for env in (self.TOKEN, both):
+                with self.subTest(cmd=cmd, env=sorted(env)):
+                    self.assertAllowed(self.bash(cmd, env=env))
+
+    def test_raw_git_and_gh_still_block_next_to_a_tool(self):
+        for cmd in ("tools/board/export --stdout; git push", "just ws-sync && gh pr create --fill",
+                    "git push -u origin feat/1-x", "gh pr create --fill"):
+            with self.subTest(cmd=cmd):
+                self.assertBlocked(self.bash(cmd, env=self.TOKEN), "env -u GH_TOKEN")
 
     def test_token_from_the_shell_profile_is_found(self):
         # The real source: ~/.zshenv exports GH_TOKEN for every shell the Bash tool starts, while the

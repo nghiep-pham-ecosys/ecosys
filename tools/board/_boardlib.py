@@ -6,17 +6,26 @@ Pure functions only; tools/board/export does the I/O.
 from __future__ import annotations
 
 import datetime as dt
+import sys
 from collections.abc import Iterable, Mapping
+from pathlib import Path
 from typing import Any
+
+WS_DIR = Path(__file__).resolve().parent.parent / "ws"
+if str(WS_DIR) not in sys.path:
+    sys.path.insert(0, str(WS_DIR))
+
+import _wslib  # noqa: E402
 
 # Token variables that override the `gh auth login` session. A session token often lacks the
 # `project` scope, and then `gh project item-list` returns no items instead of an error.
-GH_TOKEN_VARS = ("GH_TOKEN", "GITHUB_TOKEN")
+# One source for ws, ship and board: tools/ws/_wslib.py (ecosys#172).
+GH_TOKEN_VARS = _wslib.GH_TOKEN_VARS
 
 
 def gh_env(environ: Mapping[str, str]) -> dict[str, str]:
     """Return a copy of ``environ`` without the token variables, so gh uses its own login."""
-    return {key: value for key, value in environ.items() if key not in GH_TOKEN_VARS}
+    return _wslib.gh_env(environ)
 
 
 # Board order of the Status field; unknown statuses go last, in name order.
