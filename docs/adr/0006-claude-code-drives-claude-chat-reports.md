@@ -193,6 +193,10 @@ The daily digest (spec §8, Phase 1) is dropped before it was built. Its jobs mo
   day-job Team seat uses, so the hub could not reach the personal connectors. The main session is now Claude Code in
   Claude Desktop on the personal account (`docs/runbooks/main-session.md`); Claude Chat stays the fallback.
   The Team-seat allowance of 2026-11-18 now covers lane and heavy-coding sessions only, not the main session.
+- **2026-12-21 (S40):** the main session moves to the Team seat. The CC Team session (Claude Code at the workspace
+  root) orchestrates and runs the morning ritual; the Pro session in Claude Desktop keeps only Claude in Chrome,
+  Gmail and personal artifacts (`docs/runbooks/main-session.md`). Inbox lines are the start line and the end line
+  only. Agents may code on Saturday and Sunday. Approval is unchanged (section 1).
 
 ## Follow-ups
 

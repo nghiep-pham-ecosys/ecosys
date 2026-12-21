@@ -25,7 +25,7 @@ class MailGuardTest(unittest.TestCase):
                 code, err, _ = self.run_tool(tool)
                 self.assertEqual(code, 2, err)
                 self.assertIn("mail-guard:", err)
-                self.assertIn("Pro main session", err)
+                self.assertIn("Pro session", err)
 
     def test_connector_writes_and_connecting_warn(self):
         # The Pro Desktop session loads these hooks and uses the claude.ai connector: never block it.
