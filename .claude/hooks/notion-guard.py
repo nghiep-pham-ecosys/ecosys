@@ -125,7 +125,7 @@ PARENT_KEYS = ("page_id", "database_id", "data_source_id", "teamspace_id")
 _DOT = r"[ \t\u00a0]*·[ \t\u00a0]*"
 _DATE = r"\d{4}-\d{2}-\d{2}"
 INBOX_LINE_RES = (
-    re.compile(rf"^{_DATE}{_DOT}CC{_DOT}Bắt đầu S\d+ \d{{1,2}}:\d{{2}}{_DOT}việc: \S.*$"),
+    re.compile(rf"^{_DATE}{_DOT}CC{_DOT}Bắt đầu S\d+ \d{{1,2}}:\d[\dx](?: \([^)\n]*\))?{_DOT}việc: \S.*$"),
     re.compile(rf"^{_DATE}{_DOT}CC{_DOT}S\d+{_DOT}Xong: \S.*? / Dở: \S.*? / Cần anh: \S.*$"),
 )
 LIST_MARK_RE = re.compile(r"^(?:[-*+]|\d+[.)]|>)\s+")
@@ -246,6 +246,7 @@ def inbox_new_lines(tool_input: dict) -> list:
 
 def is_inbox_line(line: str) -> bool:
     text = LIST_MARK_RE.sub("", unicodedata.normalize("NFC", line).strip(), count=1).strip()
+    text = text.replace("**", "")  # bold markers are markup, not part of the format
     if not text or EMPTY_BLOCK_RE.match(text):
         return True
     return any(rx.match(text) for rx in INBOX_LINE_RES)

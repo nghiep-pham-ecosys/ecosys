@@ -135,6 +135,11 @@ class NotionGuardIdTest(unittest.TestCase):
                                          "content": "- " + END + "\n<empty-block/>",
                                          "position": {"type": "start"}})
 
+    def test_inbox_start_line_with_rough_time_bold_and_note_allows(self):
+        line = "2030-01-02 · CC · **Bắt đầu S7 08:1x (CC Team, T2)** · việc: lane A, lane B"
+        self.allowed(P + "update-page", {"page_id": INBOX, "command": "update_content", "content_updates": [
+            {"old_str": "## Hộp thư", "new_str": "## Hộp thư\n" + line}]})
+
     def test_inbox_bad_line_blocks_with_formats(self):
         for line in ("2030-01-02 · CC · trưa: ổn", "random note", START.replace("Bắt đầu S7 08:05", "Bắt đầu S7"),
                      END.replace(" / Cần anh: duyệt bài Acme", "")):
