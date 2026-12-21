@@ -377,9 +377,10 @@ from the main clone.
   `cache_read_input_tokens`. At 150,000 or more (env `CONTEXT_WATCH_TOKENS` overrides) it prints JSON: a
   Vietnamese `systemMessage` for Nghiep (`/compact`, or a new session after noon; the day's list is
   `.tmp-session/VIEC-HOM-NAY.md`) and an English `additionalContext` line for the model. It warns once per
-  50,000-token step per session (150k, 200k, 250k, ...); a context under the threshold (after `/compact`) resets
-  the step. The step lives in `CONTEXT_WATCH_STATE_DIR`, else the input's `scratchpad_dir`, else
-  `<tmp>/context-watch-<uid>/`, one file per session id. A missing or unreadable transcript or bad input is silent;
+  50,000-token step per session (150k, 200k, 250k, ...). A smaller context (after `/compact`) lowers the stored
+  step without a warning, so the next step up warns again. The step lives in `CONTEXT_WATCH_STATE_DIR`, else the
+  input's `scratchpad_dir`, else `<tmp>/context-watch-<uid>/` (mode 700), one file per session id. The tail's first
+  line is dropped only when the tail starts inside a line. A missing or unreadable transcript or bad input is silent;
   it always exits 0 and the scan takes a few ms. Tests: `tests/test_context_watch.py`, synthetic transcripts.
 - **settings.json** also asks before the `Workflow` tool (lanes are `lane` subagents, ecosys#184).
 

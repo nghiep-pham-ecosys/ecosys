@@ -115,6 +115,34 @@ class ContextWatchTest(unittest.TestCase):
         self.write([user(), reply(160_000)], mode="a")
         self.assertWarns(160)
 
+    def test_a_drop_that_stays_high_lowers_the_step(self):
+        self.write([user(), reply(260_000)])
+        self.assertWarns(260)
+        self.write([user(), reply(170_000)], mode="a")
+        self.assertSilent()
+        self.write([user(), reply(210_000)], mode="a")
+        self.assertWarns(210)
+        self.write([user(), reply(215_000)], mode="a")
+        self.assertSilent()
+
+    def test_a_tail_that_starts_on_a_line_boundary_keeps_its_first_line(self):
+        last = json.dumps(reply(180_000)).encode() + b"\n"
+        tail = len(last)
+        self.write([user("z" * 500), reply(180_000)])
+        sys.path.insert(0, HOOKS_DIR)
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("context_watch", HOOK)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        self.assertEqual(mod.last_context(self.transcript, tail=tail), 180_003)
+        self.assertIsNone(mod.last_context(self.transcript, tail=tail - 1))
+
+    def test_fallback_state_dir_is_private(self):
+        self.write([user(), reply(170_000)])
+        self.assertWarns(170, env_extra={"CONTEXT_WATCH_STATE_DIR": "", "TMPDIR": self.tmp.name})
+        folder = os.path.join(self.tmp.name, f"context-watch-{os.getuid()}")
+        self.assertEqual(os.stat(folder).st_mode & 0o777, 0o700)
+
     def test_state_is_per_session(self):
         self.write([user(), reply(170_000)])
         self.assertWarns(170)

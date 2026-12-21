@@ -9,8 +9,8 @@ subagents in the older layout) are skipped.
 
 At or above the threshold (150,000 tokens; env `CONTEXT_WATCH_TOKENS` overrides) it prints JSON on stdout: a
 `systemMessage` for the user (Vietnamese) and `hookSpecificOutput.additionalContext` for the model (English). It warns
-once per 50,000-token step per session: 150k, then 200k, 250k, ... A context below the threshold (after `/compact`)
-resets the step. The step is kept in a small state file: `CONTEXT_WATCH_STATE_DIR`, else the hook input's
+once per 50,000-token step per session: 150k, then 200k, 250k, ... A context that shrinks (after `/compact`) lowers
+the stored step without a warning, so the next step up warns again. The step is kept in a small state file: `CONTEXT_WATCH_STATE_DIR`, else the hook input's
 `scratchpad_dir`, else `<tmp>/context-watch-<uid>`, one file per session id.
 
 It never blocks and always exits 0: a missing or unreadable transcript, bad input or an internal error is silent
@@ -49,11 +49,15 @@ def last_context(path: str, tail: int = TAIL_BYTES):
         fh.seek(0, os.SEEK_END)
         size = fh.tell()
         start = max(0, size - tail)
+        cut = False
+        if start > 0:
+            fh.seek(start - 1)
+            cut = fh.read(1) != b"\n"  # the tail starts inside a line
         fh.seek(start)
         data = fh.read()
     lines = data.split(b"\n")
-    if start > 0:
-        lines = lines[1:]  # the first line is cut
+    if cut:
+        lines = lines[1:]
     for raw in reversed(lines):
         if b'"usage"' not in raw or b'"assistant"' not in raw:
             continue
@@ -79,6 +83,10 @@ def state_file(payload: dict) -> str:
         import tempfile  # only here: it is slow to import
 
         base = os.path.join(tempfile.gettempdir(), f"{NAME}-{os.getuid()}")
+        try:
+            os.makedirs(base, mode=0o700, exist_ok=True)  # the shared temp dir: private to this user
+        except OSError:
+            pass
     session = str(payload.get("session_id") or "unknown")
     session = re.sub(r"[^A-Za-z0-9._-]", "_", session)[:120] or "unknown"
     return os.path.join(base, f"{NAME}-{session}.json")
@@ -95,7 +103,7 @@ def read_level(path: str) -> int:
 
 def write_level(path: str, level: int) -> None:
     try:
-        os.makedirs(os.path.dirname(path), exist_ok=True)
+        os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
         with open(path, "w", encoding="utf-8") as fh:
             json.dump({"level": level}, fh)
     except OSError:
@@ -137,7 +145,10 @@ def main() -> None:
         if last >= 0:
             write_level(state, -1)
         return
-    if level <= last:
+    if level < last:
+        write_level(state, level)  # the context shrank but stays high: the next step up warns again
+        return
+    if level == last:
         return
     write_level(state, level)
     user, model = messages(context, limit)
