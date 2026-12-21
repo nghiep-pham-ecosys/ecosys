@@ -578,7 +578,7 @@ dates whose guard is still text only, unless `tools/lessons/known-gaps.yaml` lis
   the session token overrode the gh login, and the tool rendered an empty answer as an empty board.
 - How: run `env -u GH_TOKEN just board-export`; doubt any zero count from a gh read before reporting it.
 - Seen: S38, 2026-12-19
-- Guard: pending ecosys#161
+- Guard: test tools/board/tests/test_export.py (FakeGhTest: gh runs without GH_TOKEN; 0 items exits 1 with an auth hint), ecosys#161
 
 ### Check a relayed number at its source before it goes into a brief
 - Why: a lane brief quoted a count from a reviewer's probe as if the PR stated it; the lane checked the PR and refused
