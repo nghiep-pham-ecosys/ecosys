@@ -19,6 +19,7 @@ import sys
 import tempfile
 import textwrap
 import unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SHIP = os.path.dirname(HERE)
@@ -93,6 +94,10 @@ FAKE_GH = textwrap.dedent("""\
     args = sys.argv[1:]
     with open(os.path.join(d, "calls.log"), "a") as f:
         f.write(json.dumps(args) + "\\n")
+    seen = [k for k in ("GH_TOKEN", "GITHUB_TOKEN") if k in os.environ]
+    if seen:
+        with open(os.path.join(d, "tokens.log"), "a") as f:
+            f.write(json.dumps([seen, args]) + "\\n")
     with open(path) as f:
         st = json.load(f)
     prs = st["prs"]
@@ -169,11 +174,11 @@ class CliTest(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
-    def cli(self, prs, *numbers, extra=()):
+    def cli(self, prs, *numbers, extra=(), env_extra=None):
         with open(os.path.join(self.dir, "state.json"), "w") as f:
             json.dump({"repo": REPO, "prs": prs, "deleted": []}, f)
         env = dict(os.environ, FAKE_GH_DIR=self.dir,
-                   PATH=self.dir + os.pathsep + os.environ.get("PATH", ""))
+                   PATH=self.dir + os.pathsep + os.environ.get("PATH", ""), **(env_extra or {}))
         proc = subprocess.run(
             [sys.executable, STACK_MERGE, *map(str, numbers), "--repo", REPO, "--wait-seconds", "0",
              "--poll-seconds", "0.01", "--check-timeout", "5", *extra],
@@ -324,6 +329,34 @@ class CliTest(unittest.TestCase):
                 proc = subprocess.run([sys.executable, STACK_MERGE, *argv], capture_output=True, text=True)
                 self.assertEqual(proc.returncode, 2)
 
+    def test_usage_error_prints_one_verdict_on_stdout(self):
+        # As tools/ship/merge (ecosys#159): a log of stdout alone still says why nothing was merged.
+        for argv in (["0"], ["4", "4"], ["4", "--poll-seconds", "0"], ["4", "--no-such-flag"], ["acme/demo"], []):
+            with self.subTest(argv=argv):
+                proc = subprocess.run([sys.executable, STACK_MERGE, *argv], capture_output=True, text=True,
+                                      timeout=60)
+                self.assertEqual(proc.returncode, 2, proc.stdout + proc.stderr)
+                lines = proc.stdout.splitlines()
+                self.assertEqual(len(lines), 1, proc.stdout)
+                self.assertTrue(lines[0].startswith("VERDICT: ERROR "), lines[0])
+                self.assertIn("usage error: ", lines[0])
+                self.assertIn("usage: tools/ship/stack-merge", proc.stderr)
+
+    def test_help_prints_no_verdict(self):
+        proc = subprocess.run([sys.executable, STACK_MERGE, "--help"], capture_output=True, text=True, timeout=60)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertNotIn("VERDICT", proc.stdout)
+
+    def test_gh_and_the_merge_tool_run_without_a_session_token(self):
+        # ecosys#172: stack-merge and the tools/ship/merge it starts drop GH_TOKEN and GITHUB_TOKEN.
+        proc, prs, calls = self.cli(stack(41, 42), 41, 42,
+                                    env_extra={"GH_TOKEN": "fake-session-token", "GITHUB_TOKEN": "fake-ci-token"})
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertEqual([prs[n]["state"] for n in ("41", "42")], ["MERGED"] * 2)
+        self.assertIn("merge 41", self.writes(calls))
+        self.assertFalse(os.path.exists(os.path.join(self.dir, "tokens.log")),
+                         "a gh call ran with a token variable set")
+
 
 class FakeRunner:
     """In-process gh: each `pr view` of a PR pops its next payload (the last repeats)."""
@@ -408,6 +441,70 @@ class WaitTest(unittest.TestCase):
     def test_closed_pr_stops(self):
         with self.assertRaises(lib.Stop):
             self.wait([make_pr(42, "main", state="CLOSED")])
+
+
+class FlushProbe(io.StringIO):
+    """A stream that notes what was written between flushes."""
+
+    def __init__(self):
+        super().__init__()
+        self.pending = ""  # written since the last flush
+        self.chunks = []  # the text each flush pushed out
+        self.late = []  # complete lines still unflushed when more text came
+
+    def write(self, text):
+        if "\n" in self.pending:
+            self.late.append(self.pending)
+        self.pending += text
+        return super().write(text)
+
+    def flush(self):
+        if self.pending:
+            self.chunks.append(self.pending)
+            self.pending = ""
+        super().flush()
+
+
+class FlushTest(unittest.TestCase):
+    """Every output line is flushed when printed, as in tools/ship/merge (ecosys#160, ecosys#172)."""
+
+    def test_every_stack_line_is_flushed_when_printed(self):
+        probe = FlushProbe()
+        # #42: chain check, retarget read, read after the merge of #41, then a new head with green checks.
+        views = {41: [make_pr(41, "main")],
+                 42: [make_pr(42, "feat/41-step"), make_pr(42, "feat/41-step"), make_pr(42, "main"),
+                      make_pr(42, "main", statusCheckRollup=pending()),
+                      make_pr(42, "main", headRefOid=sha(42, 1))]}
+        clock = Clock()
+        code = lib.stack_merge([41, 42], repo=REPO, runner=FakeRunner(views), merge_runner=lambda *a: lib.EXIT_OK,
+                               out=probe, sleep=clock.sleep, clock=clock, poll_seconds=1, check_timeout=60,
+                               required=["ci-result"])
+        text = probe.getvalue()
+        self.assertEqual(code, lib.EXIT_OK, text)
+        self.assertEqual(probe.late, [], "a full line sat in the buffer before the next write")
+        self.assertEqual(probe.pending, "", "the last line was not flushed")
+        lines = text.splitlines(keepends=True)
+        self.assertGreaterEqual(len(lines), 4)
+        self.assertEqual(probe.chunks, lines, "one flush per printed line")
+        self.assertTrue(probe.chunks[-1].startswith("VERDICT: MERGED"))
+
+    def test_merge_tool_output_is_copied_and_flushed_line_by_line_without_tokens(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            fake = os.path.join(tmp, "merge")
+            with open(fake, "w") as f:
+                f.write("import os\n"
+                        "print('merge: token vars: ' + ','.join(k for k in ('GH_TOKEN', 'GITHUB_TOKEN') "
+                        "if k in os.environ))\n"
+                        "print('merge: second line')\n"
+                        "print('VERDICT: MERGED acme/demo#41: ok')\n")
+            probe = FlushProbe()
+            with mock.patch.object(lib, "MERGE_TOOL", fake), \
+                    mock.patch.dict(os.environ, {"GH_TOKEN": "fake-1", "GITHUB_TOKEN": "fake-2"}):
+                code = lib.run_merge_tool(41, REPO, ["ci-result"], 0, False, probe)
+        self.assertEqual(code, 0)
+        self.assertEqual(probe.chunks, ["merge: token vars: \n", "merge: second line\n",
+                                        "VERDICT: MERGED acme/demo#41: ok\n"])
+        self.assertEqual(probe.late, [])
 
 
 class StackInProcessTest(unittest.TestCase):

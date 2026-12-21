@@ -12,7 +12,10 @@ the next PR's branch on GitHub and waits for its checks. It stops at the first
 refusal, conflict, red check or timeout and prints the PRs that are left.
 
 Exit codes: 0 all merged (or dry run passed), 1 refused or stopped, 2 usage
-or gh error, 3 a merge command failed or could not be confirmed.
+or gh error, 3 a merge command failed or could not be confirmed. Every outcome,
+a usage error included, prints one `VERDICT: <WORD> ...` line on stdout, and
+every output line is flushed when printed. gh and the merge tool run without
+GH_TOKEN and GITHUB_TOKEN, so they use the gh login.
 """
 
 from __future__ import annotations
@@ -28,7 +31,7 @@ import _stacklib  # noqa: E402
 
 
 def parse_args(argv: list[str]) -> argparse.Namespace:
-    parser = argparse.ArgumentParser(
+    parser = _shiplib.VerdictArgumentParser(
         prog="tools/ship/stack-merge",
         description=(
             "Merge stacked PRs in order. Before each merge the next PR is retargeted "

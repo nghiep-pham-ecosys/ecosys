@@ -16,6 +16,8 @@ Usage:
 Exit codes: 0 merged (or dry run passed), 1 refused, 2 usage or gh read
 error, 3 the merge command failed or could not be confirmed. Every outcome,
 a usage error included, prints one `VERDICT: <WORD> ...` line on stdout.
+gh runs without GH_TOKEN and GITHUB_TOKEN, so it uses the gh login (no
+`env -u GH_TOKEN` prefix needed).
 """
 
 from __future__ import annotations

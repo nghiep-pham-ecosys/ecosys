@@ -34,6 +34,7 @@ from dataclasses import dataclass, field
 from typing import Callable, Sequence, TextIO
 
 import _provenance
+from _provenance import ws as _wslib  # tools/ws/_wslib.py; _provenance puts tools/ws on sys.path
 
 PR_FIELDS = (
     "number,title,url,isDraft,state,mergeable,mergeStateStatus,"
@@ -105,9 +106,13 @@ class GhError(Exception):
 
 
 def run_gh(args: Sequence[str]) -> subprocess.CompletedProcess:
-    """Run the real gh CLI and capture its output."""
+    """Run the real gh CLI and capture its output, without GH_TOKEN and GITHUB_TOKEN.
+
+    gh then uses its own login, so a session token cannot turn a merge into a 403
+    and the caller needs no `env -u GH_TOKEN` prefix (ecosys#172).
+    """
     return subprocess.run(
-        ["gh", *args], capture_output=True, text=True, check=False
+        ["gh", *args], capture_output=True, text=True, check=False, env=_wslib.gh_env()
     )
 
 

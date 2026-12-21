@@ -73,11 +73,13 @@ def run_merge_tool(number: int, repo: str, required: Sequence[str], wait_seconds
     ]
     if dry_run:
         cmd.append("--dry-run")
-    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
-    assert proc.stdout is not None
-    for line in proc.stdout:
-        out.write(line)
-    return proc.wait()
+    with subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                          env=_shiplib._wslib.gh_env()) as proc:
+        assert proc.stdout is not None
+        for line in proc.stdout:
+            out.write(line)
+            out.flush()
+        return proc.wait()
 
 
 @dataclass(frozen=True)
@@ -221,12 +223,14 @@ def stack_merge(
     numbers = list(numbers)
     retargeted: set[int] = set()
 
+    # flush=True: stdout to a file or pipe is block-buffered, and a long stack would
+    # show nothing until it ends (as tools/ship/merge, ecosys#160).
     def say(line: str) -> None:
-        print(f"stack-merge: {line}", file=stream)
+        print(f"stack-merge: {line}", file=stream, flush=True)
 
     def verdict(word: str, detail: str) -> None:
         print(f"VERDICT: {word} {repo or '?'} stack {' '.join('#%d' % n for n in numbers)}: {detail}",
-              file=stream)
+              file=stream, flush=True)
 
     def report_left(start: int) -> None:
         if start >= len(numbers):

@@ -22,6 +22,7 @@ import subprocess
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
+from typing import Mapping
 
 DEFAULT_URL_TEMPLATE = "https://github.com/{org}/{name}.git"
 NAME_RE = re.compile(r"^[A-Za-z0-9._-]+$")
@@ -36,6 +37,10 @@ VISIBILITIES = ("public", "private")
 # it exists (it lives in the private ops repo, which may not be cloned yet).
 PRIVATE_MANIFEST = "private/ops/repos.private.yaml"
 PRIVATE_MARK = "private-manifest"
+# Token variables that override the `gh auth login` session for gh and for git's gh credential
+# helper. A session token often lacks a scope (for example `project`) or the org's repos, and then
+# pushes and private-repo reads fail with 403 or return nothing (ecosys#161, ecosys#172).
+GH_TOKEN_VARS = ("GH_TOKEN", "GITHUB_TOKEN")
 
 
 class ManifestError(ValueError):
@@ -236,8 +241,18 @@ class GitResult:
     err: str
 
 
+def gh_env(environ: Mapping[str, str] | None = None) -> dict[str, str]:
+    """A copy of ``environ`` (default: os.environ) without GH_TOKEN_VARS, so gh and git use the gh login.
+
+    The ws and ship tools pass it to every gh and git subprocess, so a caller needs no
+    `env -u GH_TOKEN` prefix (shell-guard no longer asks for one on these tools).
+    """
+    source = os.environ if environ is None else environ
+    return {key: value for key, value in source.items() if key not in GH_TOKEN_VARS}
+
+
 def git(cwd: Path, *args: str, timeout: int = 120) -> GitResult:
-    env = dict(os.environ)
+    env = gh_env()
     env.setdefault("GIT_TERMINAL_PROMPT", "0")  # never hang on a credential prompt
     env.setdefault("LC_ALL", "C")
     try:
@@ -550,7 +565,7 @@ def open_pr_count(org: str, name: str, *, timeout: int = 30) -> str:
         "--state", "open", "--json", "number", "--limit", "500",
     ]
     try:
-        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, env=gh_env())
     except (OSError, subprocess.TimeoutExpired):
         return PR_UNKNOWN
     if proc.returncode != 0:
