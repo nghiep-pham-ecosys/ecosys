@@ -1,6 +1,6 @@
 ---
 name: daily-start
-description: The daily ritual of the main session (Claude Code in Claude Desktop on the personal account) in the nghiep-pham-ecosys workspace. On "bắt đầu ngày làm việc" (or "start the day", "báo cáo sáng") it builds the morning report (calendar, job e-mails, board, jobs check, day-job progress, industry news), makes sure today's lessons are in the study book, and proposes the day's checklist. On "chốt ngày" it writes the daily score. Use it every working morning in the main session, when Nghiep asks for today's lesson, or at the end of the day. It does not cover the session start and end rituals (session), the Sunday review (weekly-review), or the job pipeline rules (jobs).
+description: The daily ritual of the main session (the CC Team session on the Team seat; Chrome and Gmail steps go to the Pro session) in the nghiep-pham-ecosys workspace. On "bắt đầu ngày làm việc" (or "start the day", "báo cáo sáng") it builds the morning report (calendar, job e-mails, board, jobs check, day-job progress, industry news), makes sure today's lessons are in the study book, and proposes the day's checklist. On "chốt ngày" it writes the daily score. Use it every working morning in the main session, when Nghiep asks for today's lesson, or at the end of the day. It does not cover the session start and end rituals (session), the Sunday review (weekly-review), or the job pipeline rules (jobs).
 ---
 
 # daily-start
@@ -76,12 +76,14 @@ one short block per section, in this order:
    at 08:45 is dispatched without asking (Nghiep, 2026-12-15: the merged weekly content PR is the approval) and the
    run and post link are reported: `gh workflow run publish.yml -R <org>/lab-to-prod -f event=daily`. A dispatch
    skips every channel already in `published.json`, so it never posts twice.
-   X (`x_manual`) is posted by the main session through Claude in Chrome, not by Claude Chat (Nghiep, 2026-11-24).
+   X (`x_manual`) is posted by the Pro session through Claude in Chrome, not by Claude Chat (Nghiep, 2026-11-24).
    The text, image and alt text come from the merged `x-schedule.md`, which Nghiep approved in the weekly content PR.
+   The blog note that the X reply links to is built on the day the weekly content PR merges, so its link works when
+   the posts are scheduled (Nghiep, 2026-12-21).
    Steps, from the lab-to-prod root: `python tools/state_sync.py pull`, `python -m publish.record_manual check --key <date> --channel x` and a search of the live profile; post
    with the image and alt text; reply with the blog link once the note URL returns 200; then `record` the post and
    the reply (key `<date>:reply`) and `python tools/state_sync.py push published.json`.
-   Personal Facebook: every day the main session shares the day's Facebook Page post to Nghiep's personal profile
+   Personal Facebook: every day the Pro session shares the day's Facebook Page post to Nghiep's personal profile
    through Claude in Chrome (Nghiep, 2026-11-25). Open the Page post URL from the `facebook` entry of
    `published.json`, check the share dialog shows his own name, Feed and Public, and press "Share now" with no added
    text. Check the profile timeline first so a day is never shared twice. No API and no record in `published.json`.
@@ -99,11 +101,13 @@ one short block per section, in this order:
      Never promise a date or a feature he has not stated. A YouTube or Facebook reply never names or quotes the
      commenter (its text is public in the lab-to-prod run log). Skip spam and sales pitches, and list them as skipped.
    - Report each comment in one line: who, the post, the gist, and the draft reply. Ask one question: post all?
-10. **Trang theo dõi.** Rebuild and republish the two private pages in `private/ops/pages/` (README there): the study
-   book by day and the project map. Update the hand-written text of a repo in the project map when it shipped
-   something since the last rebuild. Give both links in the report. Run each page's `gen.py` in this session and publish
-   with `publish_files`; never read the study book, the TA documents or the generated JSON, and never rewrite the HTML
-   (`private/ops/pages/README.md`, token rule).
+10. **Trang theo dõi.** Run `python3 private/ops/pages/stale.py` (README there). Rebuild and republish only a page it
+   marks RESYNC (Nghiep, 2026-12-21); an OK page is left alone. Update the hand-written text of a repo in the project
+   map when it shipped something since the last rebuild. Give the link of each republished page in the report. The
+   Pro session runs the page's `gen.py` and publishes with `publish_files`; never read the study book, the TA
+   documents or the generated JSON, and never rewrite the HTML (`private/ops/pages/README.md`, token rule).
+   An edited interview prep sheet is sent to Nghiep as HTML with `SendUserFile` in the same turn as the edit
+   (Nghiep, 2026-12-21).
 
 11. **Video hằng ngày.** Every working day has three long videos (English lesson, project explainer, specialty
    explainer), each with Shorts. Nghiep approves them once for the whole week (2026-12-17): the batch, its dates and the
@@ -120,24 +124,26 @@ one short block per section, in this order:
 12. **Bình luận LinkedIn ra ngoài.** Find up to 20 posts from the last 48 h by well-known accounts in the same topics
    (agents and evals, cloud, simulation, physical AI) and draft one comment each, using only facts from Nghiep's
    own posts and projects. Each comment speaks for him (ADR 0003): the drafts join the 12:30 batch, and after his yes
-   the main session posts them in Claude in Chrome. Never post a comment that claims something he has not said.
+   the Pro session posts them in Claude in Chrome. Never post a comment that claims something he has not said.
 13. **Cộng đồng lớp học.** The class community spaces and their posting schedule are listed in
    `private/ops/teaching/community-log.md`. The CC Team session builds the day's posting pack
-   (`teaching/postpack.py`) and Nghiep approves the pack once there (Nghiep, 2026-12-15). The main session reads only
+   (`teaching/postpack.py`) and Nghiep approves the pack once there (Nghiep, 2026-12-15). The Pro session reads only
    `packs/<date>.md`, posts each block as it is (paste console first, typing as fallback), reports the links, and does
-   not print posts back into the chat. Then read every space for new replies and comments, draft one answer each, and put the drafts
-   in the 12:30 or 21:00 batch; after his yes, post them in Claude in Chrome. Log each post, link, reply count and
-   answer in that file with one appended row per post, without reading the file. Only the main session can do this: reading the spaces needs Chrome. Report one line: posts
-   done / planned today, new replies, answers waiting.
+   not print posts back into the chat. Read the spaces for new replies only when a mail says there is one, plus one
+   sweep of every space on Sunday (Nghiep, 2026-12-21). Draft one answer each and put the drafts in the 12:30 or 21:00
+   batch; after his yes, post them in Claude in Chrome. Log each post, link, reply count and answer in that file with
+   one appended row per post, without reading the file. Only the Pro session can do this: reading the spaces needs
+   Chrome. Report one line: posts done / planned today, new replies, answers waiting.
    **Reposts outside the class** (Nghiep, 2026-12-17). The same pack may hold a `LinkedIn + Facebook` entry: one of his
    class posts rewritten for outsiders, in English for LinkedIn and Vietnamese for his personal Facebook, each with a
    first comment. Format, rhythm and limits: `private/ops/teaching/repost/README.md`. Post only an entry the pack shows
    as approved; "CHƯA DUYỆT" means stop and put it in the next batch. Steps: the "Reposts" recipe in
    [`references/chrome-recipes.md`](references/chrome-recipes.md). Append one log row per place.
-14. **Bài cộng đồng YouTube.** One YouTube community post draft per working day, for the 12:30 batch: English first
-   plus one Vietnamese line, at most 500 characters, about that day's video or the next scheduled one, from the
-   channel copy drafts (`docs/runbooks/youtube-channel.md`, "Channel copy"). It speaks for Nghiep (ADR 0003): after
-   his yes the main session posts it in Claude in Chrome and reports the link.
+14. **Bài cộng đồng YouTube.** The week's community post drafts go into the weekly video batch and Nghiep approves
+   them once with it (Nghiep, 2026-12-21; `docs/runbooks/youtube-channel.md`, "The weekly batch" and "Channel copy").
+   One draft per working day: English first plus one Vietnamese line, at most 500 characters, about that day's video
+   or the next scheduled one. It speaks for Nghiep (ADR 0003). After the batch yes, the Pro session posts each one on
+   its day in Claude in Chrome and reports the link. Never ask day by day.
 
 Then propose the day's checklist (3–6 items, each with "xong khi") from the master plan, `sessions.yaml`, the board
 and the inbox. Nghiep's answer goes under "Nghiep's decisions" in `.tmp-session/VIEC-HOM-NAY.md` (`session`, "The day's list").
@@ -170,5 +176,6 @@ and the inbox. Nghiep's answer goes under "Nghiep's decisions" in `.tmp-session/
 
 - Approval rules do not change: no e-mail, post, application or merge without Nghiep's own message (ADR 0003,
   ADR 0006 §1).
-- On Saturday and Sunday: lessons and the Sunday review only; no code.
+- On Saturday and Sunday agents may code (lanes, merges, renders); Nghiep's time is study and review only (Nghiep,
+  2026-12-21).
 - Nothing from this ritual goes into a public repo except public-safe text (`core` §2 rule 8).

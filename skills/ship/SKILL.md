@@ -63,7 +63,7 @@ A PR body for a public repo:
 ```
 Adds the org setup runbook.
 
-Tested: just ci green.
+Tested: just ci green in the lane worktree.
 Docs impact: docs/runbooks/org-setup.md (new).
 Provenance: own work
 Refs ecosys#12
@@ -71,13 +71,15 @@ Refs ecosys#12
 
 ## 2. Before merge
 
-- [ ] `just ci` green locally in the target repo.
+No local `just ci` run is needed before a merge (Nghiep, 2026-12-21). CI on GitHub runs the same recipe, and the merge
+tool refuses red. The lane still runs its brief's Test command.
+
 - [ ] Every check in `gh pr checks <n>` is green. Read all checks, not only the required ones. Pending is not green.
 - [ ] Anything pushed to the PR after the last green run (a fix, a rebase, a bot) → wait for the new run.
 - [ ] **Risky PR** (hooks, CI or workflows, permissions, secrets handling, deletes, profile or post text, public
       README) → a reviewer agent with the privacy lens and one with the correctness lens read the diff. Fix every
       blocker before merge.
-- [ ] Red locally green in CI, or the reverse → compare tool versions (`mise ls`, `.mise.toml`) before changing code.
+- [ ] The lane's test run and CI disagree → compare tool versions (`mise ls`, `.mise.toml`) before changing code.
 - [ ] Not a draft, no conflicts with `main`.
 - [ ] Public repo: the PR body has its one `Provenance:` line (§1). Derived work → the comparison and the
       reviewer-privacy pass happened before the first push, not at merge time.

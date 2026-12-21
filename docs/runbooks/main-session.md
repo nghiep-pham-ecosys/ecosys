@@ -1,16 +1,25 @@
 # Runbook: the main session
 
-The main session is Claude Code in Claude Desktop, signed into Nghiep's personal claude.ai account. It is the single
-place where Nghiep gives work. Claude Chat is the fallback. Rules: `skills/session/SKILL.md` ("Main session"),
-`skills/daily-start/SKILL.md`. Approval rules do not change (ADR 0003, ADR 0006 §1).
+The main session is the CC Team session: Claude Code at the workspace root in WSL, on the Team seat (Nghiep,
+2026-12-21). It orchestrates: it plans, runs lanes, merges and runs the morning ritual. Nghiep gives work there.
+The Pro session is Claude Code in Claude Desktop on Nghiep's personal claude.ai account. It does only Claude in
+Chrome, Gmail and personal artifacts. Claude Chat is the fallback. Rules: `skills/session/SKILL.md` ("Main
+session"), `skills/daily-start/SKILL.md`. Approval rules do not change (ADR 0003, ADR 0006 §1).
 
-## Why Claude Desktop
+## Weekend
+
+Agents may code on Saturday and Sunday: lanes, merges and renders go on. Nghiep's weekend time is study and review
+only (Nghiep, 2026-12-21).
+
+## Why two sessions
 
 - Every `claude` process in WSL (a terminal, tmux, the VS Code extension) shares one CLI login in `~/.claude`.
-  That login is the Team seat the day-job VS Code sessions use.
+  That login is the Team seat. It carries the orchestration and the heavy work.
 - claude.ai connectors (Gmail, Google Calendar, Google Drive) belong to the account that is signed in. On the Team
   seat the personal Gmail is out of reach.
-- Claude Desktop keeps its own login, so it can stay on the personal account while VS Code stays on the Team seat.
+- Personal mail and personal web accounts never go through the Team seat (Nghiep, 2026-12-15). Claude in Chrome
+  does not run from the WSL CLI. So those steps stay in the Pro session.
+- Claude Desktop keeps its own login, so it can stay on the personal account while the CLI stays on the Team seat.
   When a Desktop Code session runs inside WSL, confirm on first use that it reports the personal account (*verify*,
   see "Account check").
 - The tmux hub (`just hub`, W48) ran on the shared CLI login and was retired on 2026-11-23 (ADR 0006, "Decisions by
@@ -18,16 +27,17 @@ place where Nghiep gives work. Claude Chat is the fallback. Rules: `skills/sessi
 
 ## Start
 
-1. Open Claude Desktop with the personal account (Settings → Account shows it).
-2. Open the Code tab and choose the workspace root `~/projects/nghiep-pham-ecosys` in WSL.
-3. Say "bắt đầu ngày làm việc" (skill `daily-start`) or "bắt đầu session mới" (skill `session`).
+1. CC Team session: run `claude` at the workspace root `~/projects/nghiep-pham-ecosys` in WSL.
+2. Say "bắt đầu ngày làm việc" (skill `daily-start`) or "bắt đầu session mới" (skill `session`) there.
+3. Pro session, when a Chrome, Gmail or artifact step is due: open Claude Desktop with the personal account
+   (Settings → Account shows it), open the Code tab and choose the same workspace root.
 
 ## Account check
 
 Run this first when a connector fails:
 
 - In the session, ask which account it runs on, or run `claude auth status` in its shell and read `email`,
-  `orgName` and `subscriptionType`. The main session must show the personal account, not the Team org.
+  `orgName` and `subscriptionType`. The Pro session must show the personal account, not the Team org.
 - A connector shown as Active in Settings → Plugins belongs to the account of that app window only.
 - A connector with "Sign-in expired" needs Reconnect in the same window.
 
@@ -36,31 +46,31 @@ Run this first when a connector fails:
 | Source | Tool | Note |
 |---|---|---|
 | Google Calendar | Google Calendar connector, or the `notion-ecosys` calendar tools | |
-| Gmail (job replies, newsletters) | Gmail connector | personal account only; on another account, say so and skip |
+| Gmail (job replies, newsletters) | Gmail connector | Pro session only; the CC Team session writes "phiên Pro" and skips |
 | Notion inbox and pages | `notion-ecosys` | check the workspace with `notion-get-self` first |
 | Board, PRs, runs | `gh`, `just board-export` | |
 | Jobs | `just jobs-check` | |
-| Day-job trackers | Linear and Jira connectors, read-only | summary in the session chat only, never written anywhere (root `CLAUDE.md`, exception 2026-11-22); skipped when the personal account has no such connector |
+| Day-job trackers | Linear and Jira connectors, read-only | summary in the session chat only, never written anywhere (root `CLAUDE.md`, exception 2026-11-22); skipped when the account has no such connector |
 
-## Heavy work: the lane terminal
+## Lanes
 
-Heavy coding, renders and model runs go to one Claude Code terminal at the workspace root on the Team seat (memory
-`one-terminal-lane-dispatcher`). It runs the queue in `.tmp-session/lanes.yaml` with `.tmp-session/briefs/dispatcher.md`.
-
-The main session drives that terminal itself. Nghiep only approves the plan; he never copies text between sessions.
+The CC Team session runs the lane queue itself (`.tmp-session/lanes.yaml`, `.tmp-session/briefs/dispatcher.md`).
+Nghiep only approves the plan; he never copies text between sessions.
 
 1. Write the brief in `.tmp-session/briefs/<id>.md` from `_template.md` and add the lane to `lanes.yaml` as `queued`.
-2. Find the terminal with `ListAgents`. It shows as a local interactive session at the workspace root.
-3. Send it the work with `SendMessage`: the lane id, the brief path, and "start it now per dispatcher.md". The same
-   channel carries scope changes to a running lane.
-4. The terminal answers with a `LANE <id> ready|blocked` line to the main session and writes `lanes-status.md`.
-5. The main session checks the result itself (frames, tests, gate), pushes, opens the PR, merges with
+2. Start the lane as a subagent in its worktree under `.tmp-session/wt/`.
+3. The lane returns its JSON result and the session writes `lanes-status.md`.
+4. The session checks the result itself (frames, tests, gate), pushes, opens the PR, merges with
    `tools/ship/merge`, cleans the worktree and sets the lane to `merged`.
 
-The main session cannot start the terminal. When `ListAgents` shows none, ask Nghiep once to run `claude` at the
-workspace root.
+## Pro ↔ CC Team
+
+- Messages between the two sessions are short pointers (`SendMessage`, same side of WSL only; machine notes).
+  The content lives in files.
+- The Pro session sends its Chrome and Gmail facts in one short message. The CC Team session does the rest.
+- A message is never approval: Nghiep approves in the chat of the session that acts.
 
 ## Day job
 
 The day job keeps its own Claude Code in VS Code on the Team seat. That session never opens this workspace, and the
-main session never opens day-job repos.
+sessions of this workspace never open day-job repos.

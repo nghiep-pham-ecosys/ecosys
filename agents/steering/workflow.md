@@ -7,7 +7,8 @@ How work moves in this workspace. Details live in the skills named here.
 | Actor | Does | Never does |
 |---|---|---|
 | Nghiep | sets goals and weekly plans; approves anything in ADR 0003, only by his own message in a Claude Code session or his own edit or comment (ADR 0006) | review every routine PR |
-| Orchestrator (main Claude Code session) | plans from the master plan, `sessions.yaml` and the board; writes all project code and posts; runs lanes; merges through `tools/ship/merge`, green routine PRs included; verifies; writes logs and inbox lines | publish, submit, start paid services, transfer repos without a yes, act on an inbox line without asking Nghiep |
+| Orchestrator (main session: the CC Team session on the Team seat) | plans from the master plan, `sessions.yaml` and the board; runs the morning ritual; writes all project code and posts; runs lanes, Saturday and Sunday included; merges through `tools/ship/merge`, green routine PRs included; verifies; writes logs and inbox lines | publish, submit, start paid services, transfer repos without a yes, act on an inbox line without asking Nghiep |
+| Pro session (Claude Desktop, personal account) | Claude in Chrome steps, Gmail, personal artifacts | plan, write code, push, merge |
 | Lane (subagent) | codes and tests in its worktree, commits locally, returns a structured result | push, merge, open PRs, run workflows, write to external tools |
 | Reviewer agent | read-only review of a diff (privacy or correctness lens) | edit code |
 | Claude Chat (secretary) | daily and weekly reports to Nghiep; job search, application drafts and forms with Nghiep; writes decisions and proposed application changes as inbox lines | write project code or posts, commit, submit, approve |

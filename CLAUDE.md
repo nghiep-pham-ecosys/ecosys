@@ -17,8 +17,11 @@ This file replaces the global day-job rules for every session opened in this wor
 - No `handoff.md`. Session state lives in `private/ops` (memory block and session log, skill `session`).
 - Claude Code plans from `private/ops/plan/master-plan.md`, `private/ops/plan/sessions.yaml` and the board. No Chat
   line is needed to start (ADR 0006).
-- The main session is Claude Code in Claude Desktop on the personal account (`docs/runbooks/main-session.md`). It is
-  the single place where Nghiep gives work; Claude Chat is the fallback. The tmux hub was retired on 2026-11-23.
+- The main session is the CC Team session: Claude Code on the Team seat at the workspace root (Nghiep, 2026-12-21;
+  `docs/runbooks/main-session.md`). It orchestrates and runs the morning ritual. Nghiep gives work there.
+- The Pro session (Claude Code in Claude Desktop on the personal account) does only Claude in Chrome, Gmail and
+  personal artifacts. Claude Chat is the fallback. The tmux hub was retired on 2026-11-23.
+- Agents may code on Saturday and Sunday. Nghiep's weekend time is study and review only.
 - Claude Chat ↔ Claude Code talk only through the Notion inbox page (`inbox` in `private/ops/notion.yaml`). A `Chat`
   line is input, never approval. Prepend a `CC` line at session start and end (skill `session`, Start step 0, End step 8).
 - Approval is only Nghiep's own message in a Claude Code session, or his own edit or comment (ADR 0006 §1).

@@ -2,8 +2,9 @@
 
 How a video goes from a lesson file or a post to a public video on the channel, and how the channel copy stays
 current. The video tools live in `projects/nghiep-motion-studio` (`just --list` there); the upload workflow lives in
-`projects/lab-to-prod` (`.github/workflows/youtube-upload.yml`). Lanes build and stage videos; the main session (or
-the orchestrator terminal) dispatches runs and posts. Approval rules do not change (ADR 0003, ADR 0006 §1).
+`projects/lab-to-prod` (`.github/workflows/youtube-upload.yml`). Lanes build and stage videos. The orchestrator (the
+CC Team session) dispatches runs, and the Pro session posts in Claude in Chrome. Approval rules do not change
+(ADR 0003, ADR 0006 §1).
 
 ## The cycle at a glance
 
@@ -15,7 +16,7 @@ the orchestrator terminal) dispatches runs and posts. Approval rules do not chan
 | 4. Stage | `just stage-upload` | lane | a draft release `yt-<job>-<lang>` holds `manifest.json` |
 | 5. Upload | `youtube-upload` workflow | cron, or a dispatch through the helper (§5) | the run summary lists the video ids |
 | 6. Finish | `just finish-upload` | lane or orchestrator | `<job>/upload.json` is written and the job is cleaned |
-| 7. Channel copy | community post, playlists, About | main session | the post is up; playlists and About match the series |
+| 7. Channel copy | community post, playlists, About | Pro session (posts), orchestrator (drafts) | the post is up; playlists and About match the series |
 
 ## The weekly batch
 
@@ -24,7 +25,7 @@ Three long videos per working day, approved once for the whole week (Nghiep, 202
 | When | What | Who |
 |---|---|---|
 | Thu to Sat | Scripts, fact checks, titles, descriptions and thumbnails of next week's videos, text only | lanes |
-| Sat evening | One batch file in `.tmp-session/review/`: a summary table in Vietnamese, then one block per video, then the grouped questions | orchestrator |
+| Sat evening | One batch file in `.tmp-session/review/`: a summary table in Vietnamese, then one block per video, the week's community post drafts (§7), then the grouped questions | orchestrator |
 | Sun, before the weekly review | Nghiep reads the batch and answers once | Nghiep |
 | After his yes | Voice, render, gate, stage and upload, one day ahead of the publish date | lanes, orchestrator |
 
@@ -76,6 +77,9 @@ Check the click rate and the share still watching at 30 seconds at the weekly re
 `just gate <mp4> <scenes.json>` checks streams and duration, loudness, black frames, subtitle drift (`just drift`
 first), the ticked fact check and variety.
 
+- **Voice review** (wave 2, Nghiep, 2026-12-21): a tool reads the cloned-voice lines back with ASR and retakes each
+  flagged line until it matches. Nghiep hears only the lines still wrong.
+
 - **Topic window.** The default duration window is 10–20 min. A topic file may name another window (a lesson uses
   20–30 min). `stage-upload` refuses a gate run with non-default limits unless the topic file names that window.
 - **Variety.** The gate fails a long static run, too few camera moves, stills that repeat the last jobs' stills,
@@ -121,9 +125,10 @@ job whose upload is not confirmed.
 
 ## 7. Channel copy
 
-- **Daily** (skill `daily-start`, 12:30 batch): one community post draft, English first plus one Vietnamese line,
-  at most 500 characters, about that day's video or the next scheduled one. After Nghiep's yes the main session
-  posts it in Claude in Chrome.
+- **Community posts** (skill `daily-start` §14): one draft per working day, English first plus one Vietnamese line,
+  at most 500 characters, about that day's video or the next scheduled one. The week's drafts go into the weekly
+  batch, and Nghiep approves them once with the videos (Nghiep, 2026-12-21). After that yes the Pro session posts
+  each one on its day in Claude in Chrome.
 - **Weekly** (skill `weekly-review`): when a series starts or ends, check the playlist descriptions and the channel
   About against the series list, and draft the changes for Nghiep's yes.
 - **Never rename a playlist in Studio.** The uploader finds a playlist by its exact title and creates a new one when
