@@ -563,7 +563,7 @@ dates whose guard is still text only, unless `tools/lessons/known-gaps.yaml` lis
 - How: until the tool is fixed, run it as `python3 -u tools/ship/merge --wait ...` with a timeout; when the run is
   done but its check is still pending after 2 min, run `gh run rerun <id>`.
 - Seen: S38, 2026-12-19
-- Guard: pending ecosys#160
+- Guard: test tools/ship/tests/test_merge.py (lines flushed as printed; --wait stops on a stale check after STALE_GRACE_SECONDS with the rerun command), ecosys#160
 
 ### Pick a speech audio bitrate that keeps the file under the send limit
 - Why: SendUserFile refused a 62-min speech m4a at 96 kbps (35.5 MiB, limit 30 MiB) → the bitrate was fixed, not
