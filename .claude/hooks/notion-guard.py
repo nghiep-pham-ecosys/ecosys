@@ -45,18 +45,25 @@ case; a Notion URL or a `collection://` id counts by its last 32 hex digits.
 - A create blocks when its target id is not known: `create-pages` and
   `create-database` (`parent.page_id` / `database_id` / `data_source_id`; no
   parent, `memory` or a teamspace blocks too), `move-pages` (`new_parent`; the
-  workspace level blocks), `duplicate-page` and `create-comment` (`page_id`),
-  and any other `create-*` tool that has a `parent` key.
-- An `update-page` of the inbox page may add only CC session lines, the formats
-  of `sync.inbox` in notion.yaml:
-  `YYYY-MM-DD · CC · Bắt đầu S<n> HH:MM · việc: ...` (start) and
-  `YYYY-MM-DD · CC · S<n> · Xong: ... / Dở: ... / Cần anh: ...` (end).
-  New lines are the lines of `content` (insert_content), of the top-level
-  `new_str` (replace_content), of each `content_updates[].new_str` that its
-  `old_str` does not already hold, and string `properties` values. A leading
-  list marker (`- `, `* `, `1. `, `> `) and `<empty-block/>` lines are ignored.
-  `apply_template` on the inbox blocks. The message gives the two formats and
-  never quotes the line.
+  workspace level blocks), and any other `create-*` tool that has a `parent`
+  key. `duplicate-page` and `create-comment` are not checked: they create
+  nothing under a new parent.
+- An `update-page` of the inbox page may add CC lines only in the two shapes of
+  `sync.inbox` in notion.yaml: start `YYYY-MM-DD · CC · Bắt đầu S<n> HH:MM ·
+  việc: ...` and end `YYYY-MM-DD · CC · S<n> · Xong: ... / Dở: ... / Cần anh:
+  ...`. The check is loose and sees CC lines only. New lines are the lines of
+  `content` (insert_content), of the top-level `new_str` (replace_content), of
+  each `content_updates[].new_str` that its `old_str` does not already hold, and
+  string `properties` values. Each line is normalised: a leading list marker
+  (`- `, `* `, `1. `, `> `), `**`, `<b>`, `<strong>` and their closing tags go,
+  and a `<date start="X" .../>` or `<mention-date start="X" .../>` tag becomes
+  X. Only a line that then starts with `YYYY-MM-DD · CC ·` is checked; headings,
+  callouts, Chat lines, notes and fragments of a partial edit are ignored. A CC
+  line passes as a start line (`Bắt đầu S<n>`, later `· việc:` and text) or an
+  end line (`S<n>`, later `Xong:`, `/ Dở:` and `/ Cần anh:` in that order, any
+  text between: a title after `S<n>` is fine). Any other CC line (the retired
+  midday line `CC · trưa: ...`) blocks. `apply_template` on the inbox blocks.
+  The message gives the two formats and never quotes the line.
 - An update of any other existing page (a database row, home, the dashboard)
   passes the id checks: the hook cannot see a row's parent.
 
@@ -124,12 +131,15 @@ FALLBACK_DB_RE = re.compile(r"(?<![\w-])(" + "|".join(ID_KEYS) + r")\s*:\s*" + _
 PARENT_KEYS = ("page_id", "database_id", "data_source_id", "teamspace_id")
 _DOT = r"[ \t\u00a0]*·[ \t\u00a0]*"
 _DATE = r"\d{4}-\d{2}-\d{2}"
+CC_LINE_RE = re.compile(rf"^{_DATE}{_DOT}CC{_DOT}")
 INBOX_LINE_RES = (
-    re.compile(rf"^{_DATE}{_DOT}CC{_DOT}Bắt đầu S\d+ \d{{1,2}}:\d[\dx](?: \([^)\n]*\))?{_DOT}việc: \S.*$"),
-    re.compile(rf"^{_DATE}{_DOT}CC{_DOT}S\d+{_DOT}Xong: \S.*? / Dở: \S.*? / Cần anh: \S.*$"),
+    re.compile(rf"Bắt đầu S\d+.*?{_DOT}việc:[ \t\u00a0]*\S"),
+    re.compile(r"S\d+.*?Xong:.*?/[ \t\u00a0]*Dở:.*?/[ \t\u00a0]*Cần anh:"),
 )
 LIST_MARK_RE = re.compile(r"^(?:[-*+]|\d+[.)]|>)\s+")
-EMPTY_BLOCK_RE = re.compile(r"^<empty-block\s*/?>$")
+BOLD_RE = re.compile(r"\*\*|</?(?:b|strong)>", re.IGNORECASE)
+DATE_TAG_RE = re.compile(r"<(?:mention-)?date\b[^>]*?\bstart=\"([^\"]*)\"[^>]*>(?:</(?:mention-)?date>)?",
+                         re.IGNORECASE)
 INBOX_FORMATS = ("`YYYY-MM-DD · CC · Bắt đầu S<n> HH:MM · việc: ...` at session start and "
                  "`YYYY-MM-DD · CC · S<n> · Xong: ... / Dở: ... / Cần anh: ...` at session end")
 
@@ -219,8 +229,6 @@ def create_targets(short: str, tool_input: dict) -> list:
         return _parent_targets("parent", tool_input.get("parent"))
     if short == "move-pages":
         return _parent_targets("new_parent", tool_input.get("new_parent"))
-    if short in ("duplicate-page", "create-comment"):
-        return [("page_id", tool_input.get("page_id"))]
     if short.startswith("create-") and "parent" in tool_input:
         return _parent_targets("parent", tool_input.get("parent"))
     return []
@@ -244,12 +252,21 @@ def inbox_new_lines(tool_input: dict) -> list:
     return new
 
 
+def normalise_line(line: str) -> str:
+    """A line without list marker, bold markup and date tags (a date tag becomes its start date)."""
+    text = LIST_MARK_RE.sub("", unicodedata.normalize("NFC", line).strip(), count=1)
+    text = DATE_TAG_RE.sub(lambda m: m.group(1), BOLD_RE.sub("", text))
+    return text.strip()
+
+
 def is_inbox_line(line: str) -> bool:
-    text = LIST_MARK_RE.sub("", unicodedata.normalize("NFC", line).strip(), count=1).strip()
-    text = text.replace("**", "")  # bold markers are markup, not part of the format
-    if not text or EMPTY_BLOCK_RE.match(text):
+    """False only for a CC line (`YYYY-MM-DD · CC · ...`) that is neither a start nor an end line."""
+    text = normalise_line(line)
+    head = CC_LINE_RE.match(text)
+    if not head:
         return True
-    return any(rx.match(text) for rx in INBOX_LINE_RES)
+    rest = text[head.end():]
+    return any(rx.search(rest) for rx in INBOX_LINE_RES)
 
 
 def id_reason(tool: str, tool_input, config) -> str | None:
@@ -271,7 +288,7 @@ def id_reason(tool: str, tool_input, config) -> str | None:
             return f"{tool} would apply a template to the inbox page. The inbox takes only CC lines: {INBOX_FORMATS}"
         for n, line in enumerate(inbox_new_lines(tool_input), 1):
             if not is_inbox_line(line):
-                return (f"{tool} would add a line to the inbox page that is not a CC session line (new line {n}). "
+                return (f"{tool} would add a CC line to the inbox page that is neither a start nor an end line (new line {n}). "
                         f"The inbox takes only {INBOX_FORMATS} (private/ops/notion.yaml sync.inbox); progress during "
                         f"the day stays in .tmp-session/VIEC-HOM-NAY.md")
     return None

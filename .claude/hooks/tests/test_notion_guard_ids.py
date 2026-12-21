@@ -110,9 +110,9 @@ class NotionGuardIdTest(unittest.TestCase):
     def test_other_create_tools(self):
         self.blocked(P + "create-database", {"parent": {"page_id": UNKNOWN}, "title": "x"}, "parent.page_id")
         self.allowed(P + "create-database", {"parent": {"page_id": HOME}, "title": "x"})
-        self.blocked(P + "create-comment", {"page_id": UNKNOWN, "markdown": "ok"}, "page_id")
-        self.allowed(P + "create-comment", {"page_id": INBOX, "markdown": "ok"})
-        self.blocked(P + "duplicate-page", {"page_id": UNKNOWN}, "page_id")
+        # A comment or a duplicate creates nothing under a new parent: no id check.
+        self.allowed(P + "create-comment", {"page_id": ROW, "markdown": "ok"})
+        self.allowed(P + "duplicate-page", {"page_id": ROW})
         self.blocked(P + "move-pages", {"page_or_database_ids": [ROW], "new_parent": {"page_id": UNKNOWN}},
                      "new_parent.page_id")
         self.blocked(P + "move-pages", {"page_or_database_ids": [ROW], "new_parent": {"type": "workspace"}},
@@ -140,25 +140,59 @@ class NotionGuardIdTest(unittest.TestCase):
         self.allowed(P + "update-page", {"page_id": INBOX, "command": "update_content", "content_updates": [
             {"old_str": "## Hộp thư", "new_str": "## Hộp thư\n" + line}]})
 
-    def test_inbox_bad_line_blocks_with_formats(self):
-        for line in ("2030-01-02 · CC · trưa: ổn", "random note", START.replace("Bắt đầu S7 08:05", "Bắt đầu S7"),
+    def update(self, new_str, old_str="## Hộp thư"):
+        return {"page_id": INBOX, "command": "update_content",
+                "content_updates": [{"old_str": old_str, "new_str": new_str}]}
+
+    def test_end_line_with_a_title_allows(self):
+        line = "- 2030-01-02 · CC · **S7 · Chốt ngày 23:3x (CC Team)** · Xong: ecosys#1 / Dở: — / Cần anh: không"
+        self.allowed(P + "update-page", self.update("## Hộp thư\n" + line))
+
+    def test_html_bold_start_line_with_a_date_tag_allows(self):
+        for date in ('<mention-date start="2030-01-02"/>', '<date start="2030-01-02" />',
+                     '<mention-date start="2030-01-02" end="2030-01-03"></mention-date>'):
+            with self.subTest(date=date):
+                line = f"- {date} · CC · <b>Bắt đầu S7 08:15 (CC Team, T2)</b> · việc: <strong>ecosys#1</strong>"
+                self.allowed(P + "update-page", self.update("## Hộp thư\n" + line))
+
+    def test_partial_edit_fragment_allows(self):
+        self.allowed(P + "update-page", self.update("08:1x (CC Team", old_str="08:2x (CC Team"))
+
+    def test_non_cc_lines_are_ignored(self):
+        self.allowed(P + "update-page", {"page_id": INBOX, "command": "insert_content", "content": (
+            "## Hộp thư\n> callout text\n2030-01-02 · Chat · Ghi nhận: Acme reply\nrandom note\n<empty-block/>")})
+
+    def test_midday_and_other_cc_lines_block_with_formats(self):
+        for line in ("2030-01-02 · CC · trưa: ổn", "- 2030-01-02 · CC · **S7 · Báo cáo trưa** · Xong: a / Dở: b",
+                     "2030-01-02 · CC · S7 · Xong: a; Dở: b; Cần anh: c",
+                     '<date start="2030-01-02"/> · CC · S7 · Bàn giao: lane A',
                      END.replace(" / Cần anh: duyệt bài Acme", "")):
             with self.subTest(line=line):
-                err = self.blocked(P + "update-page", {"page_id": INBOX, "command": "update_content",
-                                                       "content_updates": [{"old_str": "## Hộp thư",
-                                                                            "new_str": "## Hộp thư\n" + line}]},
-                                   "not a CC session line")
+                err = self.blocked(P + "update-page", self.update("## Hộp thư\n" + line),
+                                   "neither a start nor an end line")
                 self.assertIn("Bắt đầu S<n> HH:MM", err)
                 self.assertIn("Xong: ... / Dở: ... / Cần anh: ...", err)
                 self.assertNotIn(line, err, "the message never quotes the line")
 
-    def test_inbox_bad_line_among_good_blocks(self):
+    def test_bad_cc_line_among_good_blocks(self):
         self.blocked(P + "update-page", {"page_id": INBOX, "command": "insert_content",
-                                         "content": START + "\nChat · Ghi nhận: something"}, "new line 2")
+                                         "content": START + "\n2030-01-02 · CC · trưa: ổn"}, "new line 2")
 
-    def test_inbox_replace_and_template_block(self):
-        self.blocked(P + "update-page", {"page_id": INBOX, "command": "replace_content",
-                                         "new_str": "# Inbox\n" + START}, "not a CC session line")
+    ARCHIVE_PAGE = ("<callout>Inbox: newest first; input only, never approval.</callout>\n# Hộp thư\n"
+                    "## Tuần 2030-W01\n- " + END + "\n- 2030-01-02 · Chat · Đề xuất: Example Co post\n"
+                    "- <mention-date start=\"2030-01-02\"/> · CC · **Bắt đầu S7 08:1x** · việc: ecosys#1\n"
+                    "- 2030-01-01 · Chat · Ghi nhận: xong\n<empty-block/>\n## Ghi chú\nKeep 7 days.")
+
+    def test_archive_style_replace_passes(self):
+        self.allowed(P + "update-page", {"page_id": INBOX, "command": "replace_content",
+                                         "new_str": self.ARCHIVE_PAGE})
+
+    def test_archive_style_replace_with_midday_line_blocks(self):
+        page = self.ARCHIVE_PAGE.replace("## Ghi chú", "- 2030-01-02 · CC · S7 · Báo cáo trưa: lane A ok\n## Ghi chú")
+        self.blocked(P + "update-page", {"page_id": INBOX, "command": "replace_content", "new_str": page},
+                     "neither a start nor an end line")
+
+    def test_inbox_template_blocks(self):
         self.blocked(P + "update-page", {"page_id": INBOX, "command": "apply_template", "template_id": HOME},
                      "template")
 
