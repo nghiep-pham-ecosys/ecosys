@@ -763,3 +763,59 @@ dates whose guard is still text only, unless `tools/lessons/known-gaps.yaml` lis
   restarted at 4096 MB).
 - Seen: S40, 2026-12-21
 - Guard: text (guard idea: the gate script reads the tool's minimum and refuses a lower start threshold)
+
+### Bring every AAC encode of a normalised mix under the same peak fit
+- Why: Shorts skipped the safety net of the long render; the AAC encode lifted a clip from -2.0 to -0.79 dBTP and
+  the render gate stopped → only one of the two encode paths called the peak fit.
+- How: any path that encodes a normalised mix to AAC goes through `render.fit_encoded_peak`.
+- Seen: S40, 2026-12-21
+- Guard: test nghiep-motion-studio tests/test_shorts.py CutPeakTest (nghiep-motion-studio#140)
+
+### Run a wrapper script that calls gh without GH_TOKEN too
+- Why: a staging script ran `gh release create` with the session's GH_TOKEN and got HTTP 403 on all three videos →
+  the token rule was applied to direct gh and git calls only.
+- How: run any wrapper that calls `gh` (stage-upload, release tools) under `env -u GH_TOKEN`.
+- Seen: S40, 2026-12-22
+- Guard: text (guard idea: stage-upload clears GH_TOKEN itself; shell-guard checks only direct gh/git calls)
+
+### Pass the topic window to stage-upload when the gate ran with a non-default one
+- Why: a copied staging script had no `--topic`, and the dry run refused all three videos → the script was copied
+  from a day whose jobs all used the default window.
+- How: pass `--topic` for every job whose gate ran with a non-default window (explainer 480–900 s, lesson); run the
+  dry run first.
+- Seen: S40, 2026-12-22
+- Guard: stage-upload's own refusal in the dry run
+
+### Check that CI starts at all before merging a repo that came in from outside
+- Why: the org requires SHA-pinned actions, so an unpinned workflow ended in startup_failure and the PR had no
+  checks → the imported repo's workflows were never run under the org settings.
+- How: open a first PR and confirm its checks appear before planning the merge; pin every `uses:` to a SHA.
+- Seen: S40, 2026-12-22 (hcmc-aqi-mlops#2)
+- Guard: tools/ship/merge refuses a PR with no checks (guard idea: `ws-status --strict` flags unpinned `uses:` lines)
+
+### Pin the linter version in CI when CI lints with the tool's default rules
+- Why: ruff's default rules change between releases, so the same code can pass today and fail tomorrow.
+- How: pin the exact linter version in the CI install step.
+- Seen: S40, 2026-12-22 (hcmc-aqi-mlops)
+- Guard: ruff pinned in hcmc-aqi-mlops CI
+
+### Call motion-studio commands through its justfile
+- Why: `python3 -m motion_studio` failed with "No module named motion_studio" after a live dispatch, so a batch
+  script stopped between upload and finish-upload → the justfile sets PYTHONPATH=src and PATH; the bare module does not.
+- How: use `just finish-upload <staged.json>`, `just pending-cleanup` and the other just recipes.
+- Seen: S41, 2026-12-22
+- Guard: text (`just morning` already prints the just form in its 11. line)
+
+### Make a batch upload script safe to rerun
+- Why: the rerun after a finish-upload failure would have uploaded the first video a second time; it was caught by
+  hand → the script dispatched every job again without checking which runs had already succeeded.
+- How: skip the dispatch of a job whose upload run already succeeded; then run only the missing finish steps.
+- Seen: S41, 2026-12-22
+- Guard: text (guard idea: youtube_dispatch refuses a tag whose release already has an upload record)
+
+### Keep one date rule in one plain module when config, scripts and pages all need it
+- Why: the blog's live-date rule lived in `lib.ts`, which reads `import.meta.env`, so neither `astro.config.mjs`
+  nor the plain node check could import it → copying the timezone logic would let the copies drift apart.
+- How: keep the rule in a plain `.mjs` module that `lib.ts`, the config and the check all import.
+- Seen: S41, 2026-12-22 (lab-to-prod#126)
+- Guard: lab-to-prod blog/scripts/check-dist.mjs fails when pages, RSS or sitemap disagree with `blog/src/live.mjs`
