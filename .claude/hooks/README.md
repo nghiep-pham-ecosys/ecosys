@@ -25,7 +25,7 @@ see and which controls catch it instead.
 | `notion-guard.py` | Notion MCP tools (project server and claude.ai connector) | a local-denylist term, a pay figure or a claude.ai link in the new text of any Notion tool that is not a read; a create or move under an id that `private/ops/notion.yaml` does not list; a new inbox CC line that is neither a start nor an end line (see [notion-guard](#notion-guard)) |
 | `lane-brief-guard.py` | Agent, Task | a lane brief (`Task:`, `Worktree:` and a no-push `Ending:` line) whose Test command is certainly missing in the target repo or that has no Test line, or a `feat`/`fix` brief without a `Checked:` line; warns on a command no README or CI holds (see [lane-brief-guard](#lane-brief-guard)) |
 | `session-start-check.py` | SessionStart | never blocks; warns when a session starts inside a worktree, names each standing daily job without a numbered daily-start step, warns when the study book or the listening list does not cover the next days, names each scheduled GitHub workflow without a row in `private/ops/automations.md`, and warns when the auto-memory index is over 6 KB |
-| `context-watch.py` | UserPromptSubmit | never blocks; warns once per 50k-token step when the main thread's last reply used 150k context tokens or more (input + cache write + cache read; `CONTEXT_WATCH_TOKENS` sets the threshold), with `/compact` or a new session as the fix (see [context-watch](#clock-guard-handover-guard-claude-link-guard-mail-guard-session-start-check-context-watch)) |
+| `context-watch.py` | UserPromptSubmit | never blocks; warns once per 50k-token step when the main thread's last reply used 400k context tokens or more (input + cache write + cache read; `CONTEXT_WATCH_TOKENS` sets the threshold), with `/compact` or a new session as the fix (see [context-watch](#clock-guard-handover-guard-claude-link-guard-mail-guard-session-start-check-context-watch)) |
 
 Shared parsing lives in `_guardlib.py`. Tests: `python3 -m unittest discover -s tests -p 'test_*.py'`.
 
@@ -374,10 +374,10 @@ from the main clone.
 - **context-watch** (UserPromptSubmit, ecosys#184): reads `transcript_path` from the hook input and scans the last
   2 MiB of that JSONL for the last main-thread `assistant` record with `message.usage` (sidechain records and
   replies with zero usage are skipped). Context = `input_tokens` + `cache_creation_input_tokens` +
-  `cache_read_input_tokens`. At 150,000 or more (env `CONTEXT_WATCH_TOKENS` overrides) it prints JSON: a
+  `cache_read_input_tokens`. At 400,000 or more (env `CONTEXT_WATCH_TOKENS` overrides) it prints JSON: a
   Vietnamese `systemMessage` for Nghiep (`/compact`, or a new session after noon; the day's list is
   `.tmp-session/VIEC-HOM-NAY.md`) and an English `additionalContext` line for the model. It warns once per
-  50,000-token step per session (150k, 200k, 250k, ...). A smaller context (after `/compact`) lowers the stored
+  50,000-token step per session (400k, 450k, 500k, ...). A smaller context (after `/compact`) lowers the stored
   step without a warning, so the next step up warns again. The step lives in `CONTEXT_WATCH_STATE_DIR`, else the
   input's `scratchpad_dir`, else `<tmp>/context-watch-<uid>/` (mode 700), one file per session id. The tail's first
   line is dropped only when the tail starts inside a line. A missing or unreadable transcript or bad input is silent;

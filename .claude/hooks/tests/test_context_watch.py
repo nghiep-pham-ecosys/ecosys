@@ -45,7 +45,11 @@ class ContextWatchTest(unittest.TestCase):
     def run_hook(self, payload=None, env_extra=None, raw=None):
         env = {k: v for k, v in os.environ.items() if not k.startswith("CONTEXT_WATCH_")}
         env["CONTEXT_WATCH_STATE_DIR"] = self.state
+        # The step tests below were written for a 150k threshold; pin it so they test the steps, not the default.
+        env["CONTEXT_WATCH_TOKENS"] = "150000"
         env.update(env_extra or {})
+        if env.get("CONTEXT_WATCH_TOKENS") == "":
+            del env["CONTEXT_WATCH_TOKENS"]
         if raw is None:
             base = {"session_id": "example-session", "transcript_path": self.transcript,
                     "cwd": self.tmp.name, "hook_event_name": "UserPromptSubmit", "prompt": "next"}
@@ -79,6 +83,13 @@ class ContextWatchTest(unittest.TestCase):
     def test_silent_under_threshold(self):
         self.write([user(), reply(149_990)])
         self.assertSilent()
+
+    def test_default_threshold_is_400k(self):
+        self.write([user(), reply(399_990)])
+        self.assertSilent(env_extra={"CONTEXT_WATCH_TOKENS": ""})
+        self.write([user(), reply(400_000)])
+        data = self.assertWarns(400, env_extra={"CONTEXT_WATCH_TOKENS": ""})
+        self.assertIn("(> 400k)", data["systemMessage"])
 
     def test_warns_at_threshold_and_sums_all_input_parts(self):
         self.write([user(), reply(100_000, inp=10_000, write=40_000)])

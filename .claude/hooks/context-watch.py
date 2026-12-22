@@ -7,9 +7,9 @@ call re-reads a huge prompt. It reads `transcript_path` from the hook input and 
 `cache_creation_input_tokens` + `cache_read_input_tokens` of that reply. Sidechain records (`isSidechain: true`,
 subagents in the older layout) are skipped.
 
-At or above the threshold (150,000 tokens; env `CONTEXT_WATCH_TOKENS` overrides) it prints JSON on stdout: a
+At or above the threshold (400,000 tokens; env `CONTEXT_WATCH_TOKENS` overrides) it prints JSON on stdout: a
 `systemMessage` for the user (Vietnamese) and `hookSpecificOutput.additionalContext` for the model (English). It warns
-once per 50,000-token step per session: 150k, then 200k, 250k, ... A context that shrinks (after `/compact`) lowers
+once per 50,000-token step per session: 400k, then 450k, 500k, ... A context that shrinks (after `/compact`) lowers
 the stored step without a warning, so the next step up warns again. The step is kept in a small state file: `CONTEXT_WATCH_STATE_DIR`, else the hook input's
 `scratchpad_dir`, else `<tmp>/context-watch-<uid>`, one file per session id.
 
@@ -25,7 +25,7 @@ import re
 import sys
 
 NAME = "context-watch"
-DEFAULT_THRESHOLD = 150_000
+DEFAULT_THRESHOLD = 400_000
 STEP = 50_000
 TAIL_BYTES = 2 * 1024 * 1024
 USAGE_KEYS = ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens")
