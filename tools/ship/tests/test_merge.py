@@ -794,6 +794,14 @@ class RequiredChecksManifestTest(unittest.TestCase):
         found = prov.repo_required_checks("nghiep-pham-ecosys/ecosys")
         self.assertNotIn("could not be read", found.source)
 
+    def test_private_repos_require_only_ci_result(self):
+        # ops and vault run one CI job, ci-result, which also checks the PR title.
+        for name in ("ops", "vault"):
+            with self.subTest(repo=name):
+                found = prov.repo_required_checks(f"nghiep-pham-ecosys/{name}")
+                self.assertEqual(found.names, ("ci-result",))
+                self.assertEqual(lib.resolve_required(f"nghiep-pham-ecosys/{name}", None, prov.repo_required_checks)[0], ["ci-result"])
+
     def test_resolve_required_order(self):
         lookup = lambda repo: prov.RequiredChecks(("validate",), "required_checks in repos.yaml")
         silent = lambda repo: prov.RequiredChecks(None, "no required_checks in repos.yaml")
@@ -919,6 +927,7 @@ class CliTest(unittest.TestCase):
         )
         self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
         self.assertIn("private in repos.yaml; provenance check skipped", proc.stdout)
+        self.assertIn("required checks: ci-result (from required_checks in repos.yaml)", proc.stdout)
 
     def test_cli_rejects_bad_wait_values(self):
         for extra in (["--poll-seconds", "0"], ["--timeout", "-1"]):

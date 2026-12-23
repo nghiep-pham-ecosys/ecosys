@@ -213,7 +213,7 @@ Items marked `[UI]` are done by Nghiep in the GitHub web UI. Agents do not creat
 - [ ] `[UI]` Billing: spending limit 0 for Actions, Packages and Codespaces.
 - [ ] Actions: default token read-only; Actions cannot approve PRs; allow GitHub-owned and listed actions only.
 - [ ] Public repos: secret scanning and push protection on, Dependabot alerts on.
-- [ ] Ruleset on `main` for public repos: PR required, squash only, required checks `ci-result` and `pr-title`, no force push, no deletion. Private repos on the Free plan cannot have rulesets *(verify)*, so they use a local pre-push hook plus the merge tool.
+- [ ] Ruleset on `main` for public repos: PR required, squash only, required checks `ci-result` and `pr-title`, no force push, no deletion. Private repos on the Free plan cannot have rulesets *(verify)*, so they use a local pre-push hook plus the merge tool. To stay within the Free-plan Actions quota, `ops` and `vault` run one CI job, `ci-result`, which also checks the PR title (`required_checks: [ci-result]` in `repos.yaml`), and until 2027-01-01 they run it on pull requests only.
 - [ ] `[UI]` Org-level GitHub Project "Ecosys board" (§6), private.
 
 ---

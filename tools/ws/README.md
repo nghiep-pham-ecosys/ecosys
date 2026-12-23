@@ -87,10 +87,14 @@ conclusion,status,createdAt,workflowName` per repo, 8 at a time, each with a 30 
 Without `--ci` the table is unchanged. The column shows the last run of any workflow; a red run of one workflow can
 hide behind a later green run of another, so check `gh run list --status failure` when a repo had several workflows.
 
+Until 2027-01-01 `ops` and `vault` run CI on pull requests only (the Free-plan Actions quota), so their cell shows an
+old run. Check their `main` with the local step in skill `ship` §4.
+
 ## `ws-status --strict`
 
 Failures (exit 1): a repo missing, dirty, off its default branch, without commits or origin, upstream gone; CI
-workflows without a `ci-result` or `pr-title` job (or the repo's `required_checks`); `user.email` not a GitHub noreply
+workflows without a job for each of the repo's `required_checks` (default `ci-result` and `pr-title`; `ops` and `vault`
+list only `ci-result`, whose job also checks the PR title); `user.email` not a GitHub noreply
 address; the shared pre-push hook missing or stale; GitHub Actions disabled for the repo (`gh api
 repos/<org>/<repo>/actions/permissions`).
 

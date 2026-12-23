@@ -6,14 +6,16 @@
 # private/ops/repos.private.yaml instead (same schema, merged by the tools);
 # `just ws-workspace` writes a gitignored local workspace that includes them.
 # Optional last key `required_checks: [name, ...]`: the checks tools/ship/merge
-# requires for that repo (default ci-result and pr-title).
+# requires for that repo (default ci-result and pr-title). ops and vault use
+# [ci-result] only: their single CI job also checks the PR title (Free-plan
+# Actions quota).
 org: nghiep-pham-ecosys
 repos:
   - { name: ecosys,                 path: .,                                 visibility: public,  area: ecosys,  default_branch: main }
   - { name: .github,                path: meta/.github,                      visibility: public,  area: ecosys,  default_branch: main }
   - { name: tmpl-project,           path: meta/tmpl-project,                 visibility: public,  area: ecosys,  default_branch: main }
-  - { name: ops,                    path: private/ops,                       visibility: private, area: ecosys,  default_branch: main }
-  - { name: vault,                  path: private/vault,                     visibility: private, area: profile, default_branch: main }
+  - { name: ops,                    path: private/ops,                       visibility: private, area: ecosys,  default_branch: main, required_checks: [ci-result] }
+  - { name: vault,                  path: private/vault,                     visibility: private, area: profile, default_branch: main, required_checks: [ci-result] }
   - { name: lab-to-prod,            path: projects/lab-to-prod,              visibility: public,  area: content, default_branch: main }
   - { name: claude-for-everyone-vi, path: projects/claude-for-everyone-vi,   visibility: public,  area: learn,   default_branch: main }
   - { name: physic-ai-for-everyone, path: projects/physic-ai-for-everyone,   visibility: public,  area: lab,     default_branch: main }

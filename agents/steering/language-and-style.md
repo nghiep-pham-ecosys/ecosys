@@ -22,7 +22,7 @@
   Types: `feat`, `fix`, `chore`, `refactor`, `docs`, `test`, `ci`.
 - Body: one line `Refs <repo>#<n>` (several refs are comma-separated).
 - Never `Fixes`, `Closes` or `Resolves`: they close the issue before Done is verified.
-- PR title follows the same format. The `pr-title` check enforces it.
+- PR title follows the same format. The `pr-title` check enforces it (in `ops` and `vault`, the `ci-result` job).
 
 Example:
 

@@ -13,10 +13,10 @@ upstream gone (the branch tracks a remote branch that no longer exists), no pre-
 .claude/worktrees/. Those branches and worktrees are listed under the table; `just ws-clean` removes the merged,
 clean ones.
 
---strict also audits each repo's setup: fetch age (warning past 24 h), CI jobs ci-result and pr-title (or the
-repo's required_checks) when the repo has workflows (no workflow is a warning), user.email is a GitHub noreply
-address, the shared pre-push hook is installed, and GitHub Actions is enabled for the repo (gh api; skipped with a
-note without gh or with --no-gh).
+--strict also audits each repo's setup: fetch age (warning past 24 h), a CI job for each of the repo's
+required_checks (default ci-result and pr-title) when the repo has workflows (no workflow is a warning),
+user.email is a GitHub noreply address, the shared pre-push hook is installed, and GitHub Actions is enabled for
+the repo (gh api; skipped with a note without gh or with --no-gh).
 
 --ci adds a CI column after PRS: the conclusion, age and workflow of the last workflow run on each repo's default
 branch (`success 3h (ci)`, `failure 2d (ci)`, `running 5m (ci)` while it is not completed, `none` without runs,

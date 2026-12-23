@@ -17,7 +17,7 @@ How a project repo enters the workspace. Two cases: a new repo, or an existing r
    - `README.md`: what it is, how to run it.
    - `CLAUDE.md`: two or three lines saying what the repo is, then "Rules: see `../../CLAUDE.md`." It imports nothing.
    - `project.yaml` `[P1]`: name, area, status (`active|paused|done`), stack, highlights, links, visibility.
-   - CI: gitleaks and `pr-title`, plus the project's own tests, with one aggregate `ci-result` job. Pin actions by full SHA. Only allowed actions run (ADR 0002).
+   - CI: gitleaks and `pr-title`, plus the project's own tests, with one aggregate `ci-result` job. Pin actions by full SHA. Only allowed actions run (ADR 0002). A private repo spends the Free-plan Actions quota: put the title check inside `ci-result` and add `required_checks: [ci-result]` to its `repos.yaml` line (`ship` §3).
    - `justfile` with a `ci` recipe.
 3. Install the shared pre-push hook before the first push (every repo, public or private): add the `repos.yaml`
    line first (Register, step 1), then run `just ws-sync --only <repo>`. `just ws-status --strict --no-gh` must not
