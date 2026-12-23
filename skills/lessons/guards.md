@@ -345,14 +345,15 @@ The merge tool, its tests and the PR checks.
 - Why: `ops` had no workflow, so every PR had zero checks and `tools/ship/merge` refused it, even with
   `--require ''`; two PRs sat open and older commits had gone straight to `main` → the private-repo rule assumed
   checks existed but no step created them.
-- How: before the first PR in a private repo, add a workflow with jobs named `ci-result` and `pr-title` (copy
-  `ops/.github/workflows`). A PR opened before that needs its branch updated
+- How: before the first PR in a private repo, add a workflow with one job `ci-result` that also checks the PR title
+  (copy `ops/.github/workflows`) and `required_checks: [ci-result]` on its `repos.yaml` line. A PR opened before that needs its branch updated
   (`gh api -X PUT repos/<o>/<r>/pulls/<n>/update-branch`) so the checks run.
 - Seen: ops, 2026-11-13
 - Guard: tool tools/ship/merge (refuses a PR with no checks; test tools/ship/tests/test_merge.py
-  test_refuses_no_checks); tool tools/ws/_auditlib.py (`just ws-status --strict` fails a repo whose CI lacks
-  `ci-result` or `pr-title`; test tools/ws/tests/test_prepush_audit.py StatusHygieneTests
-  test_strict_fails_on_missing_ci_job_hook_and_email), ecosys#147
+  test_refuses_no_checks); tool tools/ws/_auditlib.py (`just ws-status --strict` fails a repo whose CI lacks a
+  job for one of its `required_checks`, default `ci-result` and `pr-title`; test tools/ws/tests/test_prepush_audit.py
+  StatusHygieneTests test_strict_fails_on_missing_ci_job_hook_and_email and
+  test_strict_accepts_a_single_ci_result_job_when_the_manifest_says_so), ecosys#147, ecosys#203
 
 ### `just ci` in a child-repo worktree may run the root recipe
 - Why: `ops` has no `justfile`. Its worktree sat under `.tmp-session/wt/` inside the root repo, so `just` searched

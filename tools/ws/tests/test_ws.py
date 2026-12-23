@@ -118,9 +118,10 @@ class GitSandbox(unittest.TestCase):
     def write_manifest(self, repos: list[ws.Repo]) -> Path:
         lines = [f"org: {ORG}", "repos:"]
         for r in repos:
+            checks = "" if r.required_checks is None else f", required_checks: [{', '.join(r.required_checks)}]"
             lines.append(
                 f"  - {{ name: {r.name}, path: {r.path}, visibility: {r.visibility}, "
-                f"area: {r.area}, default_branch: {r.default_branch} }}"
+                f"area: {r.area}, default_branch: {r.default_branch}{checks} }}"
             )
         path = self.tmp / "repos.yaml"
         path.write_text("\n".join(lines) + "\n")

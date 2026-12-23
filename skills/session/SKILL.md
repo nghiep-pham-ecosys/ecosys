@@ -50,7 +50,8 @@ Chat with Nghiep in Vietnamese. Files in public repos stay in English.
      repo (conclusion and age; `?` when gh fails), plus a missing pre-push hook, stale branches and leftover
      worktrees. Weekly, or after a new repo: `just ws-status --strict`.
    - Red runs: a `failure` in the CI column, or a repo with several workflows and recent activity:
-     `gh run list -R <org>/<repo> --status failure --limit 5`.
+     `gh run list -R <org>/<repo> --status failure --limit 5`. Until 2027-01-01 `ops` and `vault` have no push runs
+     on `main` (Free-plan Actions quota): their CI cell is an old run, so read their PR checks instead.
    - Jobs, every session: `just jobs-check` (30-day closure proposals, follow-ups, interview prep). A closure needs
      Nghiep's yes (ADR 0003); propose it, never apply it.
    - Deadlines within 14 days, every session: `private/ops/learn/deadlines.yaml` and `Due` on board items; those

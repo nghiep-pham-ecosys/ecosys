@@ -571,6 +571,16 @@ class StatusHygieneTests(HygieneSandbox):
         result = audit.audit_repo(self.root, ORG, r, hook_state="ok", use_gh=False)
         self.assertEqual(result.failures, [])
 
+    def test_strict_accepts_a_single_ci_result_job_when_the_manifest_says_so(self):
+        # A private repo whose one CI job also checks the PR title: required_checks [ci-result].
+        self.workflow({"ci-result": None})
+        ws.ensure_hooks(self.clone, "private")
+        git(self.clone, "config", "user.email", NOREPLY)
+        r = ws.Repo("alpha", "projects/alpha", "private", "lab", "main", required_checks=("ci-result",))
+        proc = self.status_cli("--no-gh", "--strict", repos=[r])
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertNotIn("CI has no job", proc.stderr)
+
     def test_no_workflow_and_old_fetch_are_warnings(self):
         self.ready()
         old = time.time() - 30 * 3600

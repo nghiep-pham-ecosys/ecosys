@@ -24,7 +24,8 @@ Read the lessons for "Shipping and CI" and "Verify and Done" before merging (`le
   Always an absolute path (`worktree-guard`). Fetch first so `origin/main` is current.
 - Branch: `<type>/<n>-<slug>`, for example `docs/12-org-runbook`.
 - Commit subject: `type: description` in English, no issue number.
-  Types: `feat`, `fix`, `chore`, `refactor`, `docs` (the `pr-title` check is the source of the allowed list).
+  Types: `feat`, `fix`, `chore`, `refactor`, `docs` (the `pr-title` check is the source of the allowed list; in `ops`
+  and `vault` the title step of the `ci-result` job).
 - Commit body: a line `Refs <repo>#<n>` (several: `Refs ecosys#12, ops#4`).
 - **Never** `Fixes`, `Closes`, `Resolves` or their variants anywhere in a commit or PR body. GitHub closes the issue on
   merge, before anything is verified. Close it by hand in §5.
@@ -147,14 +148,20 @@ force push, no deletion.
   check; the denylist scan runs in public repos only). It chains the repo's committed `.githooks/pre-push`. Check
   that `just ws-status` shows no "no pre-push hook" flag for the repo before the first push. No hook → no push.
   A cloud routine follows the exception in ADR 0006 §4 instead (CI gitleaks, or hook and gitleaks inside the run).
-- a CI workflow with jobs `ci-result` and `pr-title` (copy `ops/.github/workflows`). The merge tool refuses a PR
-  with no checks at all.
+- a CI workflow with one job `ci-result` that also checks the PR title (copy `ops/.github/workflows`), and
+  `required_checks: [ci-result]` on the repo's line in `repos.yaml` (or the private overlay). One job keeps runs
+  within the Free-plan Actions quota (2,000 min/month for private repos *(verify)*). The merge tool refuses a PR with
+  no checks at all.
+- until 2027-01-01, `ops` and `vault` run CI on pull requests only, not on pushes to `main` (§4).
 - the same PR flow and `tools/ship/merge` as public repos. Direct pushes to `main` are not used, even though GitHub
   would allow them.
 
 ## 4. Verify after merge
 
 - CI on `main` green: `gh run list -R <org>/<repo> --branch main --limit 3`.
+  Until 2027-01-01 `ops` and `vault` have no push run on `main` (Free-plan Actions quota), so that list shows a stale
+  run. For them, run `just ws-sync`, then the commands their `ci-result` job runs (`.github/workflows/` in the repo)
+  in the main clone, and record the output as the evidence.
 - Something deployed or published by the merge (blog, Pages site, scheduled workflow): verify the real thing. A URL
   returns 200 with the expected content, or the workflow run is green. Record the link or command output.
 - Pull the merged `main` into the local clone (`just ws-sync`) and remove the worktree right after the merge: the lane
