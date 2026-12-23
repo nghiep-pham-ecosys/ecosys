@@ -24,7 +24,7 @@ see and which controls catch it instead.
 | `mail-guard.py` | Gmail MCP tools | write tools of Google's Gmail MCP server; warns (never blocks) on write tools and connecting of the claude.ai Gmail connector |
 | `notion-guard.py` | Notion MCP tools (project server and claude.ai connector) | a local-denylist term, a pay figure or a claude.ai link in the new text of any Notion tool that is not a read; a create or move under an id that `private/ops/notion.yaml` does not list; a new inbox CC line that is neither a start nor an end line (see [notion-guard](#notion-guard)) |
 | `lane-brief-guard.py` | Agent, Task | a lane brief (`Task:`, `Worktree:` and a no-push `Ending:` line) whose Test command is certainly missing in the target repo or that has no Test line, or a `feat`/`fix` brief without a `Checked:` line; warns on a command no README or CI holds (see [lane-brief-guard](#lane-brief-guard)) |
-| `session-start-check.py` | SessionStart | never blocks; warns when a session starts inside a worktree, names each standing daily job without a numbered daily-start step, warns when the study book or the listening list does not cover the next days, names each scheduled GitHub workflow without a row in `private/ops/automations.md`, and warns when the auto-memory index is over 6 KB |
+| `session-start-check.py` | SessionStart | never blocks; warns when a session starts inside a worktree, names each standing daily job without a numbered daily-start step or without one owner that matches the `just morning` skip table, warns when the study book or the listening list does not cover the next days, names each scheduled GitHub workflow without a row in `private/ops/automations.md`, and warns when the auto-memory index is over 6 KB |
 | `context-watch.py` | UserPromptSubmit | never blocks; warns once per 50k-token step when the main thread's last reply used 400k context tokens or more (input + cache write + cache read; `CONTEXT_WATCH_TOKENS` sets the threshold), with `/compact` or a new session as the fix (see [context-watch](#clock-guard-handover-guard-claude-link-guard-mail-guard-session-start-check-context-watch)) |
 
 Shared parsing lives in `_guardlib.py`. Tests: `python3 -m unittest discover -s tests -p 'test_*.py'`.
@@ -360,6 +360,14 @@ from the main clone.
     backticks, link syntax `[text](url)` and extra spaces are ignored. Both files are read with bad bytes replaced.
   - The automations file comes from the workspace root (a worktree session uses the root it belongs to); the skill
     comes from `$CLAUDE_PROJECT_DIR` (else the session folder). Tests: `tests/test_daily_jobs.py`, synthetic files.
+  - One owner per job (ecosys#193): a column whose header starts with `owner` holds `team` or `pro`, exactly one. A
+    job done by both seats is one row per seat, each with the text of the same step. A daily-start cell of exactly
+    `-` marks a job that is not a morning step (the day close, a reset after a restart): no step is needed, the owner
+    is still checked. The hook prints one line per row without exactly one owner, per row whose step (the first
+    numbered step that contains its text) `SKIPS` in `tools/session/_morninglib.py` leaves to the other seat, per
+    section the skip table does not give to exactly one seat or split on both with a part label, and one line for a
+    table without an owner column. Tests: `tests/test_daily_jobs.py` (OwnerCheckTest) and
+    `tools/session/tests/test_morning.py`.
   - Study coverage (ecosys#167; lesson: Write the next week's study material at the Sunday review): in the
     workspace's `private/ops/learn` folder (a worktree session uses the root it belongs to) the hook runs
     `check_sohoc.py --days 2` and `check_listening.py --through <tomorrow>` (the date in Asia/Ho_Chi_Minh), each with

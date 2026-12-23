@@ -9,9 +9,29 @@ The main session runs the morning ritual; Claude Chat is the fallback (`docs/run
 Answer in Vietnamese.
 `just morning` checks the signed-in account itself (`claude auth status`; runbook, "Account check"): on the Team
 seat the personal Gmail is out of reach.
-**Team seat fast path** (Nghiep, 2026-12-15: personal mail and personal web accounts never go through the Team
-seat): sections 2, 6, 9, 10, 12, 13, 14 and the X and personal-Facebook parts of 8 get one line "phiên Pro" (printed
-by `just morning` from its skip table) and a line in the handover, with no call and no retry.
+**One owner per step** (ecosys#193; Nghiep, 2026-12-15: personal mail and personal web accounts never go through
+the Team seat). Each step has one owner, or one owner per part of a split step:
+
+| Step | CC Team | Pro |
+|---|---|---|
+| 1 Lịch, 3 Board, 4 Jobs, 5 Day job, 7 Bài học, 11 Video | the whole step | – |
+| 2 Mail tuyển dụng | writes `applications.yaml` from Pro's report | the whole step |
+| 6 Tin ngành, 12 Bình luận LinkedIn ra ngoài | – | the whole step |
+| 8 Bài đăng (split) | API channels: `post_status` check, 08:45 dispatch | X post, reply and record; personal Facebook share |
+| 9 Bình luận (split) | YouTube and the Facebook Page (`comments.yml`) | LinkedIn and X |
+| 10 Trang theo dõi | commits `stamps.yaml`; writes the interview prep source | rebuilds and publishes the pages |
+| 13 Cộng đồng lớp học (split) | builds the posting pack | posts from the pack, appends community-log rows |
+| 14 Bài cộng đồng YouTube (split) | drafts the posts in the weekly video batch | posts the approved ones |
+| Approval batches 12:30 and 21:00 | asks Nghiep once, in the CC Team chat | writes its drafts into the batch file |
+| §3 Close of day | writes the score, runs the end ritual | asks the study check |
+| Reminder reset after a restart (not a step) | resets the CC Team reminders (ecosys#196) | resets its own session's reminders |
+
+`just morning` prints only the owner's sections on each seat, from its skip table `SKIPS`. The rest gets one line
+(`Ghế Team: … = phiên Pro`, `Ghế Pro: … = CC Team`) and a line in the handover, with no call and no retry. The
+standing daily jobs table in `private/ops/automations.md` has an `owner` column (`team` or `pro`, one row per part of
+a split step, `-` in the `daily-start` cell for a job that is not a morning step); session-start-check warns when a
+row has no single owner or disagrees with `SKIPS`. A header that says "coi như Pro" in the CC Team session means the
+seat check failed: run `just morning --seat team`.
 Every line of the report comes from a live call in this turn, or is labelled *unverified*.
 
 ## 0. Open the session number first
@@ -30,7 +50,8 @@ put it in the header of the day's list and the inbox start line, and ask Nghiep 
 the skip and prints it. **Hạn gần** comes from its `Hạn gần` line (`private/ops/learn/deadlines.py --days 14`).
 
 **Approval windows.** Questions for Nghiep go out as one batched AskUserQuestion call (2–4 options each, the
-recommended option first; Nghiep, 2026-12-15) at **12:30** and one at **21:00**. Never ask
+recommended option first; Nghiep, 2026-12-15) at **12:30** and one at **21:00**, asked once, in the CC Team chat.
+The Pro session only writes its drafts into the batch file. Never ask
 during a study block on the calendar. Work that already has a rule (posts on the approved schedule, YouTube retries,
 merging green routine PRs, study-book lessons) runs and only reports its result.
 
@@ -49,27 +70,27 @@ section 5 (day job), which stays in the session chat only and is never written t
 line that says `n/a` names the missing tool or file: run that source by hand or report it as *unverified*. Then write
 one short block per section, in this order:
 
-1. **Lịch hôm nay.** `notion-calendar-list-events` (`notion-ecosys`, today 00:00–24:00, Asia/Ho_Chi_Minh), or the
+1. **Lịch hôm nay.** [CC Team] `notion-calendar-list-events` (`notion-ecosys`, today 00:00–24:00, Asia/Ho_Chi_Minh), or the
    Google Calendar connector. Fixed blocks with times; the next free window for Claude Code work (the planned window
    is the `1. Lịch` line of `just morning`, from `sessions.yaml`).
-2. **Mail tuyển dụng.** Gmail connector, `newer_than:1d` (Monday: `newer_than:3d`), job-related senders and words.
+2. **Mail tuyển dụng.** [Pro; CC Team writes `applications.yaml` from its report] Gmail connector, `newer_than:1d` (Monday: `newer_than:3d`), job-related senders and words.
    Exclude bot senders, follow `pageToken` until no page is left, and rescan at the start of the job-search block.
    Security alerts are filtered by the connector: say so instead of reporting none.
    For each reply: which application (by `#id` from `private/ops/jobs/applications.yaml`), what it asks, the proposed
    stage change. A stage change needs Nghiep's yes (`jobs`). Gmail not connected on this account → say so and skip.
-3. **Board.** The `3.` lines of `just morning`: repos (`ws-status --ci`), PRs merged since yesterday, board items
+3. **Board.** [CC Team] The `3.` lines of `just morning`: repos (`ws-status --ci`), PRs merged since yesterday, board items
    `In progress` and due within 7 days.
-4. **Jobs.** The `4.` line of `just morning`: 30-day closure proposals, follow-ups, interview prep within 48 h.
-5. **Day job (read-only).** The work block from the calendar, then the trackers through the Linear and Jira
+4. **Jobs.** [CC Team] The `4.` line of `just morning`: 30-day closure proposals, follow-ups, interview prep within 48 h.
+5. **Day job (read-only).** [CC Team] The work block from the calendar, then the trackers through the Linear and Jira
    connectors: items assigned to Nghiep or updated in the last day, grouped as done / in progress / in review /
    blocked, one line each. Report in the session chat only: never write it to a file, commit, issue, Notion or the inbox
    (root `CLAUDE.md`). Never write to the trackers. No connector on this account → say so and skip.
-6. **Tin ngành.** Two or three items from newsletters and alerts in Gmail from the last day, one line each with the
+6. **Tin ngành.** [Pro] Two or three items from newsletters and alerts in Gmail from the last day, one line each with the
    link. No mail access → skip.
-7. **Bài học hôm nay.** The `7.` line of `just morning` (`check_sohoc.py --days 2`, `check_listening.py`). Missing →
+7. **Bài học hôm nay.** [CC Team] The `7.` line of `just morning` (`check_sohoc.py --days 2`, `check_listening.py`). Missing →
    write it now (§2), and record the slip as a lesson (the lessons were due at the evening close and the Sunday
    review, ecosys#167).
-8. **Bài đăng.** The `8.` line of `just morning` (lab-to-prod `tools/post_status.py --days <N> --fetch`,
+8. **Bài đăng.** [split: CC Team the API channels; Pro X and the personal Facebook share] The `8.` line of `just morning` (lab-to-prod `tools/post_status.py --days <N> --fetch`,
    lab-to-prod#113; N = the days of the week so far, Monday 1 to Sunday 7, at least 3, so a missed day earlier in the
    week still shows) names each approved post with no record on a channel; its file section gives the record or
    dispatch step. GitHub cron runs late or not at all (lab-to-prod#32), so an API channel still missing
@@ -88,20 +109,21 @@ one short block per section, in this order:
    `published.json`, check the share dialog shows his own name, Feed and Public, and press "Share now" with no added
    text. Check the profile timeline first so a day is never shared twice. No API and no record in `published.json`.
    Telegram stays skipped until its token is set: report it as "not configured", not as a missed post.
-9. **Bình luận.** Find new comments on the posts of the last 7 days, draft replies, and post them after one
+9. **Bình luận.** [split: CC Team YouTube and the Facebook Page; Pro LinkedIn and X] Find new comments on the posts of the last 7 days, draft replies, and post them after one
    approval for the whole batch (Nghiep, 2026-11-27). Each reply speaks for Nghiep, so it needs his yes (ADR 0003).
-   - Find: the Gmail connector, `newer_than:1d` (Monday `newer_than:3d`), the comment notifications from LinkedIn,
+   - Find (Pro): the Gmail connector, `newer_than:1d` (Monday `newer_than:3d`), the comment notifications from LinkedIn,
      X, Facebook and YouTube. Mail only says which post has something new; read the thread at the source.
-   - YouTube and the Facebook Page: run the lab-to-prod `comments.yml` workflow with `mode=list`. After the yes,
+   - YouTube and the Facebook Page (CC Team): run the lab-to-prod `comments.yml` workflow with `mode=list`. After the yes,
      run it with `mode=reply` and the approved replies (lab-to-prod#61). A Facebook reply needs the
-     `pages_manage_engagement` scope on the Page token.
-   - LinkedIn and X: open only the posts that have new comments in Claude in Chrome, read the whole thread (sort
+     `pages_manage_engagement` scope on the Page token. Until lab-to-prod#127 ships, the Pro session reads the comment text
+     in YouTube Studio and on the Page for CC Team.
+   - LinkedIn and X (Pro): open only the posts that have new comments in Claude in Chrome, read the whole thread (sort
      LinkedIn by "Most recent"), and reply under the right comment.
    - Draft in English and in Nghiep's voice. Use only facts from the post, the blog note and his earlier replies.
      Never promise a date or a feature he has not stated. A YouTube or Facebook reply never names or quotes the
      commenter (its text is public in the lab-to-prod run log). Skip spam and sales pitches, and list them as skipped.
    - Report each comment in one line: who, the post, the gist, and the draft reply. Ask one question: post all?
-10. **Trang theo dõi.** Run `python3 private/ops/pages/stale.py` (README there). Rebuild and republish only a page it
+10. **Trang theo dõi.** [Pro; CC Team commits `stamps.yaml`] Run `python3 private/ops/pages/stale.py` (README there). Rebuild and republish only a page it
    marks RESYNC (Nghiep, 2026-12-21); an OK page is left alone. Update the hand-written text of a repo in the project
    map when it shipped something since the last rebuild. Give the link of each republished page in the report. The
    Pro session runs the page's `gen.py` and publishes with `publish_files`; never read the study book, the TA
@@ -109,7 +131,7 @@ one short block per section, in this order:
    An edited interview prep sheet is sent to Nghiep as HTML with `SendUserFile` in the same turn as the edit
    (Nghiep, 2026-12-21).
 
-11. **Video hằng ngày.** Every working day has three long videos (English lesson, project explainer, specialty
+11. **Video hằng ngày.** [CC Team] Every working day has three long videos (English lesson, project explainer, specialty
    explainer), each with Shorts. Nghiep approves them once for the whole week (2026-12-17): the batch, its dates and the
    rules that make each video different are in `docs/runbooks/youtube-channel.md`, "The weekly batch". Never ask day by
    day; only a video whose facts or opinion changed after his yes goes into the next batch. The `11.` line of
@@ -121,29 +143,30 @@ one short block per section, in this order:
    template parts (hook, "In this video", "Tiếng Việt", Links or Sources, Credits; `docs/runbooks/youtube-channel.md`
    §4), a Short a real title (not "Intro"/"Recap") and a "Full video" line. A thin one goes into a youtube-metadata
    batch the same day (Nghiep, 2026-12-15, after the 13/12 set went up with title and chapters only).
-12. **Bình luận LinkedIn ra ngoài.** Find up to 20 posts from the last 48 h by well-known accounts in the same topics
+12. **Bình luận LinkedIn ra ngoài.** [Pro] Find up to 20 posts from the last 48 h by well-known accounts in the same topics
    (agents and evals, cloud, simulation, physical AI) and draft one comment each, using only facts from Nghiep's
    own posts and projects. Each comment speaks for him (ADR 0003): the drafts join the 12:30 batch, and after his yes
    the Pro session posts them in Claude in Chrome. Never post a comment that claims something he has not said.
-13. **Cộng đồng lớp học.** The class community spaces and their posting schedule are listed in
+13. **Cộng đồng lớp học.** [split: CC Team builds the pack; Pro posts from it] The class community spaces and their posting schedule are listed in
    `private/ops/teaching/community-log.md`. The CC Team session builds the day's posting pack
    (`teaching/postpack.py`) and Nghiep approves the pack once there (Nghiep, 2026-12-15). The Pro session reads only
    `packs/<date>.md`, posts each block as it is (paste console first, typing as fallback), reports the links, and does
    not print posts back into the chat. Read the spaces for new replies only when a mail says there is one, plus one
    sweep of every space on Sunday (Nghiep, 2026-12-21). Draft one answer each and put the drafts in the 12:30 or 21:00
    batch; after his yes, post them in Claude in Chrome. Log each post, link, reply count and answer in that file with
-   one appended row per post, without reading the file. Only the Pro session can do this: reading the spaces needs
-   Chrome. Report one line: posts done / planned today, new replies, answers waiting.
+   one appended row per post, without reading the file. Posting, reading the spaces and the log rows are the Pro
+   part (they need Chrome); CC Team owns the pack, the approval and the report line: posts done / planned today, new
+   replies, answers waiting.
    **Reposts outside the class** (Nghiep, 2026-12-17). The same pack may hold a `LinkedIn + Facebook` entry: one of his
    class posts rewritten for outsiders, in English for LinkedIn and Vietnamese for his personal Facebook, each with a
    first comment. Format, rhythm and limits: `private/ops/teaching/repost/README.md`. Post only an entry the pack shows
    as approved; "CHƯA DUYỆT" means stop and put it in the next batch. Steps: the "Reposts" recipe in
    [`references/chrome-recipes.md`](references/chrome-recipes.md). Append one log row per place.
-14. **Bài cộng đồng YouTube.** The week's community post drafts go into the weekly video batch and Nghiep approves
+14. **Bài cộng đồng YouTube.** [split: CC Team drafts; Pro posts] The week's community post drafts go into the weekly video batch and Nghiep approves
    them once with it (Nghiep, 2026-12-21; `docs/runbooks/youtube-channel.md`, "The weekly batch" and "Channel copy").
    One draft per working day: English first plus one Vietnamese line, at most 500 characters, about that day's video
-   or the next scheduled one. It speaks for Nghiep (ADR 0003). After the batch yes, the Pro session posts each one on
-   its day in Claude in Chrome and reports the link. Never ask day by day.
+   or the next scheduled one. It speaks for Nghiep (ADR 0003). CC Team writes the drafts into the batch. After the
+   batch yes, the Pro session posts each one on its day in Claude in Chrome and reports the link. Never ask day by day.
 
 Then propose the day's checklist (3–6 items, each with "xong khi") from the master plan, `sessions.yaml`, the board
 and the inbox. Nghiep's answer goes under "Nghiep's decisions" in `.tmp-session/VIEC-HOM-NAY.md` (`session`, "The day's list").

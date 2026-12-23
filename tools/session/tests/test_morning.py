@@ -190,7 +190,8 @@ class FullRunTest(CliCase):
 
     def test_header_and_seat(self):
         self.assertEqual(self.lines[0], "Gom sáng T2 02/03/2026 08:30 · ghế Team (claude auth status)")
-        self.assertIn("mục 2, 6, 9, 10, 12, 13, 14, X + FB cá nhân của mục 8 = phiên Pro", self.line("Ghế Team:"))
+        self.assertIn("mục 2, 6, 10, 12, X + FB cá nhân của mục 8, LinkedIn + X của mục 9, đăng gói của mục 13, "
+                      "đăng bài của mục 14 = phiên Pro", self.line("Ghế Team:"))
         self.assertNotIn("x@example.com", self.text + self.out_file().read_text(encoding="utf-8"))
 
     def test_sessions(self):
@@ -275,12 +276,29 @@ class SeatAndWeekendTest(CliCase):
         lines = self.run_morning(cmds=cmds)
         self.assertIn("ghế Pro", lines[0])
         self.assertFalse([ln for ln in lines if ln.startswith("Ghế Team")])
-        self.assertIn("kết nối: lịch, Gmail, day-job → gọi song song trong phiên", lines)
+        self.assertIn("Ghế Pro: mục 1, 3, 4, 5, 7, 11, kênh API của mục 8, YouTube + FB Page của mục 9, dựng gói của "
+                      "mục 13, soạn bài của mục 14 = CC Team (daily-start, một chủ mỗi mục)", lines)
+        self.assertIn("kết nối: Gmail → gọi song song trong phiên", lines)
         self.assertIn("Chrome: mục 8, 9, 12, 13, 14 → làm trong phiên (chrome-recipes)", lines)
-        self.assertIn("phiên: trang (mục 10), comments (mục 9), kiểm upload (mục 11)", lines)
+        self.assertIn("phiên: trang (mục 10), comments (mục 9)", lines)
         self.assertLessEqual(len(lines), ml.MAX_LINES)
-        post = next(ln for ln in lines if ln.startswith("8. "))
-        self.assertNotIn("phiên Pro", post)
+        # Every local source belongs to a CC Team section: the Pro seat prints none of them and runs none.
+        self.assertFalse([ln for ln in lines if ln[:1].isdigit() or ln.startswith("Hạn gần")], lines)
+        self.assertEqual(self.calls(), "claude auth status\n")
+        text = self.out_file().read_text(encoding="utf-8")
+        self.assertIn("- 1. Lịch hôm nay: CC Team", text)
+        self.assertIn("- 8. Bài đăng: kênh API = CC Team; ghế này: X + FB cá nhân", text)
+
+    def test_pro_weekend(self):
+        cmds = build_workspace(self.root, seat="pro")
+        sat_now = dt.datetime(2026, 3, 7, 9, 0, tzinfo=ml.VN_TZ)
+        lines = self.run_morning(cmds=cmds, today=SATURDAY, now=sat_now)
+        self.assertIn("T7/CN: bỏ mục 2, 5, 6, 8, 9, 12 (daily-start §1)", lines)
+        pro = next(ln for ln in lines if ln.startswith("Ghế Pro:"))
+        self.assertIn("mục 1, 3, 4, 7, 11, dựng gói của mục 13, soạn bài của mục 14 = CC Team", pro)
+        self.assertIn("kết nối: không cần hôm nay", lines)
+        self.assertIn("Chrome: mục 13, 14 → làm trong phiên (chrome-recipes)", lines)
+        self.assertIn("phiên: trang (mục 10)", lines)
 
     def test_team_weekend_skips(self):
         cmds = build_workspace(self.root, seat="team")
@@ -290,7 +308,7 @@ class SeatAndWeekendTest(CliCase):
         self.assertTrue(lines[0].startswith("Gom sáng T7 07/03/2026"))
         self.assertIn("T7/CN: bỏ mục 2, 5, 6, 8, 9, 12 (daily-start §1)", lines)
         team = next(ln for ln in lines if ln.startswith("Ghế Team:"))
-        self.assertIn("mục 10, 13, 14 = phiên Pro", team)
+        self.assertIn("mục 10, đăng gói của mục 13, đăng bài của mục 14 = phiên Pro", team)
         self.assertNotIn("mục 8", team)
         self.assertFalse([ln for ln in lines if ln.startswith("8. ")])
         self.assertNotIn("post_status.py", self.calls())
@@ -300,7 +318,8 @@ class SeatAndWeekendTest(CliCase):
     def test_team_weekday_session_line(self):
         cmds = build_workspace(self.root, seat="team")
         lines = self.run_morning(cmds=cmds)
-        self.assertIn("phiên: kiểm upload (mục 11)", lines)
+        self.assertIn("phiên: comments (mục 9), kiểm upload (mục 11)", lines)
+        self.assertIn("kết nối: lịch, day-job → gọi song song trong phiên", lines)  # Gmail is the Pro part of 9
 
     def test_thursday_checks_the_whole_week(self):
         cmds = build_workspace(self.root, seat="team")
@@ -328,8 +347,8 @@ class SeatAndWeekendTest(CliCase):
 class NaPathTest(CliCase):
     def test_empty_workspace_prints_na_lines(self):
         (self.root / "bin").mkdir()
-        lines = self.run_morning(cmds={"claude": str(self.root / "bin" / "none"), "gh": str(self.root / "bin" / "none"),
-                                       "just": str(self.root / "bin" / "none")})
+        lines = self.run_morning("--seat", "team", cmds={"gh": str(self.root / "bin" / "none"),
+                                                         "just": str(self.root / "bin" / "none")})
         self.assertLessEqual(len(lines), ml.MAX_LINES)
         for prefix in ("1. Lịch: n/a", "3. Repo: n/a", "3. Merge: n/a", "3. Board: n/a", "4. Jobs: n/a",
                        "Hạn gần: n/a", "8. Bài đăng: n/a", "11. Video: n/a"):
@@ -371,15 +390,16 @@ class ReuseTest(CliCase):
     def test_other_seat_within_4h_gathers_again(self):
         stub(self.root / "bin" / "claude", "print(json.dumps({'subscriptionType': 'pro'}))\n")
         lines = self.run_morning(cmds=self.cmds, now=NOW + dt.timedelta(hours=1))
-        self.assertIn("status --ci", self.calls())
+        self.assertNotIn("status --ci", self.calls())  # the Pro seat runs no local source
         self.assertIn("ghế Pro", lines[0])
         self.assertIn("Chrome: mục 8, 9, 12, 13, 14 → làm trong phiên (chrome-recipes)", lines)
         self.assertNotIn("dùng lại", lines[-1])
         self.assertIn("seat=pro", self.out_file().read_text(encoding="utf-8"))
 
     def test_seat_flag_counts_for_reuse(self):
-        self.run_morning("--seat", "pro", cmds=self.cmds, now=NOW + dt.timedelta(hours=1))
-        self.assertIn("status --ci", self.calls())
+        lines = self.run_morning("--seat", "pro", cmds=self.cmds, now=NOW + dt.timedelta(hours=1))
+        self.assertNotIn("dùng lại", lines[-1])
+        self.assertIn("seat=pro", self.out_file().read_text(encoding="utf-8"))
 
     def test_new_date_never_reuses_yesterday(self):
         tuesday = MONDAY + dt.timedelta(days=1)
@@ -426,10 +446,42 @@ class LibTest(unittest.TestCase):
 
     def test_skip_table_drives_plan(self):
         team_mon = ml.plan("team", MONDAY)
-        self.assertEqual(sorted(n for n, s in team_mon.items() if s == "pro"), [2, 6, 9, 10, 12, 13, 14])
+        self.assertEqual(sorted(n for n, s in team_mon.items() if s == "pro"), [2, 6, 10, 12])
+        self.assertEqual(sorted(n for n, s in team_mon.items() if s == "part"), [8, 9, 13, 14])
+        pro_mon = ml.plan("pro", MONDAY)
+        self.assertEqual(sorted(n for n, s in pro_mon.items() if s == "team"), [1, 3, 4, 5, 7, 11])
+        self.assertEqual(sorted(n for n, s in pro_mon.items() if s == "part"), [8, 9, 13, 14])
         pro_sat = ml.plan("pro", SATURDAY)
         self.assertEqual(sorted(n for n, s in pro_sat.items() if s == "weekend"), [2, 5, 6, 8, 9, 12])
-        self.assertEqual(ml.plan("pro", MONDAY), {n: "run" for n in ml.SECTIONS})
+        self.assertEqual(sorted(n for n, s in pro_sat.items() if s == "team"), [1, 3, 4, 7, 11])
+
+    def test_every_section_has_one_owner_or_a_split(self):
+        self.assertEqual(ml.skip_problems(), [])
+        for n in ml.SECTIONS:
+            states = {seat: ml.seat_state(seat, n) for seat in ml.SEATS}
+            with self.subTest(section=n):
+                self.assertIn(sorted(states.values()), (["part", "part"], ["pro", "run"], ["run", "team"]))
+
+    def test_skip_problems_names_each_bad_section(self):
+        bad = {"team": {"sections": (2, 99), "parts": {8: "API"}, "label": "phiên Pro"},
+               "pro": {"sections": (1, 2), "parts": {8: ""}, "label": "CC Team"}}
+        problems = "\n".join(ml.skip_problems(bad))
+        self.assertIn("names section 99", problems)
+        self.assertIn("section 2 (Mail tuyển dụng) is not printed on exactly one seat (team pro, pro team)", problems)
+        self.assertIn("section 8 (Bài đăng) is split but a seat has no part label", problems)
+        self.assertNotIn("section 1 ", problems)
+        self.assertIn("section 3 (Board) is not printed on exactly one seat (team run, pro run)", problems)
+        both = {"team": {"sections": (), "parts": {}}, "pro": {"sections": (), "parts": {}}}
+        self.assertEqual(len(ml.skip_problems(both)), len(ml.SECTIONS))
+        overlap = {"team": {"sections": (8,), "parts": {8: "x"}}, "pro": {"sections": (), "parts": {8: "y"}}}
+        self.assertIn("SKIPS['team'] both skips and splits section 8", ml.skip_problems(overlap))
+
+    def test_does_follows_the_part_owner(self):
+        team, pro = ml.plan("team", MONDAY), ml.plan("pro", MONDAY)
+        self.assertTrue(ml.does(team, "team", 8, "team"))
+        self.assertFalse(ml.does(pro, "pro", 8, "team"))
+        self.assertTrue(ml.does(pro, "pro", 9))
+        self.assertFalse(ml.does(pro, "pro", 1))
 
     def test_sunday_is_weekend(self):
         self.assertEqual(ml.plan("pro", dt.date(2026, 3, 8))[5], "weekend")
