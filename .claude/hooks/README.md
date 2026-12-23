@@ -25,7 +25,8 @@ see and which controls catch it instead.
 | `notion-guard.py` | Notion MCP tools (project server and claude.ai connector) | a local-denylist term, a pay figure or a claude.ai link in the new text of any Notion tool that is not a read; a create or move under an id that `private/ops/notion.yaml` does not list; a new inbox CC line that is neither a start nor an end line (see [notion-guard](#notion-guard)) |
 | `lane-brief-guard.py` | Agent, Task | a lane brief (`Task:`, `Worktree:` and a no-push `Ending:` line) whose Test command is certainly missing in the target repo or that has no Test line, or a `feat`/`fix` brief without a `Checked:` line; warns on a command no README or CI holds (see [lane-brief-guard](#lane-brief-guard)) |
 | `session-start-check.py` | SessionStart | never blocks; warns when a session starts inside a worktree, names each standing daily job without a numbered daily-start step or without one owner that matches the `just morning` skip table, warns when the study book or the listening list does not cover the next days, names each scheduled GitHub workflow without a row in `private/ops/automations.md`, and warns when the auto-memory index is over 6 KB |
-| `context-watch.py` | UserPromptSubmit | never blocks; warns once per 50k-token step when the main thread's last reply used 400k context tokens or more (input + cache write + cache read; `CONTEXT_WATCH_TOKENS` sets the threshold), with `/compact` or a new session as the fix (see [context-watch](#clock-guard-handover-guard-claude-link-guard-mail-guard-session-start-check-context-watch)) |
+| `context-watch.py` | UserPromptSubmit | never blocks; warns once per 50k-token step when the main thread's last reply used 400k context tokens or more (input + cache write + cache read; `CONTEXT_WATCH_TOKENS` sets the threshold), with `/compact` or a new session as the fix (see [context-watch](#clock-guard-handover-guard-claude-link-guard-mail-guard-session-start-check-context-watch-session-title)) |
+| `session-title.py` | UserPromptSubmit | never blocks; names an untitled session `DD/MM/YYYY_S<n>` (`_pro` on Claude Desktop) from the header of the day's list when its date is today (see [session-title](#clock-guard-handover-guard-claude-link-guard-mail-guard-session-start-check-context-watch-session-title)) |
 
 Shared parsing lives in `_guardlib.py`. Tests: `python3 -m unittest discover -s tests -p 'test_*.py'`.
 
@@ -315,7 +316,7 @@ common orchestrator commands (`git -C projects/<child>`, `/mnt/d` paths with spa
 ship-guard adds a hint when it blocks the main session only because of its folder: run a lone `cd <root>`, then push
 from the main clone.
 
-### clock-guard, handover-guard, claude-link-guard, mail-guard, session-start-check, context-watch
+### clock-guard, handover-guard, claude-link-guard, mail-guard, session-start-check, context-watch, session-title
 
 - **clock-guard**: `✅ hh:mm` or `[x] hh:mm` later than the clock (Asia/Ho_Chi_Minh) by more than 2 minutes, in
   `VIEC-HOM-NAY*.md` or `.tmp-session/checklist*.md` (the lines of a Write that the file on disk does not hold yet, the new lines of Edit/MultiEdit) or in a Bash
@@ -395,6 +396,14 @@ from the main clone.
   input's `scratchpad_dir`, else `<tmp>/context-watch-<uid>/` (mode 700), one file per session id. The tail's first
   line is dropped only when the tail starts inside a line. A missing or unreadable transcript or bad input is silent;
   it always exits 0 and the scan takes a few ms. Tests: `tests/test_context_watch.py`, synthetic transcripts.
+- **session-title** (UserPromptSubmit, ecosys#208): reads the first line of `.tmp-session/VIEC-HOM-NAY.md` at the
+  workspace root (also from a worktree below `.tmp-session/wt/` or `.claude/worktrees/`). When its date is today in
+  Asia/Ho_Chi_Minh it prints `hookSpecificOutput.sessionTitle` = `DD/MM/YYYY_S<n>`, with `_pro` when
+  `CLAUDE_CODE_ENTRYPOINT` is `claude-desktop`. It is silent whenever the input has a non-empty `session_title`
+  (set by `--name`, `/rename` or a hook), so it never replaces a title and a resumed session keeps its old one. A
+  missing, old or malformed list or bad input is silent; it always exits 0. On the first prompt of the day the list
+  is still yesterday's, so the title comes with the first prompt after the new list is written. Tests:
+  `tests/test_session_title.py`, synthetic lists.
 - **settings.json** also asks before the `Workflow` tool (lanes are `lane` subagents, ecosys#184).
 
 Limits: these hooks read text, like the others. A merge run through a script, `bash -c`, `$(...)` capture or

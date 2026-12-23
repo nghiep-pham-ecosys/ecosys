@@ -84,11 +84,12 @@ class SettingsTest(unittest.TestCase):
         self.assertTrue(entry["hooks"][0]["command"].endswith("/.claude/hooks/session-start-check.py\"\"") or
                         entry["hooks"][0]["command"].endswith("session-start-check.py"))
 
-    def test_context_watch_runs_on_every_prompt(self):
-        (entry,) = self.settings["hooks"]["UserPromptSubmit"]
-        self.assertNotIn("matcher", entry)
-        (hook,) = entry["hooks"]
-        self.assertTrue(hook["command"].endswith("/.claude/hooks/context-watch.py"))
+    def test_prompt_hooks_run_on_every_prompt(self):
+        entries = self.settings["hooks"]["UserPromptSubmit"]
+        for entry in entries:
+            self.assertNotIn("matcher", entry)
+        scripts = [h["command"].rsplit("/", 1)[-1] for e in entries for h in e["hooks"]]
+        self.assertEqual(scripts, ["context-watch.py", "session-title.py"])
 
     def test_workflow_asks_and_gmail_server_writes_are_denied(self):
         self.assertIn("Workflow", self.settings["permissions"]["ask"])
@@ -128,7 +129,7 @@ class SettingsTest(unittest.TestCase):
         for script in ("ship-guard.py", "worktree-guard.py", "secret-path-guard.py", "public-safe-guard.py",
                        "workspace-boundary-guard.py", "shell-guard.py", "clock-guard.py", "handover-guard.py",
                        "claude-link-guard.py", "mail-guard.py", "notion-guard.py", "lane-brief-guard.py", "session-start-check.py",
-                       "context-watch.py"):
+                       "context-watch.py", "session-title.py"):
             path = os.path.join(HOOKS_DIR, script)
             self.assertTrue(os.path.isfile(path), script)
             self.assertTrue(os.access(path, os.X_OK), f"{script} is not executable")
