@@ -168,6 +168,11 @@ everyone, main session and lanes.
   `chmod` add no text), runs `git commit`, `commit-tree`, `tag`, `notes` or `merge` in a public repo (`git -C` and a
   literal `cd` are followed), or sends text to a public repo with gh (`pr`/`issue` create, edit, comment, review,
   close; `release`/`label` create, edit; a write `gh api repos/<owner>/<repo>/...`; any GraphQL mutation).
+- **Variable write targets** (ecosys#195). A target that starts with an expansion is resolved when its value is on the
+  line: a variable assigned earlier on the same line (`S=/x; cat > $S/a.md`), each word of a loop variable, `$HOME`,
+  `$CLAUDE_PROJECT_DIR`, `$PWD`, `$(pwd)` and `$(git rev-parse --show-toplevel)`. Any other leading expansion
+  (`$TMPDIR`, a variable from the environment, `$(mktemp)`) can be any absolute path, so the target passes instead of
+  being guessed as relative to the cwd. A target with a literal folder (`docs/$NAME.md`) is still checked.
 - **Open on a missing list, closed on a missing manifest.** A missing, unreadable or empty denylist allows the call
   with a one-line notice on stderr (CI runners have no denylist). A missing or unreadable `repos.yaml` makes every
   repo count as public.

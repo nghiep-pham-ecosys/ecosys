@@ -250,6 +250,56 @@ class PublicSafeGuardTest(unittest.TestCase):
             with self.subTest(redir=redir):
                 self.blocked("main-bash", command=f"echo '{TERM}' {redir}")
 
+    # ------------------------------------------------------------ Bash: variable paths (ecosys#195)
+
+    def scratch(self):
+        path = os.path.join(self.tmp, "scratchpad")  # outside the workspace, not a git repo
+        os.makedirs(path, exist_ok=True)
+        return path
+
+    def test_pass_variable_scratchpad_path_set_on_the_line(self):
+        s = self.scratch()
+        for command in (
+            f"S={s}; cat > $S/x.md <<EOF\n{TERM}\nEOF\nprintf '%s\\n' '{TERM}' > \"$S/out.txt\"",
+            f"S={s}\ncat > \"${{S}}/x.md\" <<'EOF'\n{TERM}\nEOF",
+            f"export S={s} && echo '{TERM}' | tee $S/a.md \"$S/b.md\"",
+            f"S={s}; cp notes.md \"$S/copy.md\" && echo '{TERM}' >> $S/copy.md",
+        ):
+            with self.subTest(command=command):
+                self.allowed("main-bash", command=command)
+
+    def test_pass_unresolvable_leading_variable_is_not_cwd_relative(self):
+        # The folder of these targets is unknown (any absolute path), so the guard
+        # does not guess them as relative to the public cwd.
+        for target in ('"$TMPDIR/x.md"', "${TMPDIR}/x.md", '"$OUT"', "$(mktemp)", "`mktemp -d`/x.md"):
+            with self.subTest(target=target):
+                self.allowed("main-bash", command=f"echo '{TERM}' > {target}")
+        self.allowed("main-bash", command=f"f=$(mktemp); echo '{TERM}' > \"$f\"")
+
+    def test_block_variable_set_on_the_line_into_public_repo(self):
+        for command in (
+            f"D=docs; echo '{TERM}' > $D/x.md",
+            f"D={self.p('projects/demo-public')}; echo '{TERM}' > \"$D/README.md\"",
+            f"D=docs; S={self.scratch()}; echo '{TERM}' | tee \"$S/a.md\" $D/b.md",
+            f"D=$(pwd)/docs; echo '{TERM}' > \"$D/x.md\"",
+        ):
+            with self.subTest(command=command):
+                self.blocked("main-bash", command=command)
+
+    def test_block_loop_variable_into_public_repo(self):
+        self.blocked("main-bash", command=f"for f in docs/a.md docs/b.md; do echo '{TERM}' > $f; done")
+
+    def test_block_known_leading_expansions_into_public_repo(self):
+        for target in ("$PWD/docs/x.md", "${PWD}/docs/x.md", "$CLAUDE_PROJECT_DIR/docs/x.md",
+                       "$(pwd)/docs/x.md", "`pwd`/docs/x.md", '"$(git rev-parse --show-toplevel)/docs/x.md"'):
+            with self.subTest(target=target):
+                self.blocked("main-bash", command=f"echo '{TERM}' > {target}")
+
+    def test_block_literal_folder_with_variable_name(self):
+        for target in ("docs/$NAME.md", '"docs/${NAME}.md"', "'$S/x.md'"):
+            with self.subTest(target=target):
+                self.blocked("main-bash", command=f"echo '{TERM}' > {target}")
+
 
 if __name__ == "__main__":
     unittest.main()
