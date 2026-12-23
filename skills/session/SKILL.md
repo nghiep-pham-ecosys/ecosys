@@ -130,8 +130,14 @@ Agent: <name (where)>, <name (where)> · Started <HH:MM> · Ended <HH:MM>
 1. <first thing>
 ```
 
-- Each session edits only its own block, the decisions it heard and the items it waits for. Re-read the file right
-  before the edit, and take the time from `date`.
+- **Write it only with `just day`** (`tools/session/daylist`, ecosys#194) once it exists:
+  `just day team|pro|decisions "<text>"` appends one line at the end of that block, with `HH:MM` from the clock, under a
+  file lock, and changes no other line. Never edit the list as a whole file: the CC Team and Pro sessions write it at
+  the same time, and a whole-file edit drops the other session's lines. A missing block fails; `--create` adds it.
+- Each session writes only its own block (`team` or `pro`) and the decisions it heard (`decisions`). A status change
+  is a new line (`just day team "✅ <item> — <evidence>"`); the newest line of an item is its state. Something Nghiep
+  must do goes in the session's own block with 🙋. Creating the list (Start step 6) and archiving it (End step 4) are
+  whole-file steps of the CC Team session only.
 - Update it when an item starts, ends, is added or is blocked. Write planned times there too: scheduled prompts are lost
   when a session restarts.
 - An item without evidence is not ✅.
