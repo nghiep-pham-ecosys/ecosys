@@ -36,8 +36,9 @@ only (Nghiep, 2026-12-21).
 
 Run this first when a connector fails:
 
-- In the session, ask which account it runs on, or run `claude auth status` in its shell and read `email`,
-  `orgName` and `subscriptionType`. The Pro session must show the personal account, not the Team org.
+- CC Team session: run `claude auth status` in its shell and read `email`, `orgName` and `subscriptionType`.
+- Pro session: Settings → Account in Claude Desktop must show the personal account, not the Team org. Do not use
+  `claude auth status` there: it answers for the CLI login of the machine (ecosys#207).
 - A connector shown as Active in Settings → Plugins belongs to the account of that app window only.
 - A connector with "Sign-in expired" needs Reconnect in the same window.
 
