@@ -52,6 +52,10 @@ morning *args:
 tokens *args:
     @{{python}} tools/session/tokens "$@"
 
+# The only way to write the day's list: append one line to a block, time from the clock, under a file lock (args: [--create] [--file PATH] pro|team|decisions "text")
+day +args:
+    @{{python}} tools/session/daylist "$@"
+
 # Zip each skill into dist/skills/<name>.zip for upload to Claude (args: skill names, default all)
 skills-zip *args:
     {{python}} tools/skills/pack "$@"

@@ -1,0 +1,58 @@
+#!/usr/bin/env python3
+"""Append one line to a block of the day's list, under a file lock (ecosys#194).
+
+Usage:
+  tools/session/daylist [--file PATH] [--create] {pro,team,decisions} TEXT...
+
+The only way a session writes `.tmp-session/VIEC-HOM-NAY.md` after the list is created (skill `session`, "The day's
+list"). Blocks: `pro` (between <!-- PRO:BEGIN --> and <!-- PRO:END -->, else the `## CC Pro` heading), `team`
+(<!-- TEAM:BEGIN --> ... <!-- TEAM:END -->, else `## CC Team`) and `decisions` (`## Nghiep's decisions`, up to the
+next heading). The line goes after the last non-blank line of the block as `- HH:MM TEXT`; a leading status mark
+(✅ 🔄 ⏳ ⛔ 🙋) goes first: `- ✅ HH:MM TEXT`. The time is the clock in Asia/Ho_Chi_Minh, never an argument.
+The tool holds an exclusive flock on the sibling `.VIEC-HOM-NAY.md.lock`, re-reads the list inside the lock and
+replaces the file atomically, so two sessions never drop each other's lines; no other line changes.
+A missing block is an error unless --create, which adds the block before `## Phiên sau bắt đầu từ` (or at the end).
+The list defaults to the workspace that holds this checkout (a lane worktree resolves to its workspace root).
+A header date that is not today prints a warning; the line is still written.
+Exit codes: 0 written, 1 missing or malformed list or block, 2 bad arguments.
+"""
+
+from __future__ import annotations
+
+import argparse
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import _daylistlib as dl  # noqa: E402
+
+CHECKOUT = Path(__file__).resolve().parents[2]
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(prog="tools/session/daylist", description=__doc__.splitlines()[0])
+    ap.add_argument("--file", type=Path, help="the list to write (default: <workspace>/.tmp-session/VIEC-HOM-NAY.md)")
+    ap.add_argument("--create", action="store_true", help="add the block when it is missing")
+    ap.add_argument("block", choices=sorted(dl.BLOCKS), help="the block that gets the line")
+    ap.add_argument("text", nargs="+", help="the line text (one line; several words are joined by spaces)")
+    args = ap.parse_args(argv)
+
+    text = " ".join(args.text)
+    if "\n" in text or "\r" in text:
+        ap.error("the text must be one line")
+    path = args.file or dl.default_list(CHECKOUT)
+    now = dl.vn_now()
+    try:
+        line, before = dl.append_line(path, args.block, text, now, create=args.create)
+    except dl.DayListError as exc:
+        print(f"daylist: {exc}", file=sys.stderr)
+        return 1
+    day = dl.header_date(before)
+    if day and day != now.date():
+        print(f"daylist: warning: the list header says {day:%d/%m/%Y}, today is {now:%d/%m/%Y}", file=sys.stderr)
+    print(f"daylist: {args.block} += {line}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
