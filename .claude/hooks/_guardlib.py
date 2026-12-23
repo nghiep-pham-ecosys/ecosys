@@ -41,7 +41,9 @@ Design rules:
   literal text piped into a shell, `sh -c SCRIPT arg0 arg1` with $0..$9
   filled in, aliases defined on the same line and command substitution.
 - Paths: expand_path() normalises `//`, /proc/<pid>/root and
-  /proc/<pid>/cwd, and `~+`. track_cwds() gives each command the folders
+  /proc/<pid>/cwd, and `~+`. write_paths() resolves a write target whose
+  folder starts with an expansion, or returns no path when that folder is
+  unknown (ecosys#195). track_cwds() gives each command the folders
   it may run in (literal cd/pushd earlier on the line); line_symlinks()
   and path_aliases() follow `ln -s` links made earlier on the line.
 """
@@ -233,6 +235,67 @@ def expand_path(token: str, cwd: str, project: str, home: str | None = None) -> 
     if not os.path.isabs(text):
         text = os.path.join(cwd, text)
     return normalize_abs(text, cwd)
+
+
+# Leading expansions of a write target that the guard can resolve.
+_KNOWN_LEAD_RE = re.compile(
+    r"^\$(?:\{(?:HOME|CLAUDE_PROJECT_DIR|PWD)\}|(?:HOME|CLAUDE_PROJECT_DIR|PWD)(?![A-Za-z0-9_]))")
+_PWD_SUBST_RE = re.compile(r"^(?:\$\(\s*pwd(?:\s+-[LP])?\s*\)|`\s*pwd(?:\s+-[LP])?\s*`)")
+_TOPLEVEL_SUBST_RE = re.compile(
+    r"^(?:\$\(\s*git\s+rev-parse\s+--show-toplevel\s*\)|`\s*git\s+rev-parse\s+--show-toplevel\s*`)")
+_LEAD_VAR_RE = re.compile(r"^\$(?:\{([A-Za-z_][A-Za-z0-9_]*)\}|([A-Za-z_][A-Za-z0-9_]*))")
+
+
+def _leads_with_expansion(word) -> bool:
+    """True when the shell expands the first character of the word
+    (a quoted `$` is literal; plain text is taken as unquoted)."""
+    if isinstance(word, Word):
+        return word.ph[:1] in ("$", "`")
+    return str(word)[:1] in ("$", "`")
+
+
+def write_paths(word, cwd: str, project: str, home: str | None = None, env: dict | None = None,
+                _depth: int = 0) -> list[str]:
+    """Absolute paths a Bash write target can name; [] when its folder is unknown.
+
+    expand_path() resolves ~, $HOME, $CLAUDE_PROJECT_DIR and $PWD. Here a
+    leading $(pwd) is the cwd, a leading $(git rev-parse --show-toplevel)
+    the cwd's repo root, and a leading variable found in `env` (the
+    command_infos() info["env"]: same-line assignments and loop variables)
+    its value, each loop word in turn. Any other leading expansion ($TMPDIR,
+    a variable set outside the line, $(mktemp)) can be any absolute path, so
+    the folder is unknown and the target is not guessed as relative to the
+    cwd (ecosys#195). A target with a literal folder (docs/$NAME.md) keeps
+    that folder and is resolved as usual.
+    """
+    home = home or home_dir()
+    text = str(word)
+    if not _leads_with_expansion(word) or _KNOWN_LEAD_RE.match(text):
+        return [expand_path(text, cwd, project, home)]
+    m = _PWD_SUBST_RE.match(text)
+    if m:
+        return [expand_path(cwd + text[m.end():], cwd, project, home)]
+    m = _TOPLEVEL_SUBST_RE.match(text)
+    if m:
+        return [expand_path((git_repo_root(cwd) or cwd) + text[m.end():], cwd, project, home)]
+    m = _LEAD_VAR_RE.match(text)
+    known = (env or {}).get(m.group(1) or m.group(2)) if m else None
+    if known is None or _depth >= 4:
+        return []
+    value, _literal, substitutable = known
+    if substitutable:
+        values = [value]
+    else:  # a loop variable: each word of the list
+        try:
+            values = shlex.split(value)
+        except ValueError:
+            values = value.split()
+    out: list[str] = []
+    for val in values[:16]:
+        for path in write_paths(val + text[m.end():], cwd, project, home, env, _depth + 1):
+            if path not in out:
+                out.append(path)
+    return out
 
 
 def glob_reaches(pattern: str, root: str) -> bool:

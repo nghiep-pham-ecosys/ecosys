@@ -17,6 +17,18 @@ into a public repo (repos.yaml visibility public):
     review, close; release and label create/edit; a write `gh api
     repos/<owner>/<repo>/...` call), or sends a GraphQL mutation.
 
+Variable write targets (ecosys#195). A target whose folder starts with an
+expansion is resolved when the hook can see its value: a variable assigned
+earlier on the same line (`S=/x; cat > $S/a.md`), a loop variable (each
+word of its list), $HOME, $CLAUDE_PROJECT_DIR, $PWD, $(pwd) and $(git
+rev-parse --show-toplevel). Any other leading expansion ($TMPDIR, a
+variable from the environment, $(mktemp)) is not checked: its value can be
+any absolute path, and guessing it as relative to the cwd blocked writes to
+the session scratchpad. Chosen behaviour: such a target passes; a target
+with a literal folder (`docs/$NAME.md`, `'$S/a.md'`) is still checked, and
+the pre-push denylist scan stays the backstop for a variable that does
+point into a public repo.
+
 The denylist is ~/.config/nghiep-pham-ecosys/denylist.txt, one term per line,
 '#' starts a comment, case-insensitive substring match (as
 tools/ws/denylist-scan). The env var PUBLIC_SAFE_GUARD_DENYLIST points to
@@ -299,11 +311,11 @@ def check_bash(payload, terms, project, cwd):
         if base not in NO_TEXT_WRITERS:
             for target in g.write_targets(info):
                 for folder in folders:
-                    path = g.expand_path(str(target), folder, project, home)
-                    name = public_file(path, manifest)
-                    if name:
-                        return (f"this command holds a term from the local denylist and writes "
-                                f"{mask(path, terms)} in public repo {mask(name, terms)}; {HOW}")
+                    for path in g.write_paths(target, folder, project, home, info.get("env")):
+                        name = public_file(path, manifest)
+                        if name:
+                            return (f"this command holds a term from the local denylist and writes "
+                                    f"{mask(path, terms)} in public repo {mask(name, terms)}; {HOW}")
         parts = g.git_parts(core)
         if parts and str(parts[0]) in GIT_TEXT_SUBS:
             dirs = [g.expand_path(str(d), f, project, home) for d in parts[2] for f in folders] or folders
