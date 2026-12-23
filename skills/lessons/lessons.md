@@ -819,3 +819,137 @@ dates whose guard is still text only, unless `tools/lessons/known-gaps.yaml` lis
 - How: keep the rule in a plain `.mjs` module that `lib.ts`, the config and the check all import.
 - Seen: S41, 2026-12-22 (lab-to-prod#126)
 - Guard: lab-to-prod blog/scripts/check-dist.mjs fails when pages, RSS or sitemap disagree with `blog/src/live.mjs`
+
+## Session S41 and S42 (2026-12-22 and 2026-12-23)
+
+### Point the TTS steps of the motion-studio kit at the cache that holds every voice
+- Why: an offline run that needed a second voice failed → the Kokoro steps used the default HF cache, while the kit
+  cache held only one voice, and `HF_HUB_OFFLINE=1` stopped the download.
+- How: set the same `HF_HOME` for every Kokoro step, and fill that cache with every lesson voice before an offline run.
+- Seen: S41, 2026-12-22
+- Guard: text (known gap until the kit caches every lesson voice)
+
+### Make a watcher read only the status lines written after it started
+- Why: a build watcher matched an old FAILED line in an append-only status file and returned at once.
+- How: start reading at the line after the last start marker (`tail -n +<line>`), never from the top of the file.
+- Seen: S41, 2026-12-22
+- Guard: text
+
+### Make 15 cloned-voice takes up front for a line of 3 to 7 words
+- Why: 4 of 16 short lines had no clean take in 5 seeds; 10 more takes fixed them, and a take costs about 3 s.
+- How: generate 15 takes for each short line in the first pass.
+- Seen: S41, 2026-12-22
+- Guard: text (the generator takes a take count)
+
+### Replace temp paths with a placeholder before comparing two outputs
+- Why: a "packs unchanged" test failed only because the two builds ran in different temp folders.
+- How: replace the temp folder with `<dir>` in both outputs before the comparison.
+- Seen: S42, 2026-12-23
+- Guard: test (the pack test replaces the temp folder)
+
+### Test a Vietnamese-text check with a letter only Vietnamese has
+- Why: "Xin chào" passed a Vietnamese-letter check that also matched French accents.
+- How: use đ or ư in the test input.
+- Seen: S42, 2026-12-23
+- Guard: test
+
+### Drop "@" from code names in X posts
+- Why: "(@st.cache_resource)" in an X draft would have tagged an account → X makes "@word" a mention.
+- How: write decorator and code names without "@" in X text.
+- Seen: S42, 2026-12-23
+- Guard: text (guard idea: the pack builder flags "@" followed by a word in X blocks)
+
+### Take every time in the day's list from `date`
+- Why: the day's list showed times 20 to 50 min ahead of the clock on a busy morning → they were guessed.
+- How: run `date` before writing a time; `tools/session/daylist` stamps the time itself.
+- Seen: S42, 2026-12-23
+- Guard: text (guard idea: lint day-list times later than now)
+
+### Pin file metadata by content hash when a generator's source moves into git
+- Why: git drops mtimes, so a fresh clone would have reset every date that a page generator showed.
+- How: keep a dates file keyed by content hash next to the sources, and test it.
+- Seen: S42, 2026-12-23
+- Guard: test (the page generator's date test)
+
+### Never resolve a path that starts with an unexpanded variable against the working folder
+- Why: a guard blocked `$S/x.md` in the scratchpad because it read the path as relative to the working folder.
+- How: treat a path that starts with an unexpanded variable as unknown, not as relative.
+- Seen: S42, 2026-12-23
+- Guard: test (ecosys#195); the other guards still resolve `git -C $VAR` from the working folder (text)
+
+### Let only "the answer is no" stop an irreversible action quietly
+- Why: a remote check that decided an upload treated every error the same way as "not uploaded yet".
+- How: raise a distinct exception for "no"; every other error stops the run.
+- Seen: S42, 2026-12-23
+- Guard: test (motion-studio upload-day test)
+
+### Change a file that two sessions write only through one locking append command
+- Why: two sessions append to the day's list at the same time.
+- How: append with `tools/session/daylist`, which takes a lock.
+- Seen: S42, 2026-12-23
+- Guard: test (ecosys#194)
+
+### Check every consumer of a state when a skip table gains a seat
+- Why: a new seat in the morning skip table changed what `state == "run"` meant for connectors, the Chrome list and
+  the session steps.
+- How: grep every reader of the state and add a test case per reader.
+- Seen: S42, 2026-12-23
+- Guard: test (ecosys#193)
+
+### Make a daily-job row text specific enough to map to one step
+- Why: the row "Jobs" mapped to the first numbered step that contained the word, which was the wrong one.
+- How: write a row text that only its own step contains.
+- Seen: S42, 2026-12-23
+- Guard: test (ecosys#193)
+
+### Let only one tool add the time to a line
+- Why: the pack logger and the day-list tool both stamped a time, so lines carried two times.
+- How: the caller passes text only; the day-list tool stamps the time.
+- Seen: S42, 2026-12-23
+- Guard: test (the pack logger test)
+
+### Read the merge verdict before stating that a PR merged
+- Why: a PR was reported as merged before its merge log said so.
+- How: read the VERDICT line of the merge log first.
+- Seen: S42, 2026-12-23
+- Guard: text
+
+### Edit a shared batch file only by appending or by replacing one unique substring
+- Why: a script rebuilt a shared approvals file from a slice and cut a block another session had added 7 min earlier.
+- How: append, or replace one exact unique substring; never rebuild the file from slices.
+- Seen: S42, 2026-12-23
+- Guard: text (guard idea: give the approvals file the same lock-and-append tool as the day's list)
+
+### Find the repo of a path from its git remote before applying public-repo rules
+- Why: a hook blocked the session trailer in private-repo worktrees under `.tmp-session/wt/` three times in one day →
+  it decided "public root repo" from the path prefix; a blocked compound command also skipped its `git add`.
+- How: resolve the repo with `git -C <dir> remote get-url origin`; until the fix, keep `git add` and `git commit` in
+  separate calls.
+- Seen: S42, 2026-12-23
+- Guard: pending ecosys#205
+
+### Make each private-repo CI workflow a single job
+- Why: a private repo billed 11 min per PR for about 2 min of compute, because each job bills at least one whole minute; the org reached 90 % of its free minutes.
+- How: one job per workflow in private repos.
+- Seen: S42, 2026-12-23
+- Guard: text in skills/ship §3 (ecosys#203, ecosys#204)
+
+### Check the upload queue before planning an upload time
+- Why: a batch staged the evening before had already gone up in the evening cron, so a planned dispatch failed with
+  "release not found".
+- How: read `gh release list` for the draft and the last upload run before setting a time.
+- Seen: S42, 2026-12-23
+- Guard: text (guard idea: the morning gather prints, for each staged job, whether its draft still exists)
+
+### End a background command on the script's own exit status
+- Why: a background upload script exited 1, but the task reported 0 because the command ended on `| tail`.
+- How: log to a file and end on the script's exit status or a `grep -q` of its done line.
+- Seen: S42, 2026-12-23
+- Guard: text (shell-guard covers only the merge tool)
+
+### When adding an actor check, run every command the docs show
+- Why: two docs told readers to use an actor name that a new permission check refused; the tests and the demo
+  script did not catch it.
+- How: grep the docs and scripts for every actor value and run each command after the change.
+- Seen: S42, 2026-12-23
+- Guard: text (guard idea: a test that parses the `--by` values in the docs)
