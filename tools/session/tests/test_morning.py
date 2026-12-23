@@ -153,14 +153,14 @@ class CliCase(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
-    def run_morning(self, *args, cmds=None, today=MONDAY, now=NOW):
+    def run_morning(self, *args, cmds=None, today=MONDAY, now=NOW, entrypoint="cli"):
         cmds = cmds or {}
         argv = [sys.executable, str(MORNING), "--root", str(self.root), "--today", today.isoformat(),
                 "--now", now.isoformat()]
         for key in ("just", "claude", "gh"):
             if key in cmds:
                 argv += [f"--{key}", cmds[key]]
-        env = {**os.environ, "MORNING_TEST_LOG": str(self.log)}
+        env = {**os.environ, "MORNING_TEST_LOG": str(self.log), ml.ENTRYPOINT_VAR: entrypoint}
         proc = subprocess.run([*argv, *args], capture_output=True, text=True, env=env, timeout=60)
         self.assertEqual(proc.returncode, 0, proc.stderr)
         return proc.stdout.splitlines()
@@ -271,6 +271,25 @@ class FullRunTest(CliCase):
 
 
 class SeatAndWeekendTest(CliCase):
+    def test_desktop_entrypoint_is_pro_without_auth_status(self):
+        cmds = build_workspace(self.root, seat="team")  # the CLI login is the Team seat
+        lines = self.run_morning(cmds=cmds, entrypoint="claude-desktop")
+        self.assertTrue(lines[0].endswith("ghế Pro (CLAUDE_CODE_ENTRYPOINT=claude-desktop)"), lines[0])
+        self.assertEqual(self.calls(), "")
+
+    def test_seat_flag_wins_over_the_desktop_entrypoint(self):
+        cmds = build_workspace(self.root, seat="pro")
+        lines = self.run_morning("--seat", "team", cmds=cmds, entrypoint="claude-desktop")
+        self.assertTrue(lines[0].endswith("ghế Team (--seat)"), lines[0])
+        self.assertNotIn("claude auth status", self.calls())
+
+    def test_other_entrypoints_ask_auth_status(self):
+        cmds = build_workspace(self.root, seat="team")
+        for entrypoint in ("cli", "sdk-cli", ""):
+            with self.subTest(entrypoint=entrypoint):
+                lines = self.run_morning("--fresh", cmds=cmds, entrypoint=entrypoint)
+                self.assertTrue(lines[0].endswith("ghế Team (claude auth status)"), lines[0])
+
     def test_pro_weekday(self):
         cmds = build_workspace(self.root, seat="pro")
         lines = self.run_morning(cmds=cmds)

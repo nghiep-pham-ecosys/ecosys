@@ -7,8 +7,8 @@ description: The daily ritual of the main session (the CC Team session on the Te
 
 The main session runs the morning ritual; Claude Chat is the fallback (`docs/runbooks/main-session.md`).
 Answer in Vietnamese.
-`just morning` checks the signed-in account itself (`claude auth status`; runbook, "Account check"): on the Team
-seat the personal Gmail is out of reach.
+`just morning` finds the seat itself (a Claude Desktop session = Pro, else `claude auth status`; runbook, "Account
+check"): on the Team seat the personal Gmail is out of reach.
 **One owner per step** (ecosys#193; Nghiep, 2026-12-15: personal mail and personal web accounts never go through
 the Team seat). Each step has one owner, or one owner per part of a split step:
 
