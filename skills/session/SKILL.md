@@ -140,6 +140,7 @@ Agent: <name (where)>, <name (where)> · Started <HH:MM> · Ended <HH:MM>
   whole-file steps of the CC Team session only.
 - Update it when an item starts, ends, is added or is blocked. Write planned times there too: scheduled prompts are lost
   when a session restarts.
+- After a restart, run `just slots` (`--cron` for reminder lines) and set a reminder for each slot still ahead (ecosys#196).
 - An item without evidence is not ✅.
 
 ## End (spec §9.3)
