@@ -8,6 +8,7 @@ Python 3.12, stdlib only. Executables have no extension; their logic lives in a 
 | `just morning` | `morning` | Gather every local fact of the morning report in one run: at most 15 lines, detail in `.tmp-session/morning-<date>.md` |
 | `just tokens` | `tokens` | Claude Code token use per session, by seat and workspace; chat only, writes nothing |
 | `just day` | `daylist` | Append one line to a block of the day's list under a file lock; the only way to write the list |
+| `just slots` | `slots` | Today's fixed time slots per session, so a restarted session sets its reminders again; writes nothing |
 
 ## `just day`: write the day's list
 
@@ -33,3 +34,35 @@ just day decisions "approve post 3"      # - 09:05 approve post 3       (Nghiep'
 - The list defaults to the workspace that holds the checkout, so a run from a lane worktree writes the root list.
   `--file PATH` writes another list (tests, another date). A header date that is not today prints a warning.
 - To change a line (an item goes from 🔄 to ✅), append a new line; the newest line of an item is its state.
+
+## `just slots`: today's fixed slots after a restart
+
+Scheduled prompts are lost when a session restarts. Run `just slots` once and set a reminder for each slot still
+ahead. It reads the plan files, so the session does not.
+
+```
+just slots                     # the seat from `claude auth status`; one line per slot, sorted by time
+just slots --seat all          # both sessions
+just slots --cron              # `minute hour day month *  prompt`, one line per slot still ahead
+just slots --date 2026-03-04   # another day
+```
+
+- Line: `HH:MM  owner  what  (source)`. A slot already past ends with `[đã qua]`. The tool creates no reminder
+  and writes no file.
+- Owner: the daily-start step of the slot, through `SKIPS`, `plan()` and `does()` of `_morninglib.py`. A step no seat
+  runs today (the Saturday/Sunday skips) gives no slot; one line counts them.
+- Sources, each optional (a missing file or a parse error prints one `n/a <source>` line):
+  - posting schedules (step 13: CC Team has the pack ready by the first post, Pro posts each row): the repost
+    schedule `private/ops/teaching/repost/schedule.md`, every path under `schedules:` in the private
+    `private/ops/plan/slots.yaml`, and `--schedule PATH`. Each is a Markdown table `| Ngày | Thứ | Giờ | Kênh | Bài |
+    ... |` with `DD/MM` dates; `CHƯA DUYỆT` in an `Approved` column marks the row as held;
+  - `private/ops/plan/sessions.yaml`: today's Claude Code window (rows with a `status` are skipped);
+  - lab-to-prod (step 8 and 11): `post_time` in `publish/config.yaml` (personal Facebook share, Pro), the
+    `## Wed 04 Mar, 08:30` headings of `content/<ISO week>/x-schedule.md` (X, Pro), `short_publish_at` of the posts of
+    this and last week (CC Team) and the cron lines of `.github/workflows/youtube-upload.yml` (UTC, shown in VN time);
+  - the motion-studio work dir (`--work-dir`, else `$MOTION_STUDIO_WORK_DIR`, else
+    `~/.cache/nghiep-motion-studio/work`): `publish_at` of every `*.staged.json` item and every YouTube file of
+    `upload.json`, grouped by minute (video live check, CC Team);
+  - fixed rules that live only in skill text (`FIXED` in `_slotslib.py`, each naming its skill section): the 08:45
+    API-channel check on a day with a lab-to-prod post, and the 12:30 and 21:00 approval batches (CC Team asks, Pro
+    has its drafts in the batch file).

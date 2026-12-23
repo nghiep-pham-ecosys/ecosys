@@ -57,6 +57,7 @@ Each daily step has one owner session, or one owner per part of a split step (ec
   reminder reset.
 
 `just morning` prints only the owner's sections on each seat (skip table `SKIPS` in `tools/session/_morninglib.py`).
+After a restart each session runs `just slots` and sets its reminders again for the slots still ahead (ecosys#196).
 The standing daily jobs table in `private/ops/automations.md` names the owner of each row (`team` or `pro`), and
 session-start-check warns when a row has no single owner or disagrees with `SKIPS`.
 

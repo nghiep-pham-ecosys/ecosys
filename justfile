@@ -52,6 +52,10 @@ morning *args:
 tokens *args:
     @{{python}} tools/session/tokens "$@"
 
+# Today's fixed time slots per session, so a restarted session sets its reminders again; writes nothing (args: --seat team|pro|all, --date YYYY-MM-DD, --cron, --schedule PATH)
+slots *args:
+    @{{python}} tools/session/slots "$@"
+
 # The only way to write the day's list: append one line to a block, time from the clock, under a file lock (args: [--create] [--file PATH] pro|team|decisions "text")
 day +args:
     @{{python}} tools/session/daylist "$@"
