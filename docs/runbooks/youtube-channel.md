@@ -93,10 +93,11 @@ public at `publish_at`.
 
 - **Description.** Take it from the channel template, filled from the channel copy drafts: English first, then a
   short Vietnamese paragraph, then the post link and the merged-work links. Pass it with `--description-file`.
-- **No "Made with AI" text** in the title, description or tags. The disclosure is YouTube's altered or synthetic
-  content setting: the manifest sets `synthetic_media: true` on every item. Until nghiep-motion-studio#94 and
-  lab-to-prod#83 land, the builder still appends an AI paragraph and the uploader still checks for it; leave it
-  there until both merge, then stage with the template alone (nghiep-motion-studio#95).
+- **No AI label** (Nghiep, 2026-12-23): no "Made with AI" text in the title, description or tags, no AI chip or
+  spoken AI line in the video, and YouTube's "AI use" setting off (`synthetic_media: false`, nghiep-motion-studio#145,
+  lab-to-prod#128). YouTube Help "Disclosing use of GenAI content" (answer 14328491, read 2026-12-23) lists cloning
+  one's own voice for voice overs and non-realistic animation under content creators don't have to disclose. AI-generated
+  music must still be disclosed: a video with it sets `synthetic_media: true`.
 - **Playlist.** `--playlist "<exact title>"` or the topic file's preset. Run the python module directly when the
   title has spaces (the just recipe splits it).
 - **Daily limit.** The channel refuses uploads after about ten in one day. Count today's videos and Shorts first and
@@ -104,7 +105,7 @@ public at `publish_at`.
 
 ## 5. Upload (youtube-upload)
 
-- The workflow runs daily at 08:30 UTC and drains the queue of staged drafts, oldest first. When a daily limit is
+- The workflow runs daily at 08:07 and 12:37 UTC (15:07 and 19:37 VN; crons in `youtube-upload.yml`) and drains the queue of staged drafts, oldest first. When a daily limit is
   used up it stops, lists what is left, and ends green; the next day continues.
 - GitHub may start the cron late or not at all (lab-to-prod#32). If today's batch is still staged in the morning,
   dispatch it through lab-to-prod's helper (skill `ship` §7), from `projects/lab-to-prod`:
