@@ -36,6 +36,11 @@ def workspace_root(folder: str) -> str:
     return path[:min(cuts)] if cuts else path
 
 
+def today_vn(now: dt.datetime | None = None) -> dt.date:
+    """The date in Vietnam at `now` (aware; default: the clock)."""
+    return (now or dt.datetime.now(dt.timezone.utc)).astimezone(VN_TZ).date()
+
+
 def title_from(header: str, today: dt.date, desktop: bool):
     """The session title for a list header dated today, else None."""
     match = HEADER_RE.match(header)
@@ -55,12 +60,12 @@ def main() -> None:
     if not isinstance(folder, str) or not folder:
         return
     try:
-        with open(os.path.join(workspace_root(folder), LIST_REL), encoding="utf-8-sig") as fh:
-            header = fh.readline(500)
+        with open(os.path.join(workspace_root(folder), LIST_REL), "rb") as fh:
+            header = fh.readline(500).decode("utf-8-sig", "replace")  # bytes: a bad byte on a later line is harmless
     except (OSError, ValueError):
         return
     desktop = os.environ.get("CLAUDE_CODE_ENTRYPOINT") == "claude-desktop"
-    title = title_from(header, dt.datetime.now(VN_TZ).date(), desktop)
+    title = title_from(header, today_vn(), desktop)
     if title:
         sys.stdout.write(json.dumps({"hookSpecificOutput": {
             "hookEventName": "UserPromptSubmit", "sessionTitle": title}}) + "\n")

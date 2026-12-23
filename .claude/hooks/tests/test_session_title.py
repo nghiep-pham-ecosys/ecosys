@@ -23,7 +23,8 @@ _spec.loader.exec_module(hook)
 
 
 def day(offset: int = 0) -> str:
-    return (dt.datetime.now(hook.VN_TZ).date() + dt.timedelta(days=offset)).strftime("%d/%m/%Y")
+    vn_now = dt.datetime.now(dt.timezone.utc) + dt.timedelta(hours=7)  # not hook.VN_TZ: that is under test
+    return (vn_now.date() + dt.timedelta(days=offset)).strftime("%d/%m/%Y")
 
 
 class TitleFromTest(unittest.TestCase):
@@ -42,6 +43,14 @@ class TitleFromTest(unittest.TestCase):
                        "# Việc hôm nay · T2 02/03/2026 · S<n>", "# Việc hôm nay · T2 2/3/2026 · S9",
                        "# Việc hôm nay · S9", "Việc hôm nay · T2 02/03/2026 · S9", "## Việc · 02/03/2026 · S9"):
             self.assertIsNone(self.title(header), header)
+
+
+class TodayTest(unittest.TestCase):
+    def test_the_day_changes_at_midnight_in_vietnam(self):
+        def at(hour, minute):
+            return hook.today_vn(dt.datetime(2026, 3, 2, hour, minute, tzinfo=dt.timezone.utc))
+        self.assertEqual(at(16, 59), dt.date(2026, 3, 2))
+        self.assertEqual(at(17, 0), dt.date(2026, 3, 3))
 
 
 class SessionTitleTest(unittest.TestCase):
@@ -80,6 +89,12 @@ class SessionTitleTest(unittest.TestCase):
         self.assertTitle(f"{day()}_S9")
         self.assertTitle(f"{day()}_S9", entrypoint=None)
         self.assertTitle(f"{day()}_S9", payload={"session_title": ""})
+
+    def test_a_bad_byte_after_the_header_does_not_matter(self):
+        self.write(day())
+        with open(self.list, "ab") as fh:
+            fh.write(b"- \xff\xfe broken\n")
+        self.assertTitle(f"{day()}_S9")
 
     def test_desktop_suffix(self):
         self.write(day())
