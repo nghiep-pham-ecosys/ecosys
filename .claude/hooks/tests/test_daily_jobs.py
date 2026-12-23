@@ -48,11 +48,11 @@ AUTOMATIONS_ALL = """# Automations
 
 ## Standing daily jobs
 
-| # | name | daily-start | status |
-|---|---|---|---|
-| D1 | Acme digest | acme digest | on |
-| D2 | Widget check |  | on |
-| D3 | Old Orphan report | Orphan report | off since 2026-01-01 |
+| # | name | daily-start | owner | status |
+|---|---|---|---|---|
+| D1 | Acme digest | acme digest | pro | on |
+| D2 | Widget check |  | team | on |
+| D3 | Old Orphan report | Orphan report |  | off since 2026-01-01 |
 
 ## History
 
@@ -61,11 +61,11 @@ AUTOMATIONS_ALL = """# Automations
 | Fence job | Fence job |
 """
 
-AUTOMATIONS_MISSING = AUTOMATIONS_ALL.replace("| D2 | Widget check |  | on |",
-                                              "| D2 | Widget check |  | on |\n"
-                                              "| D4 | Example Co summary | Example Co summary | on |\n"
-                                              "| D5 | Fence job |  | on |\n"
-                                              "| D6 | Acme pause | Acme pause | paused |")
+AUTOMATIONS_MISSING = AUTOMATIONS_ALL.replace("| D2 | Widget check |  | team | on |",
+                                              "| D2 | Widget check |  | team | on |\n"
+                                              "| D4 | Example Co summary | Example Co summary | team | on |\n"
+                                              "| D5 | Fence job |  | pro | on |\n"
+                                              "| D6 | Acme pause | Acme pause |  | paused |")
 
 START = {"session_id": "t", "hook_event_name": "SessionStart", "source": "startup"}
 
@@ -162,6 +162,113 @@ class DailyJobsHookTest(unittest.TestCase):
         self.assertEqual(len(json.loads(out)["systemMessage"].splitlines()), 2)
 
 
+# Steps 1-14 with synthetic titles; the numbers are the daily-start sections that SKIPS gives to the seats.
+OWNER_SKILL = "# daily-start\n\n## 1. Morning report\n\n" + "".join(
+    f"{n}. **Acme task {n}.** Do it.\n" for n in range(1, 15)) + "\n## 3. Close of day\n\n- Score.\n"
+
+
+def owner_table(*rows):
+    head = "# Automations\n\n## Standing daily jobs\n\n| # | name | daily-start | owner | status |\n|---|---|---|---|---|\n"
+    return head + "".join(f"| {i} | {name} | {key} | {owner} | on |\n" for i, (name, key, owner) in enumerate(rows))
+
+
+class OwnerCheckTest(unittest.TestCase):
+    """One owner per standing daily job, checked against SKIPS of `just morning` (ecosys#193)."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.ws = os.path.join(self.tmp.name, "example-ws")
+        os.makedirs(os.path.join(self.ws, "skills", "daily-start"))
+        os.makedirs(os.path.join(self.ws, "private", "ops"))
+        self.skill = os.path.join(self.ws, "skills", "daily-start", "SKILL.md")
+        self.automations = os.path.join(self.ws, "private", "ops", "automations.md")
+        with open(self.skill, "w", encoding="utf-8") as fh:
+            fh.write(OWNER_SKILL)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def problems(self, text, lib=None):
+        with open(self.automations, "w", encoding="utf-8") as fh:
+            fh.write(text)
+        return _dailyjobs.owner_problems(self.automations, self.skill, lib)
+
+    def test_rows_that_match_the_skip_table_pass(self):
+        text = owner_table(("Calendar", "Acme task 1", "team"), ("Job mail", "Acme task 2", "pro"),
+                           ("API channels", "Acme task 8", "team"), ("X post and reply", "Acme task 8", "pro"),
+                           ("Page and video replies", "Acme task 9", "team"), ("Outside replies", "Acme task 9", "Pro"),
+                           ("Pack build", "Acme task 13", "team"), ("Pack posting", "Acme task 13", "pro"),
+                           ("Community drafts", "Acme task 14", "team"), ("Community posts", "Acme task 14", "pro"),
+                           ("Study check", "-", "pro"), ("Day score", "-", "team"))
+        self.assertEqual(self.problems(text), [])
+
+    def test_a_row_needs_exactly_one_owner(self):
+        text = owner_table(("Calendar", "Acme task 1", ""), ("Board", "Acme task 3", "team, pro"),
+                           ("Reminder reset", "-", "both"), ("Jobs", "Acme task 4", "team"))
+        problems = self.problems(text)
+        self.assertEqual(len(problems), 3, problems)
+        self.assertIn('"Calendar" has no owner; write exactly one of team, pro', problems[0])
+        self.assertIn('"Board" has owner "team, pro"', problems[1])
+        self.assertIn('"Reminder reset" has owner "both"', problems[2])
+
+    def test_an_owner_that_disagrees_with_skips_is_named(self):
+        text = owner_table(("Calendar", "Acme task 1", "pro"), ("Job mail", "Acme task 2", "team"),
+                           ("Video", "Acme task 11", "team"))
+        problems = self.problems(text)
+        self.assertEqual(len(problems), 2, problems)
+        self.assertIn('"Calendar" is owned by pro, but `just morning` leaves daily-start step 1 (Lịch hôm nay) to '
+                      'team', problems[0])
+        self.assertIn('"Job mail" is owned by team', problems[1])
+        self.assertIn("step 2 (Mail tuyển dụng) to pro", problems[1])
+
+    def test_a_table_without_an_owner_column_gets_one_line(self):
+        problems = self.problems("## Standing daily jobs\n\n| name | daily-start |\n|---|---|\n"
+                                 "| Calendar | Acme task 1 |\n| Job mail | Acme task 2 |\n")
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("no owner column", problems[0])
+
+    def test_unmatched_rows_and_absent_files_are_left_to_the_step_check(self):
+        self.assertEqual(self.problems(owner_table(("Orphan", "Orphan report", "pro"))), [])
+        self.assertEqual(self.problems("# Automations\n\nNo section.\n"), [])
+        os.remove(self.automations)
+        self.assertEqual(_dailyjobs.owner_problems(self.automations, self.skill), [])
+
+    def test_a_bad_skip_table_is_reported(self):
+        real = _dailyjobs.load_skips()
+
+        class Lib:
+            SECTIONS = real.SECTIONS
+            seat_state = staticmethod(real.seat_state)
+
+            @staticmethod
+            def skip_problems():
+                return ["section 3 (Board) is not printed on exactly one seat"]
+
+        problems = self.problems(owner_table(("Board", "Acme task 3", "team")), lib=Lib)
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("SKIPS in tools/session/_morninglib.py: section 3 (Board)", problems[0])
+
+    def test_the_real_skip_table_is_sound(self):
+        self.assertEqual(_dailyjobs.load_skips().skip_problems(), [])
+
+    def test_dash_rows_need_no_step(self):
+        text = owner_table(("Study check", "-", "pro"))
+        with open(self.automations, "w", encoding="utf-8") as fh:
+            fh.write(text)
+        self.assertEqual(_dailyjobs.missing_steps(self.automations, self.skill), [])
+
+    def test_hook_prints_one_line_per_owner_problem(self):
+        with open(self.automations, "w", encoding="utf-8") as fh:
+            fh.write(owner_table(("Calendar", "Acme task 1", "pro"), ("Job mail", "Acme task 2", "pro")))
+        code, err, out = run_clean("session-start-check.py", {**START, "cwd": self.ws},
+                                   env_extra={"CLAUDE_PROJECT_DIR": self.ws})
+        self.assertEqual(code, 0, err)
+        lines = json.loads(out)["systemMessage"].splitlines()
+        self.assertEqual(len(lines), 1, lines)
+        self.assertTrue(lines[0].startswith('session-start-check: standing daily job "Calendar" is owned by pro'))
+        self.assertIn("ecosys#193", lines[0])
+
+
 class DailyJobsParseTest(unittest.TestCase):
     def test_jobs_come_only_from_the_standing_section(self):
         self.assertEqual(_dailyjobs.parse_jobs(AUTOMATIONS_ALL),
@@ -195,6 +302,16 @@ class DailyJobsParseTest(unittest.TestCase):
         self.assertNotIn("new paragraph", steps[0])
         self.assertNotIn("heading after step", steps[1])
         self.assertNotIn("a list item", steps[1])
+
+    def test_numbered_steps_keep_their_numbers(self):
+        steps = _dailyjobs.parse_numbered_steps("1. **One.** A\n12a) **Twelve.** B\n- c\n")
+        self.assertEqual(steps, [(1, "one. a"), (12, "twelve. b")])
+
+    def test_owner_cell_is_read(self):
+        self.assertEqual(_dailyjobs.parse_rows(AUTOMATIONS_ALL),
+                         [("Acme digest", "acme digest", "pro"), ("Widget check", "Widget check", "team")])
+        self.assertEqual(_dailyjobs.parse_rows("## Standing daily jobs\n\n| name |\n|---|\n| Acme |\n"),
+                         [("Acme", "Acme", None)])
 
     def test_steps_keep_continuations_and_skip_fences(self):
         steps = _dailyjobs.parse_steps(SKILL)

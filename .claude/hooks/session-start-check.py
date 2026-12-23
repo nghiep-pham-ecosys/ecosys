@@ -10,7 +10,9 @@ and the desktop-app worktree hook block each other.
 It also warns, one line per job, when a standing daily job in the workspace's
 `private/ops/automations.md` has no numbered step in `skills/daily-start/SKILL.md`
 (ecosys#150; the format rule is in `_dailyjobs.py` and the README). A missing
-automations file is skipped quietly; a file without the section gets one line.
+automations file is skipped quietly; a file without the section gets one line. It also checks the owner column of
+that table against SKIPS of `just morning` (ecosys#193, `_dailyjobs.owner_problems`): one line per row without
+exactly one owner (`team` or `pro`) or whose step the skip table leaves to the other seat.
 
 It also checks the study coverage (ecosys#167). In the workspace's `private/ops/learn` folder it runs
 `check_sohoc.py --days 2` and `check_listening.py --through <tomorrow>` (the date in Asia/Ho_Chi_Minh), 20 s each,
@@ -76,10 +78,13 @@ def daily_job_notes(project: str) -> list[str]:
         return [f"{NAME}: private/ops/automations.md has no table under a \"Standing daily jobs\" heading, so the "
                 f"daily-start step check found no jobs. Restore the heading and its table (format: "
                 f".claude/hooks/README.md, session-start-check)."]
-    return [f"{NAME}: standing daily job \"{name}\" (private/ops/automations.md) has no numbered step in "
-            f"skills/daily-start/SKILL.md that contains \"{key}\". Add the step now (lesson: Make every standing "
-            f"daily job a numbered step of the morning ritual)."
-            for name, key in missing]
+    notes = [f"{NAME}: standing daily job \"{name}\" (private/ops/automations.md) has no numbered step in "
+             f"skills/daily-start/SKILL.md that contains \"{key}\". Add the step now (lesson: Make every standing "
+             f"daily job a numbered step of the morning ritual)."
+             for name, key in missing]
+    notes += [f"{NAME}: {problem} (private/ops/automations.md, one owner per daily job, ecosys#193)."
+              for problem in _dailyjobs.owner_problems(automations, skill)]
+    return notes
 
 
 def workspace_root(project: str) -> str:

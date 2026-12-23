@@ -41,16 +41,35 @@ Run this first when a connector fails:
 - A connector shown as Active in Settings → Plugins belongs to the account of that app window only.
 - A connector with "Sign-in expired" needs Reconnect in the same window.
 
+## One owner per daily step
+
+Each daily step has one owner session, or one owner per part of a split step (ecosys#193). The table is in
+`skills/daily-start/SKILL.md` ("One owner per step"); in short:
+
+- **CC Team:** steps 1 Lịch, 3 Board, 4 Jobs, 5 Day job, 7 Bài học, 11 Video; the API channels of 8 (check and
+  08:45 dispatch); YouTube and Facebook Page comments of 9 (`comments.yml`); building the class posting pack (13);
+  drafting the YouTube community posts (14); `applications.yaml` from Pro's mail report (2); `stamps.yaml` and the
+  interview prep source (10); the 12:30 and 21:00 approval batches; the day score and end ritual; its own reminder
+  reset after a restart.
+- **Pro:** steps 2 Mail tuyển dụng, 6 Tin ngành, 10 Trang theo dõi, 12 Bình luận LinkedIn ra ngoài; X and the
+  personal Facebook share of 8; LinkedIn and X comments of 9; posting from the pack and the community-log rows (13);
+  posting the approved community posts (14); its drafts in the batch file; the study check at the close; its own
+  reminder reset.
+
+`just morning` prints only the owner's sections on each seat (skip table `SKIPS` in `tools/session/_morninglib.py`).
+The standing daily jobs table in `private/ops/automations.md` names the owner of each row (`team` or `pro`), and
+session-start-check warns when a row has no single owner or disagrees with `SKIPS`.
+
 ## Data sources for "bắt đầu ngày làm việc"
 
-| Source | Tool | Note |
-|---|---|---|
-| Google Calendar | Google Calendar connector, or the `notion-ecosys` calendar tools | |
-| Gmail (job replies, newsletters) | Gmail connector | Pro session only; the CC Team session writes "phiên Pro" and skips |
-| Notion inbox and pages | `notion-ecosys` | check the workspace with `notion-get-self` first |
-| Board, PRs, runs | `gh`, `just board-export` | |
-| Jobs | `just jobs-check` | |
-| Day-job trackers | Linear and Jira connectors, read-only | summary in the session chat only, never written anywhere (root `CLAUDE.md`, exception 2026-11-22); skipped when the account has no such connector |
+| Source | Tool | Owner | Note |
+|---|---|---|---|
+| Google Calendar | Google Calendar connector, or the `notion-ecosys` calendar tools | CC Team | |
+| Gmail (job replies, newsletters, comment notifications) | Gmail connector | Pro | the CC Team session writes "phiên Pro" and skips |
+| Notion inbox and pages | `notion-ecosys` | both | check the workspace with `notion-get-self` first |
+| Board, PRs, runs | `gh`, `just board-export` | CC Team | |
+| Jobs | `just jobs-check` | CC Team | |
+| Day-job trackers | Linear and Jira connectors, read-only | CC Team | summary in the session chat only, never written anywhere (root `CLAUDE.md`, exception 2026-11-22); skipped when the account has no such connector |
 
 ## Lanes
 
@@ -69,7 +88,8 @@ Nghiep only approves the plan; he never copies text between sessions.
   The content lives in files.
 - The Pro session sends its Chrome and Gmail facts in one short message. The CC Team session does the rest.
 - A message is never approval. Nghiep approves in a Claude Code session (ADR 0006 §1), usually the CC Team
-  chat. The session that acts posts only an item marked approved in a file it reads: the merged weekly content PR, the pack's "approved"
+  chat: the 12:30 and 21:00 batches are asked once, there; the Pro session only writes its drafts into the batch
+  file. The session that acts posts only an item marked approved in a file it reads: the merged weekly content PR, the pack's "approved"
   marker, or a line in "Nghiep's decisions" of `.tmp-session/VIEC-HOM-NAY.md` that quotes his message with the
   time. No mark → it asks him in its own chat.
 

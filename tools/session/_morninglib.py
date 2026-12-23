@@ -3,7 +3,8 @@
 `tools/session/morning` runs every local fact source of the morning report in parallel, prints at most
 MAX_LINES short Vietnamese lines (each names its source) and writes the full detail to
 `.tmp-session/morning-<date>.md` at the workspace root. It decides the seat (Team or Pro) and the weekend skips
-itself from SKIPS, the one table of what each seat and day leaves out. It never calls a connector (calendar, day-job
+itself from SKIPS, the one table of what each seat and day leaves out (one owner per section, ecosys#193; on the Pro
+seat no local source runs today, they all belong to CC Team sections). It never calls a connector (calendar, day-job
 trackers, Gmail) and never writes day-job data: it prints one `kết nối:` line that names what the session still calls.
 
 Every source is optional. A missing tool or file, a timeout or a crash gives one `n/a` line, never a crash of the
@@ -43,15 +44,25 @@ SECTIONS = {
     12: "Bình luận LinkedIn ra ngoài", 13: "Cộng đồng lớp học", 14: "Bài cộng đồng YouTube",
 }
 
-# The skip table (skills/daily-start: "Team seat fast path" and the Saturday/Sunday rule). One place, read by
-# plan() and the seat and weekend lines.
+# The skip table (skills/daily-start: "One owner per step" and the Saturday/Sunday rule; ecosys#193). One place,
+# read by plan(), the seat and weekend lines and the owner check of session-start-check (.claude/hooks/_dailyjobs.py).
+# A seat row: `sections` = the sections it leaves whole to the other seat; `parts` = the split sections, each with
+# the label of the part it leaves to the other seat (so the other seat's row labels this seat's part); `label` = the
+# other session. Every section is printed on exactly one seat, or split with a part label on both (skip_problems).
+SEATS = ("team", "pro")
 SKIPS = {
-    "team": {"sections": (2, 6, 9, 10, 12, 13, 14), "parts": {8: "X + FB cá nhân"}, "label": "phiên Pro"},
+    "team": {"sections": (2, 6, 10, 12),
+             "parts": {8: "X + FB cá nhân", 9: "LinkedIn + X", 13: "đăng gói", 14: "đăng bài"},
+             "label": "phiên Pro"},
+    "pro": {"sections": (1, 3, 4, 5, 7, 11),
+            "parts": {8: "kênh API", 9: "YouTube + FB Page", 13: "dựng gói", 14: "soạn bài"},
+            "label": "CC Team"},
     "weekend": {"sections": (2, 5, 6, 8, 9, 12), "label": "bỏ T7/CN"},
 }
 
-# Sections the session still gathers through a connector, and through Claude in Chrome (Pro seat only).
-CONNECTORS = {1: "lịch", 2: "Gmail", 5: "day-job", 6: "Gmail", 9: "Gmail"}
+# Sections the session still gathers through a connector: (name, the seat whose part needs it in a split section,
+# None = the whole section). Then the Chrome steps (Pro seat only; its parts of the split sections are the Chrome ones).
+CONNECTORS = {1: ("lịch", None), 2: ("Gmail", None), 5: ("day-job", None), 6: ("Gmail", None), 9: ("Gmail", "pro")}
 CHROME = (8, 9, 12, 13, 14)
 # Steps the session runs itself after the gather, in the order it runs them (page rebuild first, then comments,
 # then the upload check); section 9 is also a connector and a Chrome step.
@@ -123,16 +134,64 @@ def detect_seat(cmd: list[str], env: dict | None = None, timeout: float = 15) ->
     return ("team" if kind == "team" else "pro"), "claude auth status"
 
 
+def other_seat(seat: str) -> str:
+    return "pro" if seat == "team" else "team"
+
+
+def seat_state(seat: str, n: int, skips: dict | None = None) -> str:
+    """State of section n on a seat, weekend aside: "run" (whole), "part" (this seat's part of a split section) or
+    the other seat's name (left to it)."""
+    row = (SKIPS if skips is None else skips).get(seat) or {}
+    if n in row.get("sections", ()):
+        return other_seat(seat)
+    if n in (row.get("parts") or {}):
+        return "part"
+    return "run"
+
+
+def skip_problems(skips: dict | None = None) -> list[str]:
+    """One line per section the seat rows of the skip table do not give to exactly one seat (or split with a part
+    label on both seats), and per row entry that names no section of SECTIONS. Empty = the table is sound."""
+    skips = SKIPS if skips is None else skips
+    problems = []
+    for seat in SEATS:
+        row = skips.get(seat) or {}
+        for n in [*row.get("sections", ()), *(row.get("parts") or {})]:
+            if n not in SECTIONS:
+                problems.append(f"SKIPS[{seat!r}] names section {n}, which is not a section of daily-start §1")
+        both = set(row.get("sections", ())) & set(row.get("parts") or {})
+        for n in sorted(both):
+            problems.append(f"SKIPS[{seat!r}] both skips and splits section {n}")
+    for n, name in SECTIONS.items():
+        states = {seat: seat_state(seat, n, skips) for seat in SEATS}
+        if all(st == "part" for st in states.values()):
+            if all(str((skips.get(seat) or {}).get("parts", {}).get(n) or "").strip() for seat in SEATS):
+                continue
+            problems.append(f"section {n} ({name}) is split but a seat has no part label")
+            continue
+        runs = [seat for seat, st in states.items() if st == "run"]
+        if len(runs) == 1 and states[other_seat(runs[0])] == runs[0]:
+            continue
+        shown = ", ".join(f"{seat} {st}" for seat, st in states.items())
+        problems.append(f"section {n} ({name}) is not printed on exactly one seat ({shown}); "
+                        f"give it to one seat or split it with a part label on both")
+    return problems
+
+
 def plan(seat: str, day: dt.date) -> dict[int, str]:
-    """State of every section: "run", "pro" (left to the Pro session) or "weekend" (skipped on Sat/Sun)."""
-    out = {n: "run" for n in SECTIONS}
-    if seat == "team":
-        for n in SKIPS["team"]["sections"]:
-            out[n] = "pro"
+    """State of every section: "run", "part" (this seat's part of a split section), "pro" or "team" (left to that
+    seat) or "weekend" (skipped on Sat/Sun). Weekend skips win over the seat skips."""
+    out = {n: seat_state(seat, n) for n in SECTIONS}
     if day.weekday() >= 5:
         for n in SKIPS["weekend"]["sections"]:
             out[n] = "weekend"
     return out
+
+
+def does(states: dict[int, str], seat: str, n: int, part: str | None = None) -> bool:
+    """True when the seat does section n: the whole section, or its part of a split one. `part` names the seat
+    whose part a step belongs to (None: either part)."""
+    return states[n] == "run" or (states[n] == "part" and part in (None, seat))
 
 
 def _numbers(nums) -> str:
@@ -140,15 +199,16 @@ def _numbers(nums) -> str:
 
 
 def skip_lines(seat: str, day: dt.date) -> list[str]:
-    """The seat line (Team) and the weekend line, from SKIPS."""
+    """The seat line (what this seat leaves to the other session) and the weekend line, from SKIPS."""
     states = plan(seat, day)
+    row = SKIPS.get(seat) or {}
     lines = []
-    if seat == "team":
-        pro = [n for n in SKIPS["team"]["sections"] if states[n] == "pro"]
-        parts = [f"{what} của mục {n}" for n, what in SKIPS["team"]["parts"].items() if states[n] == "run"]
-        body = ", ".join(x for x in [(f"mục {_numbers(pro)}" if pro else ""), *parts] if x)
-        if body:
-            lines.append(f"Ghế Team: {body} = {SKIPS['team']['label']} (daily-start, Team seat fast path)")
+    whole = [n for n in row.get("sections", ()) if states[n] == other_seat(seat)]
+    parts = [f"{what} của mục {n}" for n, what in sorted((row.get("parts") or {}).items()) if states[n] == "part"]
+    body = ", ".join(x for x in [(f"mục {_numbers(whole)}" if whole else ""), *parts] if x)
+    if body:
+        name = "Team" if seat == "team" else "Pro"
+        lines.append(f"Ghế {name}: {body} = {row['label']} (daily-start, một chủ mỗi mục)")
     if day.weekday() >= 5:
         lines.append(f"T7/CN: bỏ mục {_numbers(SKIPS['weekend']['sections'])} "
                      f"(daily-start §1)")
@@ -159,8 +219,9 @@ def connector_line(seat: str, day: dt.date) -> str:
     states = plan(seat, day)
     names: list[str] = []
     for n in sorted(CONNECTORS):
-        if states[n] == "run" and CONNECTORS[n] not in names:
-            names.append(CONNECTORS[n])
+        name, part = CONNECTORS[n]
+        if does(states, seat, n, part) and name not in names:
+            names.append(name)
     return f"kết nối: {', '.join(names)} → gọi song song trong phiên" if names else "kết nối: không cần hôm nay"
 
 
@@ -169,14 +230,14 @@ def chrome_line(seat: str, day: dt.date) -> str | None:
     if seat != "pro":
         return None
     states = plan(seat, day)
-    left = [n for n in CHROME if states[n] == "run"]
+    left = [n for n in CHROME if does(states, seat, n, "pro")]
     return f"Chrome: mục {_numbers(left)} → làm trong phiên (chrome-recipes)" if left else None
 
 
 def session_line(seat: str, day: dt.date) -> str | None:
     """The section steps the session still runs after the gather, for the sections this seat and day run."""
     states = plan(seat, day)
-    left = [f"{what} (mục {n})" for n, what in SESSION_STEPS if states[n] == "run"]
+    left = [f"{what} (mục {n})" for n, what in SESSION_STEPS if does(states, seat, n)]
     return f"phiên: {', '.join(left)}" if left else None
 
 
@@ -585,8 +646,9 @@ def src_posts(ctx: Context, timeout: float) -> Section:
     total = re.search(r"(\d+) post\(s\) due", res.out)
     head = f"{total.group(1)} bài {days} ngày" if total else "?"
     line = f"{label}: {head}, thiếu {len(gaps)} kênh" + (f": {', '.join(gaps[:5])}" if gaps else "")
-    if ctx.seat == "team" and plan(ctx.seat, ctx.today)[8] == "run":
-        line += f"; {SKIPS['team']['parts'][8]} = {SKIPS['team']['label']}"
+    if plan(ctx.seat, ctx.today)[8] == "part":
+        row = SKIPS[ctx.seat]
+        line += f"; {row['parts'][8]} = {row['label']}"
     return Section("posts", 8, f"{line} ({source})", fence(res.text), source)
 
 
@@ -621,20 +683,23 @@ TIMEOUTS = {"ws": 60, "merged": 30, "board": 45, "jobs": 30, "deadlines": 30, "s
 
 
 def gather(ctx: Context, timeouts: dict | None = None) -> list[Section]:
-    """Run every source that today's plan needs, in parallel; the order of the result is the report order."""
+    """Run every source that today's plan gives this seat, in parallel; the order of the result is the report order.
+    Each source belongs to a section (and, in a split section, to one seat's part); "hạn gần" goes with section 7
+    (the learn deadlines). The Pro seat owns no local source today, so its gather may be empty."""
     t = {**TIMEOUTS, **(timeouts or {})}
     states = plan(ctx.seat, ctx.today)
-    jobs = [("sessions", lambda: src_sessions(ctx)),
-            ("ws", lambda: src_ws(ctx, t["ws"])),
-            ("merged", lambda: src_merged(ctx, t["merged"])),
-            ("board", lambda: src_board(ctx, t["board"])),
-            ("jobs", lambda: src_jobs(ctx, t["jobs"])),
-            ("deadlines", lambda: src_deadlines(ctx, t["deadlines"])),
-            ("study", lambda: src_study(ctx, t["study"]))]
-    if states[8] == "run":
-        jobs.append(("posts", lambda: src_posts(ctx, t["posts"])))
-    if states[11] == "run":
-        jobs.append(("video", lambda: src_video(ctx, t["video"])))
+    sources = [("sessions", 1, None, lambda: src_sessions(ctx)),
+               ("ws", 3, None, lambda: src_ws(ctx, t["ws"])),
+               ("merged", 3, None, lambda: src_merged(ctx, t["merged"])),
+               ("board", 3, None, lambda: src_board(ctx, t["board"])),
+               ("jobs", 4, None, lambda: src_jobs(ctx, t["jobs"])),
+               ("deadlines", 7, None, lambda: src_deadlines(ctx, t["deadlines"])),
+               ("study", 7, None, lambda: src_study(ctx, t["study"])),
+               ("posts", 8, "team", lambda: src_posts(ctx, t["posts"])),
+               ("video", 11, None, lambda: src_video(ctx, t["video"]))]
+    jobs = [(key, fn) for key, n, part, fn in sources if does(states, ctx.seat, n, part)]
+    if not jobs:
+        return []
     with cf.ThreadPoolExecutor(len(jobs)) as pool:
         futures = [(key, pool.submit(fn)) for key, fn in jobs]
         out = []
@@ -679,8 +744,16 @@ def render_block(ctx: Context, sections: list[Section], summary: list[str], elap
            f"# Gom sáng {WEEKDAY_VI[ctx.today.weekday()]} {ctx.today:%d/%m/%Y} (just morning, {elapsed:.0f} s)",
            "", "## Tóm tắt", "", "~~~~text", *summary, "~~~~", ""]
     states = plan(ctx.seat, ctx.today)
-    left = [f"{n}. {SECTIONS[n]}: {'phiên Pro' if st == 'pro' else 'bỏ T7/CN'}"
-            for n, st in states.items() if st != "run"]
+    row, other = SKIPS.get(ctx.seat) or {}, SKIPS.get(other_seat(ctx.seat)) or {}
+    left = []
+    for n, st in states.items():
+        if st == "weekend":
+            left.append(f"{n}. {SECTIONS[n]}: {SKIPS['weekend']['label']}")
+        elif st == "part":
+            left.append(f"{n}. {SECTIONS[n]}: {row['parts'][n]} = {row['label']}; "
+                        f"ghế này: {other.get('parts', {}).get(n, '?')}")
+        elif st != "run":
+            left.append(f"{n}. {SECTIONS[n]}: {row.get('label', st)}")
     if left:
         out += ["## Mục không gom", "", *[f"- {x}" for x in left], ""]
     for s in sections:

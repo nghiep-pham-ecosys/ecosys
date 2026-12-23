@@ -6,8 +6,8 @@ Usage:
 
 Prints at most 15 lines (Vietnamese labels, each with its source) and writes the full detail to
 <root>/.tmp-session/morning-<date>.md, between morning:begin and morning:end markers; text outside the markers is
-kept. The seat comes from `claude auth status` (subscriptionType team = Team seat, else Pro); the Team seat and
-Saturday/Sunday skips come from the SKIPS table in _morninglib.py. Sources (each optional, with a timeout; a missing
+kept. The seat comes from `claude auth status` (subscriptionType team = Team seat, else Pro); each seat prints only
+the sections it owns, and the seat and Saturday/Sunday skips come from the SKIPS table in _morninglib.py (ecosys#193). Sources (each optional, with a timeout; a missing
 tool or file prints one n/a line): tools/ws/status --ci, gh search prs (merged since yesterday), tools/board/export
 --stdout, tools/jobs/check --section closures|followups|prep, private/ops/learn/deadlines.py --days 14,
 check_sohoc.py --days 2 and check_listening.py --through <tomorrow>, lab-to-prod tools/post_status.py --days
