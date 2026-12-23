@@ -10,6 +10,15 @@ Python 3.12, stdlib only. Executables have no extension; their logic lives in a 
 | `just day` | `daylist` | Append one line to a block of the day's list under a file lock; the only way to write the list |
 | `just slots` | `slots` | Today's fixed time slots per session, so a restarted session sets its reminders again; writes nothing |
 
+## The seat of `just morning` and `just slots`
+
+`detect_seat` of `_morninglib.py` decides for both tools, first match wins. The header names the source in brackets:
+
+1. `--seat`.
+2. `CLAUDE_CODE_ENTRYPOINT=claude-desktop`: the Pro seat. `claude auth status` is not called, because it answers for
+   the CLI login of the machine, not for the Desktop session (ecosys#207).
+3. Any other entrypoint: `claude auth status`, `subscriptionType` `team` = Team seat, anything else or an error = Pro.
+
 ## `just day`: write the day's list
 
 `.tmp-session/VIEC-HOM-NAY.md` is shared by the CC Team session and the Pro session. Once the list exists, every
@@ -41,7 +50,7 @@ Scheduled prompts are lost when a session restarts. Run `just slots` once and se
 ahead. It reads the plan files, so the session does not.
 
 ```
-just slots                     # the seat from `claude auth status`; one line per slot, sorted by time
+just slots                     # the seat of this session; one line per slot, sorted by time
 just slots --seat all          # both sessions
 just slots --cron              # `minute hour day month *  prompt`, one line per slot still ahead
 just slots --date 2026-03-04   # another day

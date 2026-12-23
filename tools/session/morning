@@ -6,7 +6,8 @@ Usage:
 
 Prints at most 15 lines (Vietnamese labels, each with its source) and writes the full detail to
 <root>/.tmp-session/morning-<date>.md, between morning:begin and morning:end markers; text outside the markers is
-kept. The seat comes from `claude auth status` (subscriptionType team = Team seat, else Pro); each seat prints only
+kept. The seat: --seat, else Pro in a Claude Desktop session (CLAUDE_CODE_ENTRYPOINT=claude-desktop), else `claude auth
+status` (subscriptionType team = Team seat, else Pro); the header names which one decided. Each seat prints only
 the sections it owns, and the seat and Saturday/Sunday skips come from the SKIPS table in _morninglib.py (ecosys#193). Sources (each optional, with a timeout; a missing
 tool or file prints one n/a line): tools/ws/status --ci, gh search prs (merged since yesterday), tools/board/export
 --stdout, tools/jobs/check --section closures|followups|prep, private/ops/learn/deadlines.py --days 14,
@@ -52,7 +53,7 @@ def _iso_time(text: str) -> dt.datetime:
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="tools/session/morning", description=__doc__.splitlines()[0])
     ap.add_argument("--fresh", action="store_true", help="gather again even when the file is less than 4 h old")
-    ap.add_argument("--seat", choices=("team", "pro"), help="skip `claude auth status` and use this seat")
+    ap.add_argument("--seat", choices=("team", "pro"), help="use this seat and skip the seat check")
     ap.add_argument("--today", type=_iso_day, help="report date (default: today in Asia/Ho_Chi_Minh)")
     ap.add_argument("--root", type=Path, help="workspace root (default: the workspace of this checkout)")
     ap.add_argument("--now", type=_iso_time, help=argparse.SUPPRESS)  # tests: the clock for the 4 h reuse

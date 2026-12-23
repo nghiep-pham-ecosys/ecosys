@@ -117,9 +117,11 @@ def make_workspace(base: Path, *, config: bool = True) -> tuple[Path, Path]:
     return root, work
 
 
-def run_cli(*args: str, root: Path, work: Path, now: str = "2026-03-04T12:30:00+07:00") -> str:
+def run_cli(*args: str, root: Path, work: Path, now: str = "2026-03-04T12:30:00+07:00",
+            entrypoint: str = "cli") -> str:
     res = subprocess.run([sys.executable, str(SLOTS), "--root", str(root), "--work-dir", str(work), "--now", now,
-                          *args], capture_output=True, text=True, timeout=60)
+                          *args], capture_output=True, text=True, timeout=60,
+                         env={**os.environ, ml.ENTRYPOINT_VAR: entrypoint})
     if res.returncode != 0:
         raise AssertionError(res.stderr)
     return res.stdout
@@ -265,9 +267,17 @@ class Units(unittest.TestCase):
 
 
 class Cli(Base):
+    def claude_stub(self, kind: str) -> tuple[Path, Path]:
+        """A claude command that logs its arguments and answers with one subscriptionType."""
+        log = self.base / "claude.log"
+        stub = write(self.base / "bin" / "claude", f"#!/bin/sh\necho \"$*\" >> '{log}'\n"
+                                                   f"echo '{{\"subscriptionType\": \"{kind}\"}}'\n")
+        os.chmod(stub, 0o755)
+        return stub, log
+
     def test_lines_are_sorted_and_past_slots_marked(self):
         out = run_cli("--seat", "team", root=self.root, work=self.work).splitlines()
-        self.assertTrue(out[0].startswith("Mốc giờ T4 04/03/2026 · ghế team · lúc 12:30 · "))
+        self.assertTrue(out[0].startswith("Mốc giờ T4 04/03/2026 · ghế team (--seat) · lúc 12:30 · "))
         body = [line for line in out[1:] if line[:2].isdigit()]
         self.assertEqual(body, sorted(body))
         self.assertTrue(all(" team " in line for line in body))
@@ -286,11 +296,25 @@ class Cli(Base):
                          [["15", "15", "4", "3"], ["15", "18", "4", "3"], ["0", "21", "4", "3"]])
 
     def test_seat_from_claude_auth_status(self):
-        stub = write(self.base / "bin" / "claude", "#!/bin/sh\necho '{\"subscriptionType\": \"team\"}'\n")
-        os.chmod(stub, 0o755)
+        stub, log = self.claude_stub("team")
         out = run_cli("--claude", str(stub), root=self.root, work=self.work)
-        self.assertIn("ghế team ·", out.splitlines()[0])
+        self.assertIn("ghế team (claude auth status) ·", out.splitlines()[0])
         self.assertNotIn("  pro  ", out)
+        self.assertEqual(log.read_text(encoding="utf-8"), "auth status\n")
+
+    def test_desktop_entrypoint_is_pro_without_auth_status(self):
+        stub, log = self.claude_stub("team")  # the CLI login is the Team seat
+        out = run_cli("--claude", str(stub), root=self.root, work=self.work, entrypoint="claude-desktop")
+        self.assertIn("ghế pro (CLAUDE_CODE_ENTRYPOINT=claude-desktop) ·", out.splitlines()[0])
+        self.assertNotIn("  team  ", out)
+        self.assertFalse(log.exists())
+
+    def test_seat_flag_wins_over_the_desktop_entrypoint(self):
+        stub, log = self.claude_stub("pro")
+        out = run_cli("--seat", "team", "--claude", str(stub), root=self.root, work=self.work,
+                      entrypoint="claude-desktop")
+        self.assertIn("ghế team (--seat) ·", out.splitlines()[0])
+        self.assertFalse(log.exists())
 
     def test_bad_date_exits_2(self):
         res = subprocess.run([sys.executable, str(SLOTS), "--date", "04/03"], capture_output=True, text=True,

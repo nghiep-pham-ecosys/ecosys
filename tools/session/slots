@@ -15,7 +15,8 @@ schedule under private/ops, the `schedules:` list of private/ops/plan/slots.yaml
 lab-to-prod (post_time, post front matter, x-schedule.md, the youtube-upload cron lines), the motion-studio work dir
 (publish_at of staged and uploaded videos; default $MOTION_STUDIO_WORK_DIR, else ~/.cache/nghiep-motion-studio/work)
 and the fixed rules of the daily-start skill (08:45 API-channel check, 12:30 and 21:00 approval batches).
-The seat defaults to `claude auth status` (subscriptionType team = Team seat, else Pro), as in `just morning`.
+The seat: --seat, else Pro in a Claude Desktop session (CLAUDE_CODE_ENTRYPOINT=claude-desktop), else `claude auth
+status` (subscriptionType team = Team seat, else Pro), as in `just morning`; the header names which one decided.
 The root defaults to the workspace that holds this checkout (a lane worktree resolves to its workspace root).
 Exit codes: 0 ok (n/a lines included), 2 bad arguments.
 """
@@ -52,7 +53,7 @@ def _iso_time(text: str) -> dt.datetime:
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="tools/session/slots", description=__doc__.splitlines()[0])
-    ap.add_argument("--seat", choices=("team", "pro", "all"), help="seat to show (default: `claude auth status`)")
+    ap.add_argument("--seat", choices=("team", "pro", "all"), help="seat to show (default: the seat of this session)")
     ap.add_argument("--date", type=_iso_day, help="day (default: today in Asia/Ho_Chi_Minh)")
     ap.add_argument("--cron", action="store_true", help="one reminder line per slot still ahead")
     ap.add_argument("--schedule", action="append", default=[], type=Path, help="extra posting schedule table")
@@ -67,15 +68,14 @@ def main(argv: list[str] | None = None) -> int:
     root = (args.root or ml.workspace_root(CHECKOUT)).resolve()
     work_dir = args.work_dir or Path(os.environ.get(sl.WORK_DIR_ENV) or sl.DEFAULT_WORK_DIR)
     if args.seat:
-        seat, note = args.seat, ""
+        seat, seat_source = args.seat, "--seat"
     else:
-        seat, note = ml.detect_seat([args.claude, "auth", "status"], ml.clean_env())
-        note = "" if note == "claude auth status" else note
+        seat, seat_source = ml.detect_seat([args.claude, "auth", "status"], ml.clean_env())
 
     ctx = sl.Context(root=root, day=day, now=now, work_dir=work_dir, schedules=tuple(args.schedule))
     slots, na, dropped = sl.collect(ctx)
     slots = sl.pick(slots, seat)
-    lines = sl.cron_lines(ctx, slots, na) if args.cron else sl.render(ctx, slots, na, dropped, seat, note)
+    lines = sl.cron_lines(ctx, slots, na) if args.cron else sl.render(ctx, slots, na, dropped, seat, seat_source)
     print("\n".join(lines))
     return 0
 

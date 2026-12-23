@@ -425,10 +425,10 @@ def pick(slots: list[Slot], seat: str) -> list[Slot]:
     return [s for s in slots if seat == "all" or s.owner == seat]
 
 
-def render(ctx: Context, slots: list[Slot], na: list[str], dropped: int, seat: str, seat_note: str = "") -> list[str]:
+def render(ctx: Context, slots: list[Slot], na: list[str], dropped: int, seat: str, seat_source: str = "") -> list[str]:
     ahead = [s for s in slots if s.when > ctx.now]
     wd = ml.WEEKDAY_VI[ctx.day.weekday()]
-    note = f" ({seat_note})" if seat_note else ""
+    note = f" ({seat_source})" if seat_source else ""
     lines = [f"Mốc giờ {wd} {ctx.day:%d/%m/%Y} · ghế {seat}{note} · lúc {ctx.now.astimezone(VN_TZ):%H:%M} · "
              f"{len(slots)} mốc, còn {len(ahead)}"]
     for s in slots:

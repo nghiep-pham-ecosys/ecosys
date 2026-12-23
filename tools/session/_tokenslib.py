@@ -22,7 +22,7 @@ import json
 import os
 from pathlib import Path
 
-from _morninglib import VN_TZ, workspace_root  # stdlib-only sibling
+from _morninglib import DESKTOP_ENTRYPOINTS, VN_TZ, workspace_root  # stdlib-only sibling
 
 SYNTHETIC_MODEL = "<synthetic>"
 # Reads over the Windows mount (/mnt/c, 9p) are about 6x faster with a large buffer than with the 8 KiB default.
@@ -105,7 +105,7 @@ def parse_ts(text: str | None) -> dt.datetime | None:
 # Seat of a reply: the record's `entrypoint` says which client wrote it. Claude Desktop also writes its transcripts
 # into the WSL folder, so the folder alone cannot tell the seat. Any other entrypoint (cli, sdk-cli, claude-vscode)
 # runs on the WSL login, the Team seat. A record without an entrypoint takes the seat of the folder it was found in.
-DESKTOP_ENTRYPOINTS = frozenset({"claude-desktop"})
+# DESKTOP_ENTRYPOINTS lives in _morninglib, which decides the seat of the running session from the same value.
 
 
 def seat_of(entrypoint: object, folder_seat: str) -> str:

@@ -36,6 +36,10 @@ WT_MARKERS = (os.path.join(".tmp-session", "wt"), os.path.join(".claude", "workt
 TOKEN_VARS = ("GH_TOKEN", "GITHUB_TOKEN")
 BEGIN = "<!-- morning:begin"
 END = "<!-- morning:end -->"
+# The client that runs this process (transcript records carry the same value in `entrypoint`; _tokenslib imports this).
+ENTRYPOINT_VAR = "CLAUDE_CODE_ENTRYPOINT"
+DESKTOP_ENTRYPOINTS = frozenset({"claude-desktop"})
+AUTH_SOURCE = "claude auth status"
 
 # The numbered sections of skills/daily-start/SKILL.md §1.
 SECTIONS = {
@@ -79,7 +83,7 @@ class Context:
     today: dt.date
     now: dt.datetime                # aware, VN time
     seat: str = "pro"               # "team" or "pro"
-    seat_source: str = "claude auth status"
+    seat_source: str = AUTH_SOURCE
     python: str = "python3"
     gh: list[str] | None = None     # gh command prefix; None = not found
     just: list[str] | None = None   # just command prefix; None = not found
@@ -122,16 +126,21 @@ def find_just() -> list[str] | None:
 
 
 def detect_seat(cmd: list[str], env: dict | None = None, timeout: float = 15) -> tuple[str, str]:
-    """("team" | "pro", note). `claude auth status` JSON: subscriptionType team = Team seat, anything else = Pro.
-    Only subscriptionType is read; no other field is printed or stored."""
+    """("team" | "pro", source of the seat, shown in the header). A Claude Desktop session (CLAUDE_CODE_ENTRYPOINT) is
+    the Pro seat and `cmd` does not run: `claude auth status` answers for the CLI login, not for the Desktop session.
+    Any other entrypoint: `claude auth status` JSON, subscriptionType team = Team seat, anything else = Pro. Only
+    subscriptionType is read; no other field is printed or stored."""
+    entrypoint = (os.environ if env is None else env).get(ENTRYPOINT_VAR)
+    if entrypoint in DESKTOP_ENTRYPOINTS:
+        return "pro", f"{ENTRYPOINT_VAR}={entrypoint}"
     res = run(cmd, None, timeout, env)
     if res.status != "ok":
         return "pro", f"{' '.join(cmd[-2:])} {res.status}, coi như Pro"
     try:
         kind = str(json.loads(res.out).get("subscriptionType") or "").lower()
     except (ValueError, AttributeError):
-        return "pro", "claude auth status không đọc được, coi như Pro"
-    return ("team" if kind == "team" else "pro"), "claude auth status"
+        return "pro", f"{AUTH_SOURCE} không đọc được, coi như Pro"
+    return ("team" if kind == "team" else "pro"), AUTH_SOURCE
 
 
 def other_seat(seat: str) -> str:
