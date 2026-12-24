@@ -236,7 +236,101 @@ class Optional(Base):
         self.assertIn(("08:15", "pro", "đăng", "extra.md"), self.table(slots))
 
 
+POST_LOG = """\
+# Post log (synthetic)
+
+| Space | URL |
+|---|---|
+| Example | https://example.com/space |
+
+| Date | Space | Post | Link | Replies |
+|---|---|---|---|---|
+| 2026-03-03 15:15 | Example | p02 Acme gears, an older day | https://example.com/p02-old | 0 |
+| 2026-03-04 08:1x | Example | p01 Acme widgets (+ image) | https://example.com/p01 | 0 |
+| 2026-03-04 11:58 | LinkedIn | r02 Example Co gears | https://example.com/r02 | 0 |
+"""
+
+
+class Logged(Base):
+    P02 = "| 2026-03-04 12:05 | Example | p02 Acme gears | https://example.com/p02 | 0 |\n"
+    R02 = "| 2026-03-04 12:06 | Facebook | r02 Example Co gears | https://example.com/r02-fb | 0 |\n"
+
+    def log(self, extra: str = "", *, declare: str = "post_log: log/posts.md\n") -> Path:
+        config = self.root / sl.SLOTS_CONFIG
+        config.write_text(config.read_text(encoding="utf-8") + declare, encoding="utf-8")
+        return write(self.root / "log" / "posts.md", POST_LOG + extra)
+
+    def done(self):
+        slots, na, _ = self.collect()
+        return {s.what.split(" ")[1] for s in slots if s.done and s.owner == "pro"}, na
+
+    def cli(self, *args, now="2026-03-04T12:30:00+07:00"):
+        return run_cli(*args, root=self.root, work=self.work, now=now).splitlines()
+
+    def test_only_a_row_of_that_date_marks_a_post(self):
+        self.log()
+        self.assertEqual(self.done(), ({"p01"}, []))  # p02: other date; r02: Facebook is not logged yet
+
+    def test_each_channel_needs_its_own_row(self):
+        self.log(self.R02)
+        self.assertEqual(self.done()[0], {"p01", "r02"})
+
+    def test_a_row_without_a_link_is_not_a_post(self):
+        self.log("| 2026-03-04 12:05 | Example | p02 HTTP 403, stopped | – | 0 |\n")
+        self.assertEqual(self.done()[0], {"p01"})
+
+    def test_done_posts_give_no_cron_and_no_due_line(self):
+        self.assertTrue(self.cli("--seat", "pro", "--cron")[1].startswith("15 15,18 4 3 *"))
+        self.log(self.P02)
+        out = self.cli("--seat", "pro", "--cron")
+        self.assertTrue(out[1].startswith("15 18 4 3 *  [mốc 18:15 · pro] đăng r02"), out)
+        self.assertNotIn("p02", "\n".join(out))
+        self.assertEqual(self.cli("--seat", "pro", "--due", now="2026-03-04T15:15:00+07:00"), ["không có mốc"])
+
+    def test_list_marks_done_and_counts_only_the_rest(self):
+        before = self.cli("--seat", "pro")
+        self.log(self.P02)
+        after = self.cli("--seat", "pro")
+        self.assertTrue(before[0].endswith("còn 3") and after[0].endswith("còn 2"), (before[0], after[0]))
+        self.assertEqual([line[:5] for line in after if line.endswith(sl.DONE)], ["08:15", "15:15"])
+
+    def test_pack_slot_is_done_when_every_post_is(self):
+        def pack():
+            return [s.done for s in self.collect()[0] if s.what.startswith("gói đăng")]
+        log = self.log(self.P02)
+        self.assertEqual(pack(), [False])
+        log.write_text(POST_LOG + self.P02 + self.R02, encoding="utf-8")
+        self.assertEqual(pack(), [True])
+
+    def test_no_key_keeps_every_slot(self):
+        self.log(self.P02, declare="")
+        self.assertEqual(self.done(), (set(), []))
+
+    def test_missing_or_bad_log_warns_and_keeps_the_slots(self):
+        plain = self.collect()[0]
+        path = self.log()
+        path.unlink()
+        slots, na, _ = self.collect()
+        self.assertEqual(slots, plain)
+        self.assertEqual(na, ["n/a posts.md: không thấy file, chưa biết bài nào đã đăng"])
+        path.write_bytes(b"\xff\xfe\xff")
+        slots, na, _ = self.collect()
+        self.assertEqual(slots, plain)
+        self.assertEqual(na, ["n/a posts.md: đọc lỗi UnicodeDecodeError, chưa biết bài nào đã đăng"])
+
+    def test_log_key_that_is_not_a_path_warns(self):
+        self.log(declare="post_log: [a, b]\n")
+        self.assertEqual(self.done(), (set(), ["n/a slots.yaml: post_log phải là một đường dẫn"]))
+
+
 class Units(unittest.TestCase):
+    def test_post_id(self):
+        for cell, want in {"p01": "p01", "`p01`": "p01", "P01 Acme": "p01", "w3-quiz Acme": "w3-quiz",
+                           "W3 Board 01: Acme": "w3-b01", "W3 Video 02: Acme": "w3-v02", "p011 Acme": "p011",
+                           "Acme gears": "", "": ""}.items():
+            with self.subTest(cell=cell):
+                self.assertEqual(sl.post_id(cell), want)
+
     def test_parse_table_and_dates(self):
         rows = sl.parse_table(CLASS + "\nAfter.\n| a | b |\n| 1 | 2 |\n")
         self.assertEqual([r["post"] for r in rows], ["p01", "p02", "p03"])

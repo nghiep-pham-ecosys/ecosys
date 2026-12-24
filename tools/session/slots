@@ -6,16 +6,18 @@ Usage:
                       [--schedule PATH ...] [--root PATH] [--work-dir PATH]
 
 Prints one line per fixed slot of the day, sorted by time: `HH:MM  owner  what  (source)`. A slot already past ends
-with `[đã qua]`, so a restarted session sets only the ones still ahead. The owner of each slot follows the
+with `[đã qua]`, a post already in the post log with `[đã đăng]`, so a restarted session sets only the ones still
+ahead (--cron and --due leave out the logged posts). The owner of each slot follows the
 daily-start step it belongs to (SKIPS in _morninglib.py); a step no seat runs today gives no slot.
 --cron prints `minute hour[,hour...] day month *  prompt` for the slots still ahead: one line per reminder, the slots of
 the same minute merged into one recurring line (its header says which). --due prints only the slots from 20 min ago to
 10 min ahead, or `không có mốc`; a merged reminder runs it. The tool never creates a reminder and never writes a file.
 Sources (each optional; a missing file or a parse error prints one `n/a` line): the posting schedules (the repost
-schedule under private/ops, the `schedules:` list of private/ops/plan/slots.yaml, --schedule), sessions.yaml,
-lab-to-prod (post_time, post front matter, x-schedule.md, the youtube-upload cron lines), the motion-studio work dir
-(publish_at of staged and uploaded videos; default $MOTION_STUDIO_WORK_DIR, else ~/.cache/nghiep-motion-studio/work)
-and the fixed rules of the daily-start skill (08:45 API-channel check, 12:30 and 21:00 approval batches).
+schedule under private/ops, the `schedules:` list of private/ops/plan/slots.yaml, --schedule), the post log
+(`post_log:` of slots.yaml), sessions.yaml, lab-to-prod (post_time, post front matter, x-schedule.md, the
+youtube-upload cron lines), the motion-studio work dir (publish_at of staged and uploaded videos; default
+$MOTION_STUDIO_WORK_DIR, else ~/.cache/nghiep-motion-studio/work) and the fixed rules of the daily-start skill (08:45
+API-channel check, 12:30 and 21:00 approval batches).
 The seat: --seat, else Pro in a Claude Desktop session (CLAUDE_CODE_ENTRYPOINT=claude-desktop), else `claude auth
 status` (subscriptionType team = Team seat, else Pro), as in `just morning`; the header names which one decided.
 The root defaults to the workspace that holds this checkout (a lane worktree resolves to its workspace root).
