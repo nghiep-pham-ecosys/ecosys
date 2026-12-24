@@ -183,8 +183,9 @@ Hooks under `.claude/hooks/` that block agent shell and session slips.
   day's list and the weekly review got 18:xx labels when the clock said 17:1x–17:2x; the hook passed them, because
   it then checked only `✅ hh:mm` done-lines with exact minutes in the day's list, not placeholder labels or review files)
 - Guard: hook .claude/hooks/clock-guard.py (blocks a done-line time, exact or `hh:mx`, later than the clock in the
-  day's list and the weekly review files; test .claude/hooks/tests/test_clock_guard.py test_future_done_line_blocks,
-  test_future_placeholder_blocks, test_review_file_future_done_line_blocks), ecosys#146, ecosys#165
+  day's list and the weekly review files, and a review's `Finished...:` time dated today; other prose times are not
+  checked; test .claude/hooks/tests/test_clock_guard.py test_future_done_line_blocks,
+  test_future_placeholder_blocks, test_review_file_future_done_line_blocks, test_review_finished_line), ecosys#146, ecosys#165
 
 ### Keep every read and search inside the workspace root
 - Why: a tool call reached another project folder under `~/projects` (a search rooted too wide, or a path outside the

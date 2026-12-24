@@ -92,6 +92,59 @@ class ClockGuardTest(unittest.TestCase):
         # The date exemption is for reviews only: the day's list is about today.
         self.assertBlocked(run("Write", {"file_path": LIST, "content": "- ✅ 18:20 video of 19/12"}, now=now))
 
+    def test_review_only_a_past_date_exempts(self):
+        for text, now, blocked in (
+                ("- ✅ 18:20 slot booked for 22/12", "2026-12-20 17:15", True),
+                ("- ✅ 18:20 slot booked for 2026-12-22", "2026-12-20 17:15", True),
+                ("- ✅ 18:20 merge of 8/12", "2026-12-20 17:15", False),
+                ("- ✅ 18:20 merge of 8/12", "2026-12-08 17:15", True),
+                ("- ✅ 18:20 slot booked for 02/01", "2026-12-30 17:15", True),
+                ("- ✅ 18:20 merge of 31/12", "2027-01-02 17:15", False)):
+            with self.subTest(text=text, now=now):
+                check = self.assertBlocked if blocked else self.assertAllowed
+                check(run("Write", {"file_path": REVIEW, "content": text}, now=now))
+
+    def test_review_undated_line_under_a_dated_heading_blocks(self):
+        # Documented limit: only a date on the line itself exempts it.
+        self.assertBlocked(run("Write", {"file_path": REVIEW, "content": "## 19/12\n- ✅ 19:40 merge\n"},
+                               now="2026-12-20 17:15"))
+
+    def test_review_rewrite_keeps_old_evening_lines(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "private", "ops", "reviews", "2026-W51.md")
+            os.makedirs(os.path.dirname(path))
+            old = "# W51\n- ✅ 19:40 evening merge\n"
+            with open(path, "w", encoding="utf-8") as fh:
+                fh.write(old)
+            now = "2026-12-20 17:15"
+            self.assertAllowed(run("Write", {"file_path": path, "content": old + "- ✅ 17:1x a\n"}, now=now))
+            self.assertBlocked(run("Write", {"file_path": path, "content": old + "- ✅ 18:05 a\n"}, now=now))
+
+    def test_review_finished_line(self):
+        now = "2026-12-20 17:15"
+        for text in ("Finished by Example: 2026-12-20 18:1x–18:4x in S1", "Finished by Example: 2026-12-20 17:1x–18:4x",
+                     "Drafted in: S1 (log 2026-12-19-S1.md) · Finished by Example: 2026-12-20 ~18:20, ok",
+                     "**Finished by Example:** 20/12 18:05", "Finished: 2026-12-20, 17:10 - 17:40"):
+            with self.subTest(text=text):
+                self.assertBlocked(run("Write", {"file_path": REVIEW, "content": text}, now=now))
+        for text in ("Finished by Example: 2026-12-20 17:0x–17:1x, moved from the 18:30 slot",
+                     "Finished by Example: 2026-12-20, review slot 18:30", "Finished by Example: 2026-12-19 18:1x–18:4x",
+                     "Finished by Example: <date, minutes spent>", "Drafted for the review on 20/12 18:30"):
+            with self.subTest(text=text):
+                self.assertAllowed(run("Write", {"file_path": REVIEW, "content": text}, now=now))
+        # The date is explicit, so a time more than 12 h ahead is not read as yesterday.
+        self.assertBlocked(run("Write", {"file_path": REVIEW, "content": "Finished by Example: 2026-12-20 18:1x"},
+                               now="2026-12-20 05:00"))
+
+    def test_range_end_is_checked(self):
+        for text in ("- ✅ 17:1x–18:4x a", "- ✅ 17:00 - 17:50 b", "- [x] 17:00—18:00 c"):
+            with self.subTest(text=text):
+                self.assertBlocked(run("Write", {"file_path": LIST, "content": text}))
+        for text in ("- ✅ 17:0x–17:3x a", "- ✅ 08:00–09:30 b", "- ✅ 17:00–hh:xx c", "- ✅ 17:00 next at 18:00"):
+            with self.subTest(text=text):
+                self.assertAllowed(run("Write", {"file_path": LIST, "content": text}))
+
     def test_after_midnight_yesterday_passes(self):
         self.assertAllowed(run("Write", {"file_path": LIST, "content": "- ✅ 23:50 late"}, now="00:10"))
         self.assertBlocked(run("Write", {"file_path": LIST, "content": "- ✅ 00:30 x"}, now="23:50"))

@@ -18,7 +18,7 @@ see and which controls catch it instead.
 | `public-safe-guard.py` | Write, Edit, MultiEdit, NotebookEdit, Bash | a term from the local denylist going into a public repo (see [public-safe-guard](#public-safe-guard)) |
 | `workspace-boundary-guard.py` | file tools, Bash | paths in another project folder under `~/projects` (also through a symlink or a glob), and wide searches that would reach them (see [workspace-boundary-guard](#workspace-boundary-guard)) |
 | `shell-guard.py` | Bash, Write | a merge tool call whose VERDICT line or exit status is lost; a main-session `cd` that leaves the shell in a lane worktree; raw git and gh against the org while `GH_TOKEN` is set (the workspace tools drop it themselves); zsh word-split slips; `pgrep -f`/`pkill -f`; nested `flock`; background watchers without `timeout`; a jobs-check report cut by `head`, `tail` or `grep`; a raw `gh workflow run youtube-upload`; scratch files named after a standard module; `rm -r` of `.tmp-session` or a scratchpad (see [shell-guard](#shell-guard)) |
-| `clock-guard.py` | Write, Edit, MultiEdit, Bash | a done-line time (`✅ hh:mm` or `✅ hh:mx`) in the day's list or a weekly review later than the clock |
+| `clock-guard.py` | Write, Edit, MultiEdit, Bash | a done-line time (`✅ hh:mm` or `✅ hh:mx`) in the day's list or a weekly review, or today's `Finished...:` time in a review, later than the clock |
 | `handover-guard.py` | Write, Edit, MultiEdit, NotebookEdit | a handover file beside the day's list: `handover*.md`/`handoff*.md` in the workspace's `.tmp-session/` (not `wt/`, `review/`, `archive/`), `handover.md`/`handoff.md` at the workspace root (points at `.tmp-session/VIEC-HOM-NAY.md`) |
 | `claude-link-guard.py` | Bash, GitHub MCP tools | a claude.ai link in a commit, PR, issue or release text of a public repo |
 | `mail-guard.py` | Gmail MCP tools | write tools of Google's Gmail MCP server; warns (never blocks) on write tools and connecting of the claude.ai Gmail connector |
@@ -321,9 +321,13 @@ from the main clone.
 - **clock-guard**: `✅ hh:mm` or `[x] hh:mm` later than the clock (Asia/Ho_Chi_Minh) by more than 2 minutes, in
   `VIEC-HOM-NAY*.md` or `.tmp-session/checklist*.md` (the lines of a Write that the file on disk does not hold yet, the new lines of Edit/MultiEdit) or in a Bash
   command that names `VIEC-HOM-NAY`. A placeholder with the tens of the minutes (`18:2x`) counts from its first minute
-  (18:20); `18:xx` and `hh:xx` pass. More than 12 h ahead counts as yesterday. Write, Edit and MultiEdit of a weekly
-  review (`reviews/*.md` in `private/ops` or a lane worktree) are checked the same way, except lines that name another
-  date (`dd/mm` or `yyyy-mm-dd`) and not today's; Bash writes to a review are not checked.
+  (18:20); `18:xx` and `hh:xx` pass. The end of a range (`17:1x–18:4x`) is checked like its start.
+  More than 12 h ahead counts as yesterday. Write, Edit and MultiEdit of a weekly
+  review (`reviews/*.md` in `private/ops` or a lane worktree) are checked the same way, except done-lines that name a
+  past date (`d/mm`, `dd/mm` with the nearest year, or `yyyy-mm-dd`) and not today's. In a review the line
+  `Finished...: <date> <time>` is checked too (exact, `hh:mx`, range end) when its date is today. Limits: other times
+  in the prose of a review and Bash writes to a review are not checked; an undated done-line under a dated heading
+  counts as today's; a count such as `8/12` reads as a date.
   `CLOCK_GUARD_NOW="[YYYY-MM-DD ]HH:MM"` sets the clock for tests. Lesson: Read the clock before writing a time
   (4 times).
 - **handover-guard** (ecosys#173): Write, Edit, MultiEdit or NotebookEdit of `handover*.md` or `handoff*.md` in

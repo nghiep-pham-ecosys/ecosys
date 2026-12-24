@@ -17,13 +17,18 @@ a weekly review (`reviews/*.md` in `private/ops` or in a lane worktree):
   writing the file); every done-line time in the text is checked.
 
 A placeholder with the tens of the minutes (`18:2x`) counts from its first
-minute (18:20); `18:xx` and `hh:xx` pass. A time more than 12 h ahead is read
+minute (18:20); `18:xx` and `hh:xx` pass. The end of a range (`17:1x–18:4x`)
+is checked like its start. A time more than 12 h ahead is read
 as yesterday (a session that runs past midnight). Planned times on other lines
-(`⏳ 14:00`) are not checked. In a review, a line that names another date
-(`dd/mm` or `yyyy-mm-dd`) and not today's is not checked either.
+(`⏳ 14:00`) are not checked.
 
-`CLOCK_GUARD_NOW="[YYYY-MM-DD ]HH:MM"` sets the clock (tests). Bad input blocks; an internal
-error allows the call with a note on stderr.
+In a review, a done-line that names a past date (`d/mm`, `dd/mm` or
+`yyyy-mm-dd`) and not today's is not checked; a future date exempts nothing.
+Reviews also get their `Finished...: <date> <time>` line checked when the date
+is today. Other times in the prose of a review are not checked.
+
+`CLOCK_GUARD_NOW="[YYYY-MM-DD ]HH:MM"` sets the clock (tests). Bad
+input blocks; an internal error allows the call with a note on stderr.
 """
 
 from __future__ import annotations
@@ -41,11 +46,15 @@ NAME = "clock-guard"
 TZ_NAME = "Asia/Ho_Chi_Minh"
 SLACK_MIN = 2
 AHEAD_MAX_MIN = 12 * 60
-DONE_RE = re.compile(r"(?:✅|\[[xX]\])\s*([0-9]{1,2}):([0-9]{2}|[0-5][xX])(?![0-9A-Za-z])")
+TIME = r"[0-9]{1,2}:(?:[0-9]{2}|[0-5][xX])(?![0-9A-Za-z])"
+SPAN = rf"(?P<start>{TIME})(?:\s*[–—-]\s*~?(?P<end>{TIME}))?"
+DATE = r"(?:\d{4}-\d{2}-\d{2}|\d{1,2}/\d{2})(?!\d)"
+DONE_RE = re.compile(rf"(?:✅|\[[xX]\])\s*{SPAN}")
+FINISHED_RE = re.compile(rf"\bFinished\b[^:\n]{{0,40}}:[*_]*\s*(?P<date>{DATE}),?\s*~?{SPAN}")
 LIST_RE = re.compile(r"^VIEC-HOM-NAY.*\.md$")
 CHECKLIST_RE = re.compile(r"^checklist.*\.md$")
 REVIEW_RE = re.compile(r"/(?:private/ops|\.tmp-session/wt/[^/]+)/reviews/[^/]+\.md$")
-DATE_RE = re.compile(r"(?<![\d/-])(?:\d{4}-(?P<m1>\d{2})-(?P<d1>\d{2})|(?P<d2>\d{2})/(?P<m2>\d{2}))(?!\d)")
+DATE_RE = re.compile(r"(?<![\d/-])(?:(?P<y1>\d{4})-(?P<m1>\d{2})-(?P<d1>\d{2})|(?P<d2>\d{1,2})/(?P<m2>\d{2}))(?!\d)")
 MAX_FILE = 4 << 20
 
 
@@ -77,39 +86,68 @@ def is_review_file(path: str) -> bool:
     return bool(REVIEW_RE.search(path))
 
 
-def about_another_date(line: str, today: dt.date) -> bool:
-    """The line names a date (dd/mm or yyyy-mm-dd) and none of its dates is today."""
-    dates = set()
-    for m in DATE_RE.finditer(line):
-        month, day = int(m["m1"] or m["m2"]), int(m["d1"] or m["d2"])
-        if 1 <= month <= 12 and 1 <= day <= 31:
-            dates.add((month, day))
-    return bool(dates) and (today.month, today.day) not in dates
+def dates_in(text: str, today: dt.date) -> list[dt.date]:
+    """The dates in text; a dd/mm takes the year that puts it nearest to today."""
+    out = []
+    for m in DATE_RE.finditer(text):
+        years = [int(m["y1"])] if m["y1"] else [today.year - 1, today.year, today.year + 1]
+        found = []
+        for year in years:
+            try:
+                found.append(dt.date(year, int(m["m1"] or m["m2"]), int(m["d1"] or m["d2"])))
+            except ValueError:  # 13/14 or 30/02 is not a date
+                continue
+        if found:
+            out.append(min(found, key=lambda d: abs((d - today).days)))
+    return out
 
 
-def drop_other_dates(text: str) -> str:
+def about_past_day(line: str, today: dt.date) -> bool:
+    """The line names a past date and not today; a future date (a booking) exempts nothing."""
+    dates = dates_in(line, today)
+    return today not in dates and any(d < today for d in dates)
+
+
+def drop_past_days(text: str) -> str:
     today = local_now().date()
-    return "\n".join(line for line in text.splitlines() if not about_another_date(line, today))
+    return "\n".join(line for line in text.splitlines() if not about_past_day(line, today))
+
+
+def minutes(label: str):
+    """Minutes since midnight of 'hh:mm' or 'hh:mx' (`18:2x` counts from 18:20); None when it is not a time."""
+    h, mi = (int(p) for p in label.lower().replace("x", "0").split(":"))
+    return h * 60 + mi if h <= 23 and mi <= 59 else None
 
 
 def future_time(text: str):
-    """The first done-line time ahead of the clock, as (that time, the clock), else None."""
+    """The first done-line time ahead of the clock, as (that time, the clock), else None. Checks a range's end too."""
     clock = local_now()
     now, shown = clock.hour * 60 + clock.minute, clock.strftime("%H:%M")
     for m in DONE_RE.finditer(text):
-        # `18:2x` counts from its first minute, 18:20.
-        h, mi = int(m.group(1)), int(m.group(2).lower().replace("x", "0"))
-        if h > 23 or mi > 59:
+        for label in filter(None, m.group("start", "end")):
+            at = minutes(label)
+            if at is not None and SLACK_MIN < (at - now) % (24 * 60) <= AHEAD_MAX_MIN:
+                return label, shown
+    return None
+
+
+def future_finish(text: str):
+    """Like future_time, for `Finished...: <today> <time>`. The date is explicit, so no time reads as yesterday."""
+    clock = local_now()
+    now, shown = clock.hour * 60 + clock.minute, clock.strftime("%H:%M")
+    for m in FINISHED_RE.finditer(text):
+        if clock.date() not in dates_in(m["date"], clock.date()):
             continue
-        ahead = (h * 60 + mi - now) % (24 * 60)
-        if SLACK_MIN < ahead <= AHEAD_MAX_MIN:
-            return f"{m.group(1)}:{m.group(2)}", shown
+        for label in filter(None, m.group("start", "end")):
+            at = minutes(label)
+            if at is not None and at - now > SLACK_MIN:
+                return label, shown
     return None
 
 
 def message(found, review: bool = False) -> str:
     t, now = found
-    other_day = "; if the line is about another day, put its date (dd/mm) on the line" if review else ""
+    other_day = "; if the line is about a past day, put its date (dd/mm) on the line" if review else ""
     return (f"the done-line time {t} is later than the clock ({now} {TZ_NAME}); an estimated time drifts. Read the "
             f"clock: `date '+%H:%M'` right before writing, or `$(date +%H:%M)` inside the command; a placeholder "
             f"passes only when it is not ahead of the clock, such as {now[:-1]}x{other_day} "
@@ -157,7 +195,7 @@ def check(payload):
     else:
         text = "\n".join(new_lines(e.get("old_string") or "", e.get("new_string") or "")
                          for e in ti.get("edits") or [] if isinstance(e, dict))
-    found = future_time(drop_other_dates(text) if review else text)
+    found = (future_time(drop_past_days(text)) or future_finish(text)) if review else future_time(text)
     return (message(found, review) if found else None), []
 
 
