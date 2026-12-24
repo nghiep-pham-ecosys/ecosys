@@ -342,11 +342,13 @@ from the main clone.
   loop, `if` or function, the old and the new folder both stay candidates, and one public or unknown candidate
   blocks. A variable counts only after one unconditional assignment that nothing else on the line touches. Doubt
   blocks: a folder that is unknown or does not exist yet, `GIT_DIR=`, remotes changed on the same line, a git error
-  or 3 s timeout, an unknown URL, repo or visibility. When it blocks a private commit, write
-  `git -C <full path> commit` as its own command. Known gaps: `-F<file>` written as one word, a message file whose
-  name it cannot work out, and a commit made by a script or alias outside the line are not read. Lessons: Find the repo of a path from its git remote
-  before applying public-repo rules; Strip claude.ai session links from routine PRs; Leave claude.ai links out of
-  commits to public repos; Public-repo commits carry only Co-Authored-By.
+  or 3 s timeout, an unknown URL, repo or visibility, and `$PWD`, `$(pwd)` or `$(git rev-parse --show-toplevel)`
+  after an `env -C` or `git -C` or in a nested shell (the outer shell may expand them first). When it blocks a
+  private commit, write `git -C <full path> commit` as its own command. Known gaps: `-F<file>` written as one word, a
+  message file whose name it cannot work out, and a commit made by a script or alias outside the line are not read.
+  Lessons: Find the repo of a path from its git remote before applying public-repo rules; Strip claude.ai session
+  links from routine PRs; Leave claude.ai links out of commits to public repos; Public-repo commits carry only
+  Co-Authored-By.
 - **mail-guard**: blocks the write tools of Google's hosted Gmail MCP server (`mcp__gmail__*`: send, reply, drafts,
   labels, trash, ...), which settings.json also denies. On the claude.ai Gmail connector (`mcp__claude_ai_Gmail__*`)
   it only warns, on write tools and on `authenticate`/`complete_authentication`: "allowed only in the Pro Desktop

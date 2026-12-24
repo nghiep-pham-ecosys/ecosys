@@ -231,6 +231,24 @@ class RepoLookupTest(GuardCase):
                 with self.subTest(line=line, cd=cd):
                     self.assertBlocked(self.bash(pre + line.format(cd=cd, c=f"git commit -m '{LINK}'")))
 
+    def test_shell_folder_words_after_a_chdir_block(self):
+        """The shell expands them before `env -C` or `git -C` moves: they name the public cwd."""
+        ops = os.path.join(self.ws, "private", "ops")
+        c = f"commit -m '{LINK}'"
+        for line in (f"git -C {ops} -C $PWD {c}", f'env -C {ops} git -C "$(pwd)" {c}',
+                     f'git -C {ops} -C "$(git rev-parse --show-toplevel)" {c}',
+                     f"git -C {ops} --git-dir=$PWD/.git {c}",
+                     f'env -C {ops} bash -c "cd $PWD && git commit -m {LINK}"',
+                     f'bash -c "cd {ops} && git -C $PWD commit -m {LINK}"',
+                     f"env -C {ops} env -C $PWD git {c}", f"PWD={ops}; cd {self.ws}; git -C $PWD {c}"):
+            with self.subTest(line=line):
+                self.assertBlocked(self.bash(line))
+        for line in (f"git -C $(pwd) {c}", f"git -C $PWD {c}", f"env -C $PWD git {c}",
+                     f'cd "$(git rev-parse --show-toplevel)" && git {c}'):
+            with self.subTest(line=line):
+                self.assertAllowed(self.bash(line, cwd=ops))
+                self.assertBlocked(self.bash(line), "ecosys")
+
     def test_later_cd_in_a_loop_blocks(self):
         ops = os.path.join(self.ws, "private", "ops")
         for line in (f"for x in 1 2; do git commit -m '{LINK}'; cd {self.ws}; done",

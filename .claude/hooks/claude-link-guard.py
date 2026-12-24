@@ -125,11 +125,16 @@ SETTERS = {"read", "unset", "mapfile", "readarray", "getopts", "let", "source", 
 
 
 def resolve(word, base, project, values):
-    """The folder a word names, seen from `base`; None when the guard cannot tell."""
+    """The folder a word names, seen from `base`; None when the guard cannot tell.
+
+    `values` holds the known variables. A PWD key means `base` is the shell's own folder;
+    without it `$PWD`, `$(pwd)` and `$(git rev-parse --show-toplevel)` are unknown."""
     if base is None:
         return None
     text = str(word)
     if g.is_dynamic(word) and word.spans:
+        if "PWD" not in values:
+            return None
         if text == "$(pwd)":
             return base
         return g.git_repo_root(base) if text == "$(git rev-parse --show-toplevel)" else None
@@ -137,10 +142,15 @@ def resolve(word, base, project, values):
     if g.is_dynamic(word) or "$" in getattr(word, "ph", ""):
         if word.globs:
             return None
-        text = g.expand_vars(text, {"HOME": g.home_dir(), "CLAUDE_PROJECT_DIR": project, "PWD": base, **values})
+        text = g.expand_vars(text, {**values, "PWD": base} if "PWD" in values else values)
     if "$" in text or "`" in text or text.startswith(("~+", "~-")):
         return None
     return g.expand_path(text, base, project)
+
+
+def without_pwd(values):
+    """The shell expands `$PWD` before `env -C` or `git -C` moves, so after one of them it is unknown."""
+    return {k: v for k, v in values.items() if k != "PWD"}
 
 
 def assigned_words(info):
@@ -286,6 +296,9 @@ def place(events, cwd, project, reached, found):
             background[info["text"]] = True
     levels: dict = {}
     here_at: dict = {-1: [cwd]}
+    touched = {str(w).partition("=")[0].rstrip("+") for info in infos for w in assigned_words(info)}
+    shell_vars = {"HOME": g.home_dir(), "CLAUDE_PROJECT_DIR": project, "PWD": cwd}
+    shell_vars = {k: v for k, v in shell_vars.items() if k not in touched}
     values: dict = {}
     queue = iter(infos)
     for ev in events:
@@ -305,12 +318,13 @@ def place(events, cwd, project, reached, found):
         raw, core = info["raw"], info["core"]
         if raw and str(raw[0]) in BLOCK_WORDS:
             at.enter_block()
-        # A nested shell does not see unexported variables.
-        known = values if depth == 0 else {}
+        # A nested shell does not see unexported variables, and its `$PWD` may be the outer one.
+        known = {**values, **shell_vars} if depth == 0 else without_pwd(shell_vars)
         chdirs = wrapper_chdirs(info)
         here = list(at.cur) if chdirs is not None else [None]
         for word in chdirs or []:
             here = [resolve(word, base, project, known) for base in here]
+            known = without_pwd(known)
         here_at[depth] = here = at.union(here)
         yield info, here, dict(known)
         piped = has_pipe(info["ops"]) or has_pipe(info["next_ops"])
@@ -329,7 +343,7 @@ def place(events, cwd, project, reached, found):
                 text = str(value)
                 if g.is_dynamic(value) or "$" in value.ph:
                     text = "$" if value.spans or value.globs else g.expand_vars(
-                        text, {"HOME": g.home_dir(), "CLAUDE_PROJECT_DIR": project, **values})
+                        text, without_pwd(known))
                 if (name in names and depth == 0 and at.plain and at.opening and not at.stack and not piped
                         and "$" not in text and "`" not in text):
                     values[name] = text
@@ -410,6 +424,7 @@ def git_folders(info, own, project, values):
             continue
         if name == "-C":
             here = resolve(value, here, project, values)
+            values = without_pwd(values)
         elif name in ("--git-dir", "--work-tree"):
             named.append(value)
     return [resolve(v, here, project, values) for v in named] or [here]
