@@ -11,6 +11,7 @@ from _harness import run_clean  # noqa: E402
 HOOK = "clock-guard.py"
 WS = "/home/example/projects/example-ws"
 LIST = WS + "/.tmp-session/VIEC-HOM-NAY.md"
+REVIEW = WS + "/private/ops/reviews/2026-W51.md"
 
 
 def run(tool, tool_input, now="17:39"):
@@ -54,6 +55,43 @@ class ClockGuardTest(unittest.TestCase):
                 self.assertAllowed(run("Write", {"file_path": LIST, "content": text}))
         self.assertAllowed(run("Bash", {"command": "echo \"- ✅ $(date +%H:%M) x\" >> .tmp-session/VIEC-HOM-NAY.md"}))
 
+    def test_future_placeholder_blocks(self):
+        # S39: labels an hour ahead of the clock passed because they were placeholders.
+        for text in ("- ✅ 18:2x lane a", "- [x] 18:0X lane b", "- ✅ 17:5x lane c", "- ✅ 18:2x–18:3x lane d"):
+            with self.subTest(text=text):
+                self.assertBlocked(run("Write", {"file_path": LIST, "content": text}), "such as 17:3x")
+        self.assertBlocked(run("Write", {"file_path": LIST, "content": "- ✅ 00:3x x"}, now="23:50"))
+        self.assertBlocked(run("Bash", {"command": "echo '- ✅ 18:2x a' >> .tmp-session/VIEC-HOM-NAY.md"}))
+
+    def test_placeholder_not_ahead_passes(self):
+        for text, now in (("- ✅ 17:3x this ten", "17:39"), ("- ✅ 18:0x within the slack", "17:58"),
+                          ("- ✅ 18:xx no tens", "17:39"), ("- ✅ hh:xx", "17:39"), ("- ⏳ 19:0x planned", "17:39"),
+                          ("- ✅ 23:5x late", "00:10"), ("- ✅ 19:4x evening before", "07:00")):
+            with self.subTest(text=text):
+                self.assertAllowed(run("Write", {"file_path": LIST, "content": text}, now=now))
+
+    def test_review_file_future_done_line_blocks(self):
+        now = "2026-12-20 17:15"
+        for path in (REVIEW, "private/ops/reviews/2026-W51-data.md",
+                     WS + "/.tmp-session/wt/S1-ops/reviews/2026-W51.md"):
+            for text in ("- ✅ 18:05 a", "- ✅ 18:2x b", "- ✅ 18:20 c, 20/12", "- ✅ 18:20 d, 19/12 and 2026-12-20",
+                         "- ✅ 18:20 e, 13/14 done, 3/6 days"):
+                with self.subTest(path=path, text=text):
+                    self.assertBlocked(run("Write", {"file_path": path, "content": text}, now=now), "put its date")
+        self.assertBlocked(run("Edit", {"file_path": REVIEW, "old_string": "x", "new_string": "- ✅ 18:2x x"}, now=now))
+        self.assertBlocked(run("MultiEdit", {"file_path": REVIEW, "edits": [
+            {"old_string": "x", "new_string": "- [x] 18:05 x"}]}, now=now))
+
+    def test_review_file_planned_and_other_dates_pass(self):
+        now = "2026-12-20 17:15"
+        for text in ("- ✅ 17:1x a", "- ⏳ 19:30 class", "| Sun 20/12 19:30 | class | planned |", "Block 18:30–19:00",
+                     "| 19:30 | ✅ | class |", "- ✅ 19/12 19:40 merge", "| Fri 18/12 | ✅ 19:40 merge |",
+                     "- ✅ 19:4x merge (2026-12-19)"):
+            with self.subTest(text=text):
+                self.assertAllowed(run("Write", {"file_path": REVIEW, "content": text}, now=now))
+        # The date exemption is for reviews only: the day's list is about today.
+        self.assertBlocked(run("Write", {"file_path": LIST, "content": "- ✅ 18:20 video of 19/12"}, now=now))
+
     def test_after_midnight_yesterday_passes(self):
         self.assertAllowed(run("Write", {"file_path": LIST, "content": "- ✅ 23:50 late"}, now="00:10"))
         self.assertBlocked(run("Write", {"file_path": LIST, "content": "- ✅ 00:30 x"}, now="23:50"))
@@ -79,6 +117,9 @@ class ClockGuardTest(unittest.TestCase):
         self.assertAllowed(run("Write", {"file_path": WS + "/docs/notes.md", "content": "- ✅ 23:00 x"}))
         self.assertAllowed(run("Bash", {"command": "echo '- ✅ 23:00 x' >> notes.md"}))
         self.assertAllowed(run("Write", {"file_path": WS + "/docs/checklist.md", "content": "- ✅ 23:00 x"}))
+        self.assertAllowed(run("Write", {"file_path": WS + "/docs/reviews/a.md", "content": "- ✅ 23:00 x"}))
+        # Bash is checked for the day's list only.
+        self.assertAllowed(run("Bash", {"command": "echo '- ✅ 23:00 x' >> private/ops/reviews/2026-W51.md"}))
 
 
 if __name__ == "__main__":
