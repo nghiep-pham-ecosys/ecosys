@@ -2,14 +2,15 @@
 """Today's fixed time slots per session, so a restarted session sets its reminders again (ecosys#196).
 
 Usage:
-  tools/session/slots [--seat team|pro|all] [--date YYYY-MM-DD] [--cron] [--schedule PATH ...]
-                      [--root PATH] [--work-dir PATH]
+  tools/session/slots [--seat team|pro|all] [--date YYYY-MM-DD] [--cron | --due]
+                      [--schedule PATH ...] [--root PATH] [--work-dir PATH]
 
 Prints one line per fixed slot of the day, sorted by time: `HH:MM  owner  what  (source)`. A slot already past ends
 with `[đã qua]`, so a restarted session sets only the ones still ahead. The owner of each slot follows the
 daily-start step it belongs to (SKIPS in _morninglib.py); a step no seat runs today gives no slot.
---cron prints, for each slot still ahead, `minute hour day month *  prompt`: one line per one-shot reminder. The tool
-never creates a reminder and never writes a file.
+--cron prints `minute hour[,hour...] day month *  prompt` for the slots still ahead: one line per reminder, the slots of
+the same minute merged into one recurring line (its header says which). --due prints only the slots from 20 min ago to
+10 min ahead, or `không có mốc`; a merged reminder runs it. The tool never creates a reminder and never writes a file.
 Sources (each optional; a missing file or a parse error prints one `n/a` line): the posting schedules (the repost
 schedule under private/ops, the `schedules:` list of private/ops/plan/slots.yaml, --schedule), sessions.yaml,
 lab-to-prod (post_time, post front matter, x-schedule.md, the youtube-upload cron lines), the motion-studio work dir
@@ -55,11 +56,13 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="tools/session/slots", description=__doc__.splitlines()[0])
     ap.add_argument("--seat", choices=("team", "pro", "all"), help="seat to show (default: the seat of this session)")
     ap.add_argument("--date", type=_iso_day, help="day (default: today in Asia/Ho_Chi_Minh)")
-    ap.add_argument("--cron", action="store_true", help="one reminder line per slot still ahead")
+    mode = ap.add_mutually_exclusive_group()
+    mode.add_argument("--cron", action="store_true", help="reminder lines for the slots still ahead, merged by minute")
+    mode.add_argument("--due", action="store_true", help="only the slots around now, or one line when there is none")
     ap.add_argument("--schedule", action="append", default=[], type=Path, help="extra posting schedule table")
     ap.add_argument("--root", type=Path, help="workspace root (default: the workspace of this checkout)")
     ap.add_argument("--work-dir", type=Path, help="motion-studio work dir")
-    ap.add_argument("--now", type=_iso_time, help=argparse.SUPPRESS)  # tests: the clock for the past marks
+    ap.add_argument("--now", type=_iso_time, help=argparse.SUPPRESS)  # tests: the clock
     ap.add_argument("--claude", default="claude", help=argparse.SUPPRESS)  # tests: a stub claude command
     args = ap.parse_args(argv)
 
@@ -75,7 +78,12 @@ def main(argv: list[str] | None = None) -> int:
     ctx = sl.Context(root=root, day=day, now=now, work_dir=work_dir, schedules=tuple(args.schedule))
     slots, na, dropped = sl.collect(ctx)
     slots = sl.pick(slots, seat)
-    lines = sl.cron_lines(ctx, slots, na) if args.cron else sl.render(ctx, slots, na, dropped, seat, seat_source)
+    if args.cron:
+        lines = sl.cron_lines(ctx, slots, na)
+    elif args.due:
+        lines = sl.due_lines(ctx, slots, na)
+    else:
+        lines = sl.render(ctx, slots, na, dropped, seat, seat_source)
     print("\n".join(lines))
     return 0
 

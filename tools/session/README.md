@@ -52,12 +52,18 @@ ahead. It reads the plan files, so the session does not.
 ```
 just slots                     # the seat of this session; one line per slot, sorted by time
 just slots --seat all          # both sessions
-just slots --cron              # `minute hour day month *  prompt`, one line per slot still ahead
+just slots --cron              # `minute hour[,hour] day month *  prompt`, one line per reminder to set
+just slots --due               # only the slots from 20 min ago to 10 min ahead, or `không có mốc`
 just slots --date 2026-03-04   # another day
 ```
 
 - Line: `HH:MM  owner  what  (source)`. A slot already past ends with `[đã qua]`. The tool creates no reminder
   and writes no file.
+- `--cron` merges the slots of one owner and minute, so a session sets about 3 reminders instead of 10 (each new
+  reminder prints the whole list again, ecosys#184). A line with several hours is one recurring reminder whose prompt
+  runs `just slots --due` with the seat and the date; a line with one hour is a one-shot. Day and month are fixed, so
+  a recurring line has no later run that year; if the scheduler runs it once more when it expires, the date in the
+  prompt gives `không có mốc`. `--due` looks further back than ahead because a recurring reminder can run late.
 - Owner: the daily-start step of the slot, through `SKIPS`, `plan()` and `does()` of `_morninglib.py`. A step no seat
   runs today (the Saturday/Sunday skips) gives no slot; one line counts them.
 - Sources, each optional (a missing file or a parse error prints one `n/a <source>` line):

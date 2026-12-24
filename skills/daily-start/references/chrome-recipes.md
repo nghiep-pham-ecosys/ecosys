@@ -1,7 +1,7 @@
 # Chrome and connector recipes (token diet)
 
-Steps that worked on 2026-12-16, so the Pro session does not rediscover them. Use them before any trial and error.
-Each recipe says how to prove the step worked.
+Steps that worked (from 2026-12-16; an unproven one says so), so the Pro session does not rediscover them. Use them before
+any trial and error. Each recipe says how to prove the step worked.
 
 ## General
 
@@ -17,24 +17,72 @@ Each recipe says how to prove the step worked.
 ## LinkedIn
 
 - Posts to comment on: open the company or author page (`/company/<name>/posts/?feedView=all`), not the keyword search,
-  which returns small accounts. Read each page with this script (about 1,300 characters instead of 4,500):
+  which returns small accounts. Scan each page with this script (300 characters per post):
 
   ```js
-  (()=>{const t=document.querySelector('main').innerText;return t.split(/\nFeed post\n/).slice(1,4).map(p=>p.replace(/\s+/g,' ').slice(0,420)).join('\n---\n')})()
+  (()=>{const t=document.querySelector('main').innerText;return t.split(/\nFeed post\n/).slice(1,4).map(p=>p.replace(/\s+/g,' ').slice(0,300)).join('\n---\n')})()
   ```
 
+- Before drafting, open the own Comments page (`/in/<own-handle>/recent-activity/comments/`), scroll until the entries
+  are older than 48 h, and run this (author, then 60 characters). Drop a post that is already there:
+
+  ```js
+  (()=>document.querySelector('main').innerText.split(/\nFeed post\n/).slice(1).map(p=>{const l=p.split('\n').map(s=>s.trim()).filter(s=>s&&!/commented on|replied to/.test(s));return l[0]+' | '+l.slice(1).sort((a,b)=>b.length-a.length)[0]?.slice(0,60)}).join('\n'))()
+  ```
+
+- Read in full only a post you chose to draft for: script R of "Post an approved comment" below.
 - Sixteen good drafts beat twenty weak ones. Skip sales posts, event sign-ups and posts older than 48 h.
 - New comments on own posts: `/notifications/?filter=all`, then open only the posts it names.
 - CV for an Easy Apply form: upload it at `/jobs/application-settings/`, which has a file input. The form then offers it first.
 - The number fields take digits only. Untick "Follow" unless Nghiep asked for it.
-- Comment on a post: accept only a container with exactly one "Feed post", check a key phrase, then send.
-  Find the post by its first sentence, open the editor with the button labelled "Comment" inside that post, read the
-  comments already there so the draft adds something new, and compare the typed text with the approved draft before
-  sending. Never click by screen position.
 - An invitation with a note: start from the person's profile (More, Connect, Add a note). Connect on a company's People
   page sends at once.
 - Numbers of own posts: `/analytics/post-performance/` lists every post with impressions, reactions, comments and reposts
   in one table. Press "Load more", then read the table. No export is needed. Custom dates: `/analytics/creator/content/`.
+
+### Post an approved comment
+
+Only a draft Nghiep approved, as it is, on someone else's post. The steps worked 11 of 11 times on 2026-12-24; these
+scripts were rewritten from them and have **not run on LinkedIn yet**. Prove them on the first post, one step at
+a time, and correct them here. After that, use one `browser_batch` per post. A thrown error stops the batch: do not
+work around it, and never click by screen position.
+
+Each script is `(()=>{ <head> <one step> })()`. `KEY` = the first sentence of the post; `LEN`, `START`, `END` = length,
+first and last 30 characters of the approved draft, whitespace collapsed to single spaces. Keep them synchronous:
+`javascript_tool` does not wait for an async function (it returns `{}`), so put a 2 s `wait` between the steps.
+
+```js
+// head
+const KEY='…',LEN=0,START='…',END='…';
+const n=s=>s.replace(/\s+/g,' ').trim(),die=m=>{throw new Error(m)};
+const feeds=e=>(e.innerText.match(/(^|\n)Feed post(?=\n|$)/g)||[]).length;
+const btns=(e,f)=>[...e.querySelectorAll('button')].filter(f),opener=b=>/^comment$/i.test(b.getAttribute('aria-label')||'');
+const has=e=>n(e.textContent).includes(KEY);
+const up=e=>{while(e&&!(feeds(e)===1&&btns(e,opener).length))e=feeds(e)>1?null:e.parentElement;return e};
+const posts=[...new Set([...document.querySelectorAll('main *')].filter(e=>has(e)&&![...e.children].some(has)).map(up))];
+if(posts.length!==1||!posts[0])die('post not found exactly once');
+const post=posts[0],ed=document.activeElement;
+const focus=()=>ed.isContentEditable&&post.contains(ed)||die('focus is not in the editor of this post');
+
+// R: read a chosen post and its comments (before drafting)
+return n(post.innerText).slice(0,3000);
+// 1: open the editor
+const o=btns(post,opener);if(o.length!==1)die('Comment buttons: '+o.length);o[0].click();return 'open';
+// 2: right editor, empty, no own comment yet
+focus();if(post.innerText.includes('• You'))die('already commented');if(n(ed.innerText))die('editor not empty');return 'ready';
+// 3: no script. Use the `type` action with the approved text (line breaks as in "Messages")
+// 4: compare, then send
+focus();const t=n(ed.innerText);if([...t].length!==LEN||!t.startsWith(START)||!t.endsWith(END))die('text differs, length '+[...t].length);
+const s=btns(post,b=>n(b.innerText)==='Comment'&&!b.hasAttribute('aria-label'));if(s.length!==1||s[0].disabled)die('send buttons: '+s.length);s[0].click();return 'sent';
+// 5: read back
+const c=n(post.innerText).split('• You')[1]||'';if(!c.includes(START))die('comment not found');return c.slice(0,200);
+```
+
+- Step 5 throws: reload and read the post before any second click on send.
+- On a profile activity page (`/in/<name>/recent-activity/`) the Comment button does not respond. Read the id with
+  `return [...new Set(post.outerHTML.match(/urn:li:activity:\d+/g))].map(u=>u.replace(/\d{4}/g,'$& ')).join('\n')` after the head
+  (groups of four, since long digit runs can be blocked), open `/feed/update/urn:li:activity:<id>/` and start at step 1. More than one id = a
+  reshare: open the post by its own link instead.
 
 ## X
 
@@ -76,7 +124,11 @@ Not run yet: correct this recipe after the first post.
 
 ## Gmail and GitHub
 
-- Mail: one query per question, with senders excluded and `THREAD_VIEW_MINIMAL`. Open a thread only when you need its body.
+- Morning mail: one query for steps 2, 6 and 9, with `THREAD_VIEW_MINIMAL` and every `pageToken` page. Monday: `newer_than:3d`.
+  Fill in the senders; the bot exclusion stays inside the job group, or it would hide the notifications:
+  `newer_than:1d {(-from:(<bot> OR <bot>) {interview application recruiter "phỏng vấn" "ứng tuyển"}) (from:(linkedin.com OR x.com OR facebookmail.com OR youtube.com) {comment commented "bình luận"}) from:(googlealerts-noreply@google.com OR <newsletter>)}`
+  Not run in this form yet: on the first morning compare its count with the old separate queries, and correct it here.
+  Sort the snippets into the three groups. Open a thread only when it needs an answer (or gives a news link).
   The connector leaves out spam: when a promised mail is missing, open `#spam` in Gmail in Chrome.
 - Before sending a mail from Chrome, read the signature that Gmail adds and remove it when it is out of date.
 - Before typing a body, check that the focused element is labelled "Message Body" (the writing-assistant box sits

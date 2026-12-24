@@ -2,8 +2,8 @@
 
 `tools/session/slots` prints one line per fixed slot of a day, sorted by time: `HH:MM  owner  what  (source)`. A
 restarted session runs it once and sets its reminders again for the slots still ahead, without reading the plan files
-itself. `--cron` prints one line per future slot that a session turns into a one-shot reminder; the tool never
-creates a reminder or writes a file.
+itself. `--cron` prints the reminder lines for the future slots, those of the same minute merged into one; `--due`
+prints the slots around now, for the prompt of a merged line. The tool never creates a reminder or writes a file.
 
 Every time comes from a file, except the few fixed rules that live only in skill text (FIXED, each naming its skill
 section). The owner of a slot follows the daily-start step it belongs to, through SKIPS, plan() and does() of
@@ -34,6 +34,10 @@ import _morninglib as ml
 VN_TZ = ml.VN_TZ
 UTC = dt.timezone.utc
 PAST = "[đã qua]"
+NO_SLOT = "không có mốc"
+# --due looks 10 min ahead and 20 min back: Claude Code may run a recurring reminder late (up to about 15 min) and
+# never while a turn is running. Slots that share a minute are at least 60 min apart, so at most one hour matches.
+DUE_BEFORE, DUE_AFTER = dt.timedelta(minutes=20), dt.timedelta(minutes=10)
 
 # Paths under the workspace root. Real paths outside it (class schedules) are listed only in the private SLOTS_CONFIG.
 REPOST_SCHEDULE = Path("private/ops/teaching/repost/schedule.md")
@@ -433,7 +437,7 @@ def render(ctx: Context, slots: list[Slot], na: list[str], dropped: int, seat: s
              f"{len(slots)} mốc, còn {len(ahead)}"]
     for s in slots:
         mark = f"  {PAST}" if s.when <= ctx.now else ""
-        lines.append(f"{s.when:%H:%M}  {s.owner:<4}  {s.what}  ({s.source}){mark}")
+        lines.append(f"{slot_line(s)}{mark}")
     if not slots:
         lines.append("không có mốc giờ cố định hôm nay")
     if dropped:
@@ -441,11 +445,34 @@ def render(ctx: Context, slots: list[Slot], na: list[str], dropped: int, seat: s
     return lines + na
 
 
+def slot_line(s: Slot) -> str:
+    return f"{s.when:%H:%M}  {s.owner:<4}  {s.what}  ({s.source})"
+
+
 def cron_lines(ctx: Context, slots: list[Slot], na: list[str]) -> list[str]:
-    """`minute hour day month *  prompt` for each slot still ahead; header and n/a lines start with `#`."""
-    lines = [f"# một lần mỗi dòng, {ctx.day:%d/%m/%Y}: phút giờ ngày tháng *  lời nhắc"]
+    """`minute hour[,hour...] day month *  prompt` for the slots still ahead; header and n/a lines start with `#`.
+
+    One line per owner and minute of the hour, so a session creates few reminders (each creation prints its whole
+    reminder list again, ecosys#184). A group of several slots gets a prompt that looks the slot up with --due; the
+    prompt carries the date, because a recurring reminder may fire once more when it expires days later."""
+    groups: dict[tuple[str, int], list[Slot]] = {}
     for s in slots:
         if s.when > ctx.now:
-            lines.append(f"{s.when.minute} {s.when.hour} {s.when.day} {s.when.month} *  "
-                         f"[mốc {s.when:%H:%M} · {s.owner}] {s.what} ({s.source})")
+            groups.setdefault((s.owner, s.when.minute), []).append(s)
+    lines = [f"# {ctx.day:%d/%m/%Y}: phút giờ ngày tháng *  lời nhắc. Dòng nhiều giờ (có dấu phẩy) = một nhắc lặp "
+             "(recurring), dòng một giờ = nhắc một lần. Ngày và tháng cố định nên nhắc lặp tự dừng sau hôm nay"]
+    for (owner, minute), group in groups.items():
+        hours = ",".join(str(h) for h in sorted({s.when.hour for s in group}))
+        if len(group) == 1:
+            prompt = f"[mốc {group[0].when:%H:%M} · {owner}] {group[0].what} ({group[0].source})"
+        else:
+            prompt = (f"[mốc phút {minute:02d} · {owner}] chạy `just slots --due --seat {owner} --date {ctx.day}` rồi "
+                      f"làm mốc :{minute:02d} nó in ra; \"{NO_SLOT}\" thì dừng")
+        lines.append(f"{minute} {hours} {ctx.day.day} {ctx.day.month} *  {prompt}")
     return lines + [f"# {x}" for x in na]
+
+
+def due_lines(ctx: Context, slots: list[Slot], na: list[str]) -> list[str]:
+    """The slots around now (DUE_BEFORE, DUE_AFTER), or one NO_SLOT line that counts the unreadable sources."""
+    lines = [slot_line(s) for s in slots if ctx.now - DUE_BEFORE <= s.when <= ctx.now + DUE_AFTER]
+    return lines or [NO_SLOT + (f" ({len(na)} nguồn n/a: xem `just slots`)" if na else "")]
