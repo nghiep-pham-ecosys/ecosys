@@ -955,3 +955,131 @@ dates whose guard is still text only, unless `tools/lessons/known-gaps.yaml` lis
 - How: grep the docs and scripts for every actor value and run each command after the change.
 - Seen: S42, 2026-12-23
 - Guard: text (guard idea: a test that parses the `--by` values in the docs)
+
+## Session S43 (2026-12-24)
+
+### Search the code before a brief says a check is missing
+- Why: a lane brief asked for a gate check that had been in the publish code for a month.
+- How: open the function that would hold the check and name it in the `Checked:` line; a git log and one file-name
+  grep are not enough.
+- Seen: S43, 2026-12-24
+- Guard: text (lane-brief-guard only checks that the line names a git log or grep)
+
+### Check whether an open issue already shipped before offering it as work
+- Why: two of three faults offered as work were fixed two days earlier; only the issues were still open.
+- How: look for a merged PR that refers to the issue, and for the live result.
+- Seen: S43, 2026-12-24
+- Guard: text (guard idea: list open issues that a merged PR refers to)
+
+### Read the seat of a session from its entrypoint before the CLI login
+- Why: the morning tools chose the Team seat inside Claude Desktop, because `claude auth status` answers for the CLI
+  login of the machine.
+- How: read `CLAUDE_CODE_ENTRYPOINT` first.
+- Seen: S43, 2026-12-24
+- Guard: test tools/session/tests (test_desktop_entrypoint_is_pro_without_auth_status, ecosys#207)
+
+### Save the ids of an irreversible step before any later check
+- Why: an upload job kept its result file only after the live check, so a dead runner could cause a second upload. `gh
+  release upload --clobber` is a delete, then an upload, and can lose the old file.
+- How: write the ids to durable storage first; delete the draft when that write fails, so a re-run cannot upload a
+  complete batch again.
+- Seen: S43, 2026-12-24
+- Guard: test lab-to-prod tests/test_youtube_live_check.py
+
+### Do not identify one upload by a tag that can be used again
+- Why: a batch staged again under the same tag would have taken the old video ids, and the cleanup would have deleted
+  its new files.
+- How: compare the upload time with the staging time before trusting a stored result.
+- Seen: S43, 2026-12-24
+- Guard: test nghiep-motion-studio (test_a_result_from_before_the_staging_is_ignored)
+
+### Treat a failed download as unknown, not as absent
+- Why: a network error on a queue run was read as "not uploaded", so a complete batch could be sent again.
+- How: only gh's own "no artifact" message may count as absent; every other error stops the step.
+- Seen: S43, 2026-12-24
+- Guard: test nghiep-motion-studio (test_a_gh_failure_is_never_taken_for_not_uploaded)
+
+### Decide a memory-based test skip when the test starts
+- Why: in a 6-minute run the free memory fell below the floor after import, and the guard's exit 3 looked like a code
+  failure.
+- How: check the memory inside the test, not at import. Exit 3 in an unrelated test: run it again first, with the env
+  variables that `just` sets.
+- Seen: S43, 2026-12-24
+- Guard: text (known gap in nghiep-motion-studio tests/guardskip.py)
+
+### Put the lane name in every log and scratch file name
+- Why: two lanes wrote to the same log, and a green run looked like 17 failures.
+- How: name the file `<session>-<lane>-<what>.log`.
+- Seen: S43, 2026-12-24
+- Guard: text (the brief template can give the log path)
+
+### Leave a field empty when there is nothing to post
+- Why: a pack builder gave the note "Not needed" a copy button, as if it were the first comment of 8 posts.
+- How: an empty value means nothing; a sentence is content.
+- Seen: S43, 2026-12-24
+- Guard: test (test_a_note_in_the_comment_block_is_not_a_comment, private ops)
+
+### Read the real files before writing a guard for a file type
+- Why: a clock guard looked for done marks, but review files write `Finished by ...:`.
+- How: list the forms in use with grep, then write the pattern and one test per form.
+- Seen: S43, 2026-12-24
+- Guard: test .claude/hooks/tests/test_clock_guard.py
+
+### Reproduce a false block with the exact command before fixing the guard
+- Why: an issue blamed worktree paths; the hook really lost the folder in `env -C` and in `git -C $W`.
+- How: run the hook with the blocked command as input, and keep that command as a test.
+- Seen: S43, 2026-12-24
+- Guard: test .claude/hooks/tests/test_claude_link_guard.py
+
+### Compare old and new behaviour when a guard learns a new shell form
+- Why: the first fix let through lines that the old version blocked; a second reviewer found it, the lane's tests did
+  not.
+- How: run both versions on the same inputs, and keep the old folder as a candidate unless the move is certain.
+- Seen: S43, 2026-12-24
+- Guard: test .claude/hooks/tests/test_claude_link_guard.py (test_uncertain_cd_keeps_both_folders)
+
+### Measure card text as it is drawn, in width and in height
+- Why: a long label was clipped and a two-line note was drawn under the lesson, because the measure ignored capitals
+  and letter spacing.
+- How: measure the final string with the final style; raise when it does not fit.
+- Seen: S43, 2026-12-24
+- Guard: test lab-to-prod tests/test_render.py (width; the height is open in lab-to-prod#134)
+
+### Write a row that a tool reads in the tool's own format
+- Why: a posted item was logged with its id at the end, so the slot list still showed it as open.
+- How: put the row format next to the place where the writer works: id first, one row per channel.
+- Seen: S43, 2026-12-24
+- Guard: text (tools/session/README.md)
+
+### Write a filter's own figure as reported, not as measured
+- Why: an approved post gave a loudness figure as measured, but it was the filter's own report before the encode.
+- How: write "measured" only for a separate measurement of the file, and name the file.
+- Seen: S43, 2026-12-24
+- Guard: text (guard idea: a line in the fact-check step of lab-to-prod)
+
+### Spell numbers and acronyms out for the cloned voice
+- Why: "8192" was read as "eight nine two" and "16384" as "sixteen point three eight four"; some lines were read
+  twice.
+- How: give the voice step words, not digits, listen again with a larger model, and retake every line that differs.
+- Seen: S43, 2026-12-24
+- Guard: text (guard idea: the voice step spells numbers of 3 digits and more)
+
+### Quote a YAML value that contains a colon and a space
+- Why: a new deadline line broke the whole file, because an unquoted value held `: `.
+- How: quote every free-text value, and run the file's checker in the same step.
+- Seen: S43, 2026-12-24
+- Guard: text (the deadlines checker fails on it)
+
+### Keep sample values out of an extraction prompt
+- Why: the prompt said "a percent, for example 8", and the model returned 8 for three documents that print another
+  rate.
+- How: describe the format without a value; compare each wrong answer with the words of the prompt before blaming the
+  model.
+- Seen: S43, 2026-12-24
+- Guard: not automatable — only a score on labelled samples shows it
+
+### Give a duplicate check a second key
+- Why: the first copy had no tax ID, so the key tax ID + number never matched, and the second copy went through.
+- How: add a second key (seller name + number), and test the case where the first copy is incomplete.
+- Seen: S43, 2026-12-24
+- Guard: text (covered by a test in a local demo only)
