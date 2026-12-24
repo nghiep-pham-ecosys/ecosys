@@ -110,16 +110,25 @@ const c=n(post.innerText).split('• You')[1]||'';if(!c.includes(START))die('com
 - Proof: the length of the editor text equals the length computed from the pack file.
 - Code goes into the first comment.
 
-## Reposts (LinkedIn + personal Facebook)
+## Reposts (LinkedIn + personal Facebook + X)
 
-Not run yet: correct this recipe after the first post.
+First run 2026-12-24 (all three places).
 
-- Check both profiles for the first line of the post. Found → already posted, so stop and log it.
-- LinkedIn first: image and `Alt (EN)`, then the text from the paste page, then publish. Open the new post, and paste
-  `LinkedIn comment` as the first comment.
+- Check every profile for the first line of the post. Found → already posted, so stop and log it.
+- LinkedIn first: image and `Alt (EN)`, then the text, then publish. Open the new post and add `LinkedIn comment` as the
+  first comment.
+  - Text: `ctrl+v` drops blank lines here (27 lines became 17). Enter the whole text with one `type` action, for the
+    post and for the comment. Then join the editor's `p` elements with newlines and compare the sha256 with the pack.
+  - Image: the Media button opens the system file dialog, which the session cannot use. Stop the click of the file
+    input with a script, attach the input to the page, then use `file_upload`.
+  - Link of the new post: take the id from "View analytics" on the first post in recent activity. The list of urns in
+    the page HTML can miss the newest post.
 - Facebook next, on the personal profile (his own name, audience Public), not the Page: same image, `Facebook (VI)`, then
-  `Facebook comment`.
-- Blank lines matter in both editors: compare the text length with the pack before each submit.
+  `Facebook comment`. `ctrl+v` keeps the blank lines.
+  - The "Posting" box can hang after the post is up. Check the profile in another tab; never press Post again.
+- X last, when the pack has the X blocks: write the post at `/home` and the reply at
+  `/intent/post?in_reply_to=<post id>`. `ctrl+v` works in both.
+- Compare the text with the pack before each submit.
 - The daily share of the Page post stays a separate step.
 
 ## Gmail and GitHub
