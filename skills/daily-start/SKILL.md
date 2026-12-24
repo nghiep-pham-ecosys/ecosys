@@ -72,9 +72,11 @@ one short block per section, in this order:
 
 1. **Lịch hôm nay.** [CC Team] `notion-calendar-list-events` (`notion-ecosys`, today 00:00–24:00, Asia/Ho_Chi_Minh), or the
    Google Calendar connector. Fixed blocks with times; the next free window for Claude Code work (the planned window
-   is the `1. Lịch` line of `just morning`, from `sessions.yaml`).
-2. **Mail tuyển dụng.** [Pro; CC Team writes `applications.yaml` from its report] Gmail connector, `newer_than:1d` (Monday: `newer_than:3d`), job-related senders and words.
-   Exclude bot senders, follow `pageToken` until no page is left, and rescan at the start of the job-search block.
+   is the `1. Lịch` line of `just morning`, from `sessions.yaml`). The Pro session makes no calendar call.
+2. **Mail tuyển dụng.** [Pro; CC Team writes `applications.yaml` from its report] One combined Gmail query, `newer_than:1d` (Monday: `newer_than:3d`), covers
+   job mail, comment notifications (step 9) and newsletters (step 6): the Gmail recipe in chrome-recipes. Minimal view;
+   open only a thread that needs an answer. Exclude bot senders from the job mail, follow `pageToken` until no page is
+   left, and rescan only the job mail at the start of the job-search block.
    Security alerts are filtered by the connector: say so instead of reporting none.
    For each reply: which application (by `#id` from `private/ops/jobs/applications.yaml`), what it asks, the proposed
    stage change. A stage change needs Nghiep's yes (`jobs`). Gmail not connected on this account → say so and skip.
@@ -85,8 +87,8 @@ one short block per section, in this order:
    connectors: items assigned to Nghiep or updated in the last day, grouped as done / in progress / in review /
    blocked, one line each. Report in the session chat only: never write it to a file, commit, issue, Notion or the inbox
    (root `CLAUDE.md`). Never write to the trackers. No connector on this account → say so and skip.
-6. **Tin ngành.** [Pro] Two or three items from newsletters and alerts in Gmail from the last day, one line each with the
-   link. No mail access → skip.
+6. **Tin ngành.** [Pro] Two or three items from the newsletters and alerts of the step 2 query, one line each with the
+   link (open at most those). No mail access → skip.
 7. **Bài học hôm nay.** [CC Team] The `7.` line of `just morning` (`check_sohoc.py --days 2`, `check_listening.py`). Missing →
    write it now (§2), and record the slip as a lesson (the lessons were due at the evening close and the Sunday
    review, ecosys#167).
@@ -111,8 +113,8 @@ one short block per section, in this order:
    Telegram stays skipped until its token is set: report it as "not configured", not as a missed post.
 9. **Bình luận.** [split: CC Team YouTube and the Facebook Page; Pro LinkedIn and X] Find new comments on the posts of the last 7 days, draft replies, and post them after one
    approval for the whole batch (Nghiep, 2026-11-27). Each reply speaks for Nghiep, so it needs his yes (ADR 0003).
-   - Find (Pro): the Gmail connector, `newer_than:1d` (Monday `newer_than:3d`), the comment notifications from LinkedIn,
-     X, Facebook and YouTube. Mail only says which post has something new; read the thread at the source.
+   - Find (Pro): the comment notifications (LinkedIn, X, Facebook, YouTube) of the step 2 query. Mail only says which
+     post has something new; read the thread at the source.
    - YouTube and the Facebook Page (CC Team): run the lab-to-prod `comments.yml` workflow with `mode=list`. After the yes,
      run it with `mode=reply` and the approved replies (lab-to-prod#61). A Facebook reply needs the
      `pages_manage_engagement` scope on the Page token. Until lab-to-prod#127 ships, the Pro session reads the comment text
@@ -145,8 +147,9 @@ one short block per section, in this order:
    batch the same day (Nghiep, 2026-12-15, after the 13/12 set went up with title and chapters only).
 12. **Bình luận LinkedIn ra ngoài.** [Pro] Find up to 20 posts from the last 48 h by well-known accounts in the same topics
    (agents and evals, cloud, simulation, physical AI) and draft one comment each, using only facts from Nghiep's
-   own posts and projects. Each comment speaks for him (ADR 0003): the drafts join the 12:30 batch, and after his yes
-   the Pro session posts them in Claude in Chrome. Never post a comment that claims something he has not said.
+   own posts and projects. Look at his own Comments page before drafting. Each comment speaks for him (ADR 0003): the
+   drafts join the 12:30 batch, and after his yes the Pro session posts them (LinkedIn recipes). Never post a comment
+   that claims something he has not said.
 13. **Cộng đồng lớp học.** [split: CC Team builds the pack; Pro posts from it] The class community spaces and their posting schedule are listed in
    `private/ops/teaching/community-log.md`. The CC Team session builds the day's posting pack
    (`teaching/postpack.py`) and Nghiep approves the pack once there (Nghiep, 2026-12-15). The Pro session reads only
@@ -171,6 +174,10 @@ one short block per section, in this order:
 Then propose the day's checklist (3–6 items, each with "xong khi") from the master plan, `sessions.yaml`, the board
 and the inbox. Nghiep's answer goes under "Nghiep's decisions" in `.tmp-session/VIEC-HOM-NAY.md` (`session`, "The day's list").
 
+**The Pro session compacts right after its report** (ecosys#184). A session cannot run `/compact` itself, so once its
+results are in the morning file and its reminders are set, the last line of the report asks Nghiep to type it:
+"Anh gõ `/compact` giúp em."
+
 ## 2. Lessons in the study book
 
 - File: `private/ops/learn/so-hoc.md`, newest section on top, right under the speaking-method section.
@@ -186,9 +193,9 @@ and the inbox. Nghiep's answer goes under "Nghiep's decisions" in `.tmp-session/
 
 ## 3. Close of day ("chốt ngày")
 
-- Study check first (review 2026-W48): one question with buttons per study block on today's calendar: xong / một
-  nửa / bỏ. Turn the answers into hours (block length × 1, 0.5 or 0) and write them in the score line, so the Sunday
-  review compares real study hours with the learn budget.
+- Study check first (review 2026-W48): one question with buttons per study block of today (`blocks` in
+  `private/ops/plan/routine.yaml`, no calendar call): xong / một nửa / bỏ. Turn the answers into hours (block
+  length × 1, 0.5 or 0) and write them in the score line, so the Sunday review compares real study hours with the learn budget.
 - Score: items done / items planned, by group (posts, job search, projects, study), with a percent.
 - Append one line to `private/ops/learn/daily-score.md`; what was missed goes in that line too. Do not retell the day in
   `lesson-log.md`: only the lesson writer adds its "Soạn" line there.

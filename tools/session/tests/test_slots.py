@@ -290,10 +290,48 @@ class Cli(Base):
         out = run_cli("--seat", "pro", "--cron", root=self.root, work=self.work).splitlines()
         self.assertTrue(out[0].startswith("#"))
         jobs = [line for line in out if not line.startswith("#")]
-        self.assertEqual(jobs[0], "15 15 4 3 *  [mốc 15:15 · pro] đăng p02 (Example space) từ gói "
-                                  "(CHƯA DUYỆT: giữ lại) (schedule.md)")
+        self.assertEqual(jobs[0], "15 15,18 4 3 *  [mốc phút 15 · pro] chạy `just slots --due --seat pro --date "
+                                  "2026-03-04` rồi làm mốc :15 nó in ra; \"không có mốc\" thì dừng")
+        self.assertEqual(jobs[1], "0 21 4 3 *  [mốc 21:00 · pro] lô duyệt 21:00: nháp của phiên Pro đã nằm trong "
+                                  "file lô (daily-start §1 Approval windows)")
         self.assertEqual([line.split()[:4] for line in jobs],
-                         [["15", "15", "4", "3"], ["15", "18", "4", "3"], ["0", "21", "4", "3"]])
+                         [["15", "15,18", "4", "3"], ["0", "21", "4", "3"]])
+
+    def test_cron_header_names_the_recurring_lines(self):
+        head = run_cli("--seat", "pro", "--cron", root=self.root, work=self.work).splitlines()[0]
+        self.assertIn("nhiều giờ (có dấu phẩy) = một nhắc lặp (recurring)", head)
+        self.assertIn("tự dừng sau hôm nay", head)
+
+    def test_cron_merges_per_owner_and_same_time_slots(self):
+        out = run_cli("--seat", "all", "--cron", root=self.root, work=self.work,
+                      now="2026-03-04T07:00:00+07:00").splitlines()
+        jobs = [line for line in out if not line.startswith("#")]
+        self.assertTrue([j for j in jobs if j.startswith("15 8,15,18 4 3 *  [mốc phút 15 · pro]")], jobs)
+        self.assertTrue([j for j in jobs if j.startswith("15 8 4 3 *  [mốc 08:15 · team] gói đăng")], jobs)
+        # 08:30 holds two slots (X, the Facebook share) and appears once
+        same = [j for j in jobs if j.startswith("30 8,12 4 3 *  [mốc phút 30 · pro]")]
+        self.assertEqual(len(same), 1, jobs)
+        self.assertIn("just slots --due --seat pro --date 2026-03-04", same[0])
+
+    def due(self, now, *args):
+        return run_cli("--seat", "pro", "--due", *args, root=self.root, work=self.work, now=now).splitlines()
+
+    def test_due_prints_only_the_slots_around_now(self):
+        expect = ["15:15  pro   đăng p02 (Example space) từ gói (CHƯA DUYỆT: giữ lại)  (schedule.md)"]
+        for hhmm in ("15:05", "15:15", "15:35"):
+            with self.subTest(hhmm=hhmm):
+                self.assertEqual(self.due(f"2026-03-04T{hhmm}:00+07:00"), expect)
+        for hhmm in ("15:04", "15:36"):
+            with self.subTest(hhmm=hhmm):
+                self.assertEqual(self.due(f"2026-03-04T{hhmm}:00+07:00"), ["không có mốc"])
+        self.assertEqual(len(self.due("2026-03-04T08:30:00+07:00")), 3)  # 08:15 and both 08:30 slots
+
+    def test_due_of_a_reminder_that_fires_on_a_later_day(self):
+        self.assertEqual(self.due("2026-03-11T15:15:00+07:00", "--date", "2026-03-04"), ["không có mốc"])
+
+    def test_due_counts_unreadable_sources(self):
+        write(self.root / sl.SESSIONS_FILE, "sessions: [unclosed\n")
+        self.assertEqual(self.due("2026-03-04T10:00:00+07:00"), ["không có mốc (1 nguồn n/a: xem `just slots`)"])
 
     def test_seat_from_claude_auth_status(self):
         stub, log = self.claude_stub("team")

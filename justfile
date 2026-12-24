@@ -52,7 +52,7 @@ morning *args:
 tokens *args:
     @{{python}} tools/session/tokens "$@"
 
-# Today's fixed time slots per session, so a restarted session sets its reminders again; writes nothing (args: --seat team|pro|all, --date YYYY-MM-DD, --cron, --schedule PATH)
+# Today's fixed time slots per session, so a restarted session sets its reminders again; writes nothing (args: --seat team|pro|all, --date YYYY-MM-DD, --cron, --due, --schedule PATH)
 slots *args:
     @{{python}} tools/session/slots "$@"
 
