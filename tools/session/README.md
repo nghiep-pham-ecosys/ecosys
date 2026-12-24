@@ -59,6 +59,11 @@ just slots --date 2026-03-04   # another day
 
 - Line: `HH:MM  owner  what  (source)`. A slot already past ends with `[đã qua]`. The tool creates no reminder
   and writes no file.
+- A post that is already logged ends with `[đã đăng]`, and `--cron` and `--due` leave it out. The log is the path under
+  `post_log:` in the private `slots.yaml` (relative to the workspace root), a Markdown table `| Date | Space | Post |
+  Link | ... |`. A row counts when it has the date, the post id (`p01 ...`, `w3-b01 ...` or `W3 Board 01 ...`), the
+  first word of the channel and a link. A `LinkedIn + Facebook` row needs both log rows. Without `post_log` nothing is
+  marked; a declared log that is missing or unreadable prints one `n/a` line and marks nothing.
 - `--cron` merges the slots of one owner and minute, so a session sets about 3 reminders instead of 10 (each new
   reminder prints the whole list again, ecosys#184). A line with several hours is one recurring reminder whose prompt
   runs `just slots --due` with the seat and the date; a line with one hour is a one-shot. Day and month are fixed, so
