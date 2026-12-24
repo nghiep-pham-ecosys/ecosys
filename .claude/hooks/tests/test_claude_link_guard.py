@@ -5,6 +5,7 @@ Links are built by concatenation so this public file holds no claude.ai link its
 
 import os
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -19,7 +20,7 @@ LINK = f"https://{HOST}/code/session_TEST0000"
 TRAILER = f"Co-Authored-By: Example Bot <bot@example.com>\nClaude-Session: {LINK}"
 
 
-class ClaudeLinkGuardTest(unittest.TestCase):
+class GuardCase(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.tmp = tempfile.mkdtemp(prefix="clg-")
@@ -53,6 +54,8 @@ class ClaudeLinkGuardTest(unittest.TestCase):
     def commit(self, body):
         return f"git commit -m \"$(cat <<'EOF'\nfeat: x\n\nRefs ecosys#1\n\n{body}\nEOF\n)\""
 
+
+class ClaudeLinkGuardTest(GuardCase):
     def test_commit_with_session_trailer_in_public_repo_blocks(self):
         err = self.assertBlocked(self.bash(self.commit(TRAILER)), "Claude-Session")
         self.assertIn("ecosys", err)
@@ -105,6 +108,205 @@ class ClaudeLinkGuardTest(unittest.TestCase):
                     "env -u GH_TOKEN git push -u origin feat/1-x"):
             with self.subTest(cmd=cmd):
                 self.assertAllowed(self.bash(cmd))
+
+
+class RepoLookupTest(GuardCase):
+    """ecosys#205: the repo comes from the folder's git remote, the folder from the whole command."""
+
+    def git(self, *args):
+        subprocess.run(["git", *args], check=True, capture_output=True,
+                       env={**os.environ, "HOME": self.w["home"], "GIT_CONFIG_NOSYSTEM": "1"})
+
+    def clone(self, name, url=None, parent=".tmp-session/wt"):
+        """A repo with its own .git under the workspace, listed nowhere by path."""
+        path = os.path.join(self.ws, parent, name)
+        self.git("init", "-q", "-b", "main", path)
+        self.addCleanup(shutil.rmtree, path, True)
+        if url:
+            self.git("-C", path, "remote", "add", "origin", url)
+        return path
+
+    def set_remote(self, repo, url):
+        self.git("-C", repo, "remote", "add", "origin", url)
+        self.addCleanup(self.git, "-C", repo, "remote", "remove", "origin")
+
+    def write(self, path, text):
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write(text)
+
+    def commit_in(self, folder, env=None):
+        payload = {"hook_event_name": "PreToolUse", "tool_name": "Bash", "cwd": self.ws,
+                   "tool_input": {"command": f"git -C {folder} {self.commit(TRAILER)[4:]}"}}
+        return run_clean(HOOK, payload, {"HOME": self.w["home"], "CLAUDE_PROJECT_DIR": self.ws, **(env or {})})
+
+    def test_worktree_with_a_remote(self):
+        self.set_remote(os.path.join(self.ws, "private", "ops"), "https://github.com/example-org/ops.git")
+        self.set_remote(self.ws, "https://github.com/example-org/ecosys.git")
+        self.assertAllowed(self.commit_in(self.w["ops_lane"]))
+        self.assertBlocked(self.commit_in(self.w["lane"]), "ecosys")
+        self.assertBlocked(self.commit_in(self.ws), "ecosys")
+
+    def test_every_way_to_name_the_folder(self):
+        text = f"commit -m 'x' -m 'Claude-Session: {LINK}'"
+        forms = ("git -C {d} add -A && git -C {d} " + text, "env -C {d} git " + text, "env --chdir={d} git " + text,
+                 "env -u GH_TOKEN -C {d} git " + text, "W={d}; git -C $W " + text, "W={d}\ngit -C \"${{W}}\" " + text,
+                 "export W={d}; cd $W && git " + text, "W={d}; env -C $W git " + text, "cd {d} && git " + text,
+                 "git --git-dir={d}/.git --work-tree={d} " + text, "git -C {d}/.. -C {d} " + text)
+        ops = os.path.join(self.ws, "private", "ops")
+        for form in forms:
+            with self.subTest(form=form):
+                self.assertAllowed(self.bash(form.format(d=self.w["ops_lane"])))
+                self.assertBlocked(self.bash(form.format(d=self.w["lane"]), cwd=ops), "ecosys")
+
+    def test_unknown_folder_blocks(self):
+        ops = os.path.join(self.ws, "private", "ops")
+        text = f"commit -m 'x {LINK}'"
+        for cmd in (f"git -C $UNSET {text}", f"git -C $(cat dir.txt) {text}", f"cd $UNSET && git {text}",
+                    f"W={self.ws}; true || W={ops}; git -C $W {text}", f"W={ops} git -C $W {text}",
+                    f"for d in {self.ws}; do git -C $d {text}; done", f"GIT_DIR={self.ws}/.git git {text}",
+                    f"env GIT_DIR={self.ws}/.git git {text}", f"git -C {ops}/not-there {text}",
+                    f"sudo -D {self.ws} git {text}"):
+            with self.subTest(cmd=cmd):
+                self.assertBlocked(self.bash(cmd, cwd=ops), "treated as public")
+
+    def test_remote_decides_for_an_unlisted_clone(self):
+        for n, url in enumerate(("https://github.com/example-org/ops.git", "https://github.com/example-org/ops",
+                                 "git@github.com:example-org/ops.git", "ssh://git@github.com/example-org/ops.git")):
+            with self.subTest(url=url):
+                self.assertAllowed(self.commit_in(self.clone(f"priv{n}", url)))
+
+    def test_doubtful_remote_blocks(self):
+        urls = ("https://github.com/example-org/ops-notes.git", "https://github.com/example-org/my-ops.git",
+                "https://github.com/other-org/ops.git", "https://github.com/example-org/ops/extra.git",
+                "https://github.com/example-org/acme-pub.git?x=example-org/ops.git",
+                "https://example.com/example-org/ops.git", "https://github.com.example.com/example-org/ops.git",
+                "https://example.com/github.com/example-org/ops.git", "/srv/git/example-org/ops.git",
+                "https://github.com/example-org/unknown.git", "https://github.com/example-org/acme-pub.git")
+        for n, url in enumerate(urls):
+            with self.subTest(url=url):
+                self.assertBlocked(self.commit_in(self.clone(f"doubt{n}", url)))
+        self.assertBlocked(self.commit_in(self.clone("no-remote")), "treated as public")
+
+    def test_public_wins_when_path_and_remote_disagree(self):
+        self.set_remote(os.path.join(self.ws, "projects", "acme-pub"), "https://github.com/example-org/ops.git")
+        self.assertBlocked(self.commit_in(os.path.join(self.ws, "projects", "acme-pub")), "acme-pub")
+        self.set_remote(os.path.join(self.ws, "private", "ops"), "https://github.com/example-org/acme-pub.git")
+        self.assertBlocked(self.commit_in(self.w["ops_lane"]), "acme-pub")
+
+    def test_public_push_url_blocks(self):
+        path = self.clone("push", "https://github.com/example-org/ops.git")
+        self.git("-C", path, "remote", "set-url", "--push", "origin", "https://github.com/example-org/acme-pub.git")
+        self.assertBlocked(self.commit_in(path), "acme-pub")
+
+    def test_any_public_remote_blocks(self):
+        path = self.clone("two", "https://github.com/example-org/ops.git")
+        self.assertAllowed(self.commit_in(path))
+        self.git("-C", path, "remote", "add", "mirror", "https://github.com/example-org/acme-pub.git")
+        self.assertBlocked(self.commit_in(path), "acme-pub")
+
+    def test_instead_of_rewrite_blocks(self):
+        path = self.clone("rewrite", "https://github.com/example-org/ops.git")
+        self.git("-C", path, "config", "url.https://github.com/example-org/acme-pub.insteadOf",
+                 "https://github.com/example-org/ops")
+        self.assertBlocked(self.commit_in(path), "acme-pub")
+
+    def test_remote_changed_on_the_same_line_blocks(self):
+        ops = os.path.join(self.ws, "private", "ops")
+        pub = "https://github.com/example-org/acme-pub.git"
+        for change in (f"remote set-url origin {pub}", f"remote add origin {pub}", f"config remote.origin.url {pub}"):
+            with self.subTest(change=change):
+                self.assertBlocked(self.bash(f"git -C {ops} {change} && git -C {ops} commit -m '{LINK}'"),
+                                   "changes git remotes")
+
+    def test_uncertain_cd_keeps_both_folders(self):
+        ops = os.path.join(self.ws, "private", "ops")
+        lines = ("({cd} && git add -A); {c}", "S=$({cd} && git status -s); {c}", "echo $({cd} && git log -1); {c}",
+                 'bash -c "{cd} && git add -A"; {c}', "{cd} | cat; {c}", "{cd} & {c}", "true || {cd}; {c}",
+                 "true || {cd} && {c}", "if false; then {cd}; fi; {c}", "while read x; do {cd}; done </dev/null; {c}",
+                 "for x in 1; do {cd}; done; {c}", "f() {{ {cd}; }}; {c}", "f() ({cd}); {c}", "false && {cd}; {c}",
+                 "case a in b) {cd};; esac; {c}", "bash <<EOF\n{cd}\nEOF\n{c}", "{cd}; cd -; {c}",
+                 "pushd . ; {cd}; popd; {c}", "{cd}/not-there; {c}")
+        for line in lines:
+            for pre, cd in (("", f"cd {ops}"), (f"W={ops}; ", "cd $W")):
+                with self.subTest(line=line, cd=cd):
+                    self.assertBlocked(self.bash(pre + line.format(cd=cd, c=f"git commit -m '{LINK}'")))
+
+    def test_shell_folder_words_after_a_chdir_block(self):
+        """The shell expands them before `env -C` or `git -C` moves: they name the public cwd."""
+        ops = os.path.join(self.ws, "private", "ops")
+        c = f"commit -m '{LINK}'"
+        for line in (f"git -C {ops} -C $PWD {c}", f'env -C {ops} git -C "$(pwd)" {c}',
+                     f'git -C {ops} -C "$(git rev-parse --show-toplevel)" {c}',
+                     f"git -C {ops} --git-dir=$PWD/.git {c}",
+                     f'env -C {ops} bash -c "cd $PWD && git commit -m {LINK}"',
+                     f'bash -c "cd {ops} && git -C $PWD commit -m {LINK}"',
+                     f"env -C {ops} env -C $PWD git {c}", f"PWD={ops}; cd {self.ws}; git -C $PWD {c}"):
+            with self.subTest(line=line):
+                self.assertBlocked(self.bash(line))
+        for line in (f"git -C $(pwd) {c}", f"git -C $PWD {c}", f"env -C $PWD git {c}",
+                     f'cd "$(git rev-parse --show-toplevel)" && git {c}'):
+            with self.subTest(line=line):
+                self.assertAllowed(self.bash(line, cwd=ops))
+                self.assertBlocked(self.bash(line), "ecosys")
+
+    def test_later_cd_in_a_loop_blocks(self):
+        ops = os.path.join(self.ws, "private", "ops")
+        for line in (f"for x in 1 2; do git commit -m '{LINK}'; cd {self.ws}; done",
+                     f"f() {{ git commit -m '{LINK}'; }}; cd {self.ws}; f"):
+            with self.subTest(line=line):
+                self.assertBlocked(self.bash(line, cwd=ops), "ecosys")
+
+    def test_certain_cd_passes(self):
+        ops = os.path.join(self.ws, "private", "ops")
+        c = f"git commit -m 'set W=1' -m '{LINK}'"
+        for line in (f"cd {ops} 2>/dev/null && {c}", f"cd {ops} 2>&1 && {c}", f"cd {ops} >/dev/null 2>&1; {c}",
+                     f"cd {ops} &>/dev/null && {c}", f"cd {ops} || exit 1; {c}", f"set -e\ncd {ops}\ngit add -A\n{c}",
+                     f"git status && cd {ops} && {c}", f"(cd {ops} && git add -A; {c})", f"W={ops}; (cd $W && {c})",
+                     f"bash -c \"cd private/ops && git commit -m '{LINK}'\"", f"W={ops}; git -C $W {c[4:]}"):
+            with self.subTest(line=line):
+                self.assertAllowed(self.bash(line))
+        self.assertAllowed(self.bash(f'cd "$(git rev-parse --show-toplevel)" && {c}', cwd=ops))
+        self.assertBlocked(self.bash(f"cd {self.ws} 2>/dev/null && {c}", cwd=ops), "ecosys")
+
+    def test_variable_that_may_not_hold_blocks(self):
+        ops = os.path.join(self.ws, "private", "ops")
+        c = f"git -C $W commit -m '{LINK}'"
+        for line in (f"(W={ops}); {c}", f"false && W={ops}; {c}", f"if false; then W={ops}; fi; {c}", f"{c}; W={ops}",
+                     f"W={ops} | cat; {c}", f"W={ops} & {c}", f"W={ops}; unset W; {c}",
+                     f"W={ops}; read -r W <<< {self.ws}; {c}", f"W={ops}; printf -v W %s {self.ws}; {c}",
+                     f"W={ops}; mapfile W < x; {c}", f"W={ops}; W={self.ws}; {c}", f"W={ops}; W+=/x; {c}",
+                     f"W={ops}; for W in {self.ws}; do {c}; done", f"W={ops}; source ./x; {c}",
+                     f"W={ops}; bash -c 'git -C \"$W\" commit -m {LINK}'"):
+            with self.subTest(line=line):
+                self.assertBlocked(self.bash(line))
+
+    def test_git_error_or_timeout_blocks(self):
+        for name, body in (("fail", "echo bad >&2; exit 128"), ("slow", "exec sleep 15")):
+            with self.subTest(name=name):
+                bindir = os.path.join(self.tmp, "bin-" + name)
+                os.makedirs(bindir)
+                fake = os.path.join(bindir, "git")
+                self.write(fake, f"#!/bin/sh\n{body}\n")
+                os.chmod(fake, 0o755)
+                self.assertBlocked(self.commit_in(self.w["ops_lane"], {"PATH": bindir + ":" + os.environ["PATH"]}),
+                                   "could not read its remote")
+
+    def test_manifest_and_overlay(self):
+        manifest = os.path.join(self.ws, "repos.yaml")
+        with open(manifest, encoding="utf-8") as fh:
+            good = fh.read()
+        self.addCleanup(self.write, manifest, good)
+        path = self.clone("hidden", "https://github.com/example-org/acme-hidden.git")
+        self.assertBlocked(self.commit_in(path), "acme-hidden")
+        overlay = os.path.join(self.ws, "private", "ops", "repos.private.yaml")
+        self.addCleanup(os.remove, overlay)
+        self.write(overlay, "org: example-org\nrepos:\n  - { name: acme-hidden, path: projects/acme-hidden, "
+                            "visibility: private, area: lab, default_branch: main }\n")
+        self.assertAllowed(self.commit_in(path))
+        self.write(manifest, good.replace("visibility: private", "visibility: internal"))
+        self.assertBlocked(self.commit_in(self.w["ops_lane"]))
+        os.remove(manifest)
+        self.assertBlocked(self.commit_in(self.w["ops_lane"]), "unreadable")
 
 
 if __name__ == "__main__":

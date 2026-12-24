@@ -56,6 +56,7 @@ import os
 import posixpath
 import re
 import shlex
+import subprocess
 import sys
 from urllib.parse import unquote
 
@@ -1644,6 +1645,9 @@ def _walk(command: str, depth: int):
         (same-line variables), wrappers, piped (stdin comes from a pipe) and
         feed ((text, dynamic) the pipe source writes, or None).
     ("body", kind, text): a here-document body that is not shell.
+        depth, first, ops and next_ops place it: the nesting level, the first
+        command of its text, the separators before and after it.
+    ("bodies", depth, None): the here-documents of the text follow.
     ("opaque", kind, raw_tokens): a shell reads code the guard cannot see
         (`curl ... | sh`, `bash <(cat x)`, `echo "$X" | bash`).
 
@@ -1681,7 +1685,8 @@ def _walk_text(text: str, depth: int, env: dict):
             core, wrapper_texts, wrappers = [], [], []
         piped = any(o in ("|", "|&") for o in ops)
         feed = _literal_feed(prev) if piped and prev is not None else None
-        info = {"core": core, "env": env, "wrappers": wrappers, "piped": piped, "feed": feed}
+        info = {"core": core, "env": env, "wrappers": wrappers, "piped": piped, "feed": feed,
+                "depth": depth, "first": idx == 0, "ops": ops, "next_ops": next_ops}
         yield ("seg", seg, info)
         prev = seg
         if depth >= MAX_DEPTH:
@@ -1707,6 +1712,8 @@ def _walk_text(text: str, depth: int, env: dict):
                 yield from _walk(src[0], depth + 1)
             if src is None or src[1]:
                 yield ("opaque", fed, seg)
+    if bodies:
+        yield ("bodies", depth, None)
     for kind, body, quoted in bodies:
         if kind == "shell" and depth < MAX_DEPTH:
             yield from _walk(body, depth + 1)
@@ -1770,6 +1777,15 @@ def command_infos(command: str) -> list[dict]:
             info["raw"] = event[1]
             out.append(info)
     return out
+
+
+def command_passes(command: str) -> list[list[tuple]]:
+    """The _walk events of the line as typed and, when it differs, of the line with its
+    own variables filled in: one list per pass, so a caller that follows `cd` starts
+    each pass from the payload cwd."""
+    resolved, env = _resolve(command, True)
+    texts = [command] if resolved == command else [command, resolved]
+    return [list(_walk_text(text, 0, env)) for text in texts]
 
 
 def raw_segments(command: str) -> list[list[str]]:
@@ -2456,6 +2472,57 @@ def visibility_of_name(repo: str, project: str):
         if entry.lower() == name.lower():
             return vis, entry
     return "public", name
+
+
+GITHUB_URL_RE = re.compile(
+    r"(?i)(?:https?://(?:[^/@\s]+@)?github\.com/|ssh://git@github\.com/|(?:git@)?github\.com:)"
+    r"([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+?)(?:\.git)?/?")
+REMOTE_TIMEOUT = 3  # seconds
+
+
+def remote_urls(root: str):
+    """Every fetch and push URL of every remote, as git uses them (`insteadOf` applied).
+
+    [] when the repo has no remote; None when git fails or times out."""
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    try:
+        proc = subprocess.run(["git", "-C", root, "remote", "-v"], capture_output=True, text=True,
+                              errors="replace", env=env, timeout=REMOTE_TIMEOUT)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if proc.returncode != 0:
+        return None
+    return [re.sub(r" \((?:fetch|push)\).*$", "", line.partition("\t")[2]) for line in proc.stdout.splitlines()]
+
+
+def visibility_by_remote(folder: str, project: str):
+    """(visibility, repo name or a note) of the repo that holds `folder`, from its git remote.
+
+    "private" only when every remote URL is exactly a private repo of repos.yaml or the
+    overlay. A path listed as public stays public, whatever the remote says. A repo
+    without a remote follows visibility_of_folder. Any doubt (missing folder, git error,
+    unknown URL, repo or visibility) is public. (None, None) when there is no git repo.
+    """
+    if not os.path.exists(folder):
+        return "public", "(the folder does not exist yet, so treated as public)"
+    root = git_repo_root(folder)
+    if root is None:
+        return None, None
+    vis, name = visibility_of_folder(folder, project)
+    _org, repos = workspace_repos(project)
+    if repos is None or (vis != "private" and any(name == entry for entry, _path, _vis in repos)):
+        return "public", name
+    urls = remote_urls(root)
+    if urls is None:
+        return "public", "(git could not read its remote, so treated as public)"
+    for url in urls:
+        m = GITHUB_URL_RE.fullmatch(url.strip())
+        if not m:
+            return "public", "(its remote is not a known GitHub URL, so treated as public)"
+        vis, name = visibility_of_name(f"{m.group(1)}/{m.group(2)}", project)
+        if vis != "private":
+            return "public", name
+    return vis, name
 
 
 # ---------------------------------------------------------------- local denylist and claude.ai links
