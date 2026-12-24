@@ -922,11 +922,12 @@ dates whose guard is still text only, unless `tools/lessons/known-gaps.yaml` lis
 
 ### Find the repo of a path from its git remote before applying public-repo rules
 - Why: a hook blocked the session trailer in private-repo worktrees under `.tmp-session/wt/` three times in one day →
-  it decided "public root repo" from the path prefix; a blocked compound command also skipped its `git add`.
-- How: resolve the repo with `git -C <dir> remote get-url origin`; until the fix, keep `git add` and `git commit` in
-  separate calls.
+  it did not follow `env -C <dir>` or `git -C $W`, so it judged the session's folder, the public root repo; a
+  blocked compound command also skipped its `git add`.
+- How: work out the folder of the command first, then its repo from the `origin` URL; treat any doubt as public.
 - Seen: S42, 2026-12-23
-- Guard: pending ecosys#205
+- Guard: hook .claude/hooks/claude-link-guard.py (repo from the git remote, folder from `cd`, `env -C`, `git -C` and
+  line variables; test .claude/hooks/tests/test_claude_link_guard.py RepoLookupTest), ecosys#205
 
 ### Make each private-repo CI workflow a single job
 - Why: a private repo billed 11 min per PR for about 2 min of compute, because each job bills at least one whole minute; the org reached 90 % of its free minutes.

@@ -56,6 +56,7 @@ import os
 import posixpath
 import re
 import shlex
+import subprocess
 import sys
 from urllib.parse import unquote
 
@@ -1772,6 +1773,17 @@ def command_infos(command: str) -> list[dict]:
     return out
 
 
+def command_passes(command: str) -> list[list[dict]]:
+    """The command_infos of the line as typed and, when it differs, of the line with its
+    own variables filled in: one list per pass, so a caller that follows `cd` starts
+    each pass from the payload cwd."""
+    resolved, env = _resolve(command, True)
+    passes = []
+    for text in [command] if resolved == command else [command, resolved]:
+        passes.append([dict(ev[2], raw=ev[1]) for ev in _walk_text(text, 0, env) if ev[0] == "seg"])
+    return passes
+
+
 def raw_segments(command: str) -> list[list[str]]:
     """Segments with wrappers kept (for path scanning). Nested shells included."""
     return [event[1] for event in _walk(command, 0) if event[0] == "seg"]
@@ -2456,6 +2468,61 @@ def visibility_of_name(repo: str, project: str):
         if entry.lower() == name.lower():
             return vis, entry
     return "public", name
+
+
+GITHUB_URL_RE = re.compile(
+    r"(?i)(?:https?://(?:[^/@\s]+@)?github\.com/|ssh://git@github\.com/|(?:git@)?github\.com:)"
+    r"([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+?)(?:\.git)?/?")
+REMOTE_TIMEOUT = 3  # seconds
+
+
+def remote_urls(root: str):
+    """The URLs (fetch and push) of `origin`, or of every remote when there is no `origin`.
+
+    [] when the repo has no remote; None when git fails or times out."""
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    try:
+        proc = subprocess.run(["git", "-C", root, "config", "-z", "--get-regexp", r"^remote\..*\.(url|pushurl)$"],
+                              capture_output=True, text=True, errors="replace", env=env, timeout=REMOTE_TIMEOUT)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if proc.returncode == 1 and not proc.stdout and not proc.stderr:
+        return []
+    if proc.returncode != 0:
+        return None
+    pairs = [entry.partition("\n")[::2] for entry in proc.stdout.split("\0") if entry]
+    origin = [url for key, url in pairs if key in ("remote.origin.url", "remote.origin.pushurl")]
+    return origin or [url for _key, url in pairs]
+
+
+def visibility_by_remote(folder: str, project: str):
+    """(visibility, repo name or a note) of the repo that holds `folder`, from its git remote.
+
+    "private" only when every remote URL is exactly a private repo of repos.yaml or the
+    overlay. A path listed as public stays public, whatever the remote says. A repo
+    without a remote follows visibility_of_folder. Any doubt (missing folder, git error,
+    unknown URL, repo or visibility) is public. (None, None) when there is no git repo.
+    """
+    if not os.path.exists(folder):
+        return "public", "(the folder does not exist yet, so treated as public)"
+    root = git_repo_root(folder)
+    if root is None:
+        return None, None
+    vis, name = visibility_of_folder(folder, project)
+    _org, repos = workspace_repos(project)
+    if repos is None or (vis != "private" and any(name == entry for entry, _path, _vis in repos)):
+        return "public", name
+    urls = remote_urls(root)
+    if urls is None:
+        return "public", "(git could not read its remote, so treated as public)"
+    for url in urls:
+        m = GITHUB_URL_RE.fullmatch(url.strip())
+        if not m:
+            return "public", "(its remote is not a known GitHub URL, so treated as public)"
+        vis, name = visibility_of_name(f"{m.group(1)}/{m.group(2)}", project)
+        if vis != "private":
+            return "public", name
+    return vis, name
 
 
 # ---------------------------------------------------------------- local denylist and claude.ai links

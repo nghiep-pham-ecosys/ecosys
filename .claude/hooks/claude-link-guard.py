@@ -9,7 +9,7 @@ with a session URL by default.
 
 Blocks a claude.ai link (`claude.ai/...`) going into a public repo through:
 - `git commit`, `commit-tree`, `tag`, `notes` or `merge` run in a public repo
-  (the cwd, `git -C` and a literal `cd` are followed), with the link in the
+  (see below for the folder), with the link in the
   command text or in the `-F`/`--file` message file;
 - `gh pr create/edit/comment/review`, `gh issue create/edit/comment`, `gh
   release create/edit` (`-R` or the folder names the repo), with the link in
@@ -21,8 +21,13 @@ Blocks a claude.ai link (`claude.ai/...`) going into a public repo through:
 Visibility follows tools/ship/_provenance.repo_visibility: repos.yaml plus the
 private overlay; another org, an unknown repo or an unreadable manifest counts
 as public. The manifest is read without PyYAML (_guardlib.workspace_repos),
-because the hook-tests CI job has none. A lane worktree counts as the repo it
-was made from.
+because the hook-tests CI job has none.
+
+The repo of a folder comes from its git remote (_guardlib.visibility_by_remote),
+so a lane worktree or a second clone counts as its own repo; without a remote
+the path decides. The folder follows `cd`, `env -C`, `git -C`, `--git-dir` and
+variables set once on the same line. A folder the guard cannot work out, and any
+git error, counts as public.
 
 Bad input blocks; an internal error allows the call with a note on stderr.
 """
@@ -106,28 +111,168 @@ def _gh_repo_arg(core):
     return None
 
 
+UNKNOWN = "(the guard cannot work out the folder, so treated as public; write the path out in full)"
+GIT_DIR_VARS = ("GIT_DIR", "GIT_COMMON_DIR", "GIT_WORK_TREE")
+
+
+def set_once(command: str, infos) -> dict:
+    """NAME -> value of each variable the line sets exactly once, by a plain
+    assignment or `export` (`W=/a git ...` does not change `$W` on that line)."""
+    out = {}
+    for info in infos:
+        core = info["core"]
+        if core and str(core[0]) not in g.EXPORT_WORDS:
+            continue
+        for word in info["raw"]:
+            name, eq, _val = str(word).partition("=")
+            known = info["env"].get(name) if eq else None
+            if known and known[1] and known[2] and len(re.findall(rf"(?<!\w){re.escape(name)}\+?=", command)) == 1:
+                out[name] = known[0]
+    return out
+
+
+def resolve(word, base, project, values):
+    """The folder a word names, seen from `base`; None when the guard cannot tell."""
+    if base is None:
+        return None
+    text = str(word)
+    # "${W}" in double quotes is not flagged as dynamic; its unquoted `$` still shows in `ph`.
+    if g.is_dynamic(word) or "$" in getattr(word, "ph", ""):
+        if word.globs or word.spans:
+            return None
+        text = g.expand_vars(text, {"HOME": g.home_dir(), "CLAUDE_PROJECT_DIR": project, "PWD": base, **values})
+        if "$" in text or "`" in text:
+            return None
+    elif "$" in text:
+        return None
+    if text.startswith(("~+", "~-")):
+        return None
+    return g.expand_path(text, base, project)
+
+
+def wrapper_chdirs(info):
+    """The `env -C`/`--chdir` words in front of the command; None when a wrapper hides the folder."""
+    raw = info["raw"]
+    words = raw[:len(raw) - len(info["core"])]
+    if "chroot" in info["wrappers"]:
+        return None
+    if "sudo" in info["wrappers"] and any(re.match(r"--chdir|-[A-Za-z]*D", str(w)) for w in words):
+        return None
+    out = []
+    in_env = False
+    k = 0
+    while k < len(words):
+        text = str(words[k])
+        k += 1
+        if os.path.basename(text) in g.WRAPPERS:
+            in_env = os.path.basename(text) == "env"
+        elif not in_env:
+            continue
+        elif text == "--chdir" and k < len(words):
+            out.append(words[k])
+            k += 1
+        elif text.startswith("--chdir="):
+            out.append(g.sub_word(words[k - 1], text[len("--chdir="):]))
+        elif text == "--unset":
+            k += 1
+        elif re.match(r"-[A-Za-z0]", text):
+            m = re.match(r"-([A-Za-z0]*?)([uC])(.*)$", text, re.S)
+            if not m:
+                continue
+            value = g.sub_word(words[k - 1], m.group(3)) if m.group(3) else (words[k] if k < len(words) else "")
+            k += 0 if m.group(3) else 1
+            if m.group(2) == "C":
+                out.append(value)
+    return out
+
+
+def run_folders(infos, cwd, project, values):
+    """The folder each command runs in (None = unknown): the cwd, moved by `cd` and `env -C`."""
+    out = []
+    current = cwd
+    for info in infos:
+        chdirs = wrapper_chdirs(info)
+        here = current if chdirs is not None else None
+        for word in chdirs or []:
+            here = resolve(word, here, project, values)
+        out.append(here)
+        core = info["core"]
+        if core and str(core[0]) in ("cd", "pushd", "chdir", "popd"):
+            args = [w for w in g._plain_args(core) if str(w) not in ("--", "-L", "-P", "-q")]
+            if not args and str(core[0]) in ("cd", "chdir"):
+                current = g.home_dir()
+            elif len(args) != 1 or str(args[0])[:1] in ("-", "+") or str(core[0]) == "popd":
+                current = None
+            else:
+                current = resolve(args[0], current, project, values)
+    return out
+
+
+def git_folders(info, own, project, values):
+    """The folders that name the repo of a git command (None = unknown)."""
+    if any(name in info["env"] or any(str(w).startswith(name + "=") for w in info["raw"]) for name in GIT_DIR_VARS):
+        return [None]
+    here = own
+    named = []
+    words = g.git_global_words(info["core"])
+    k = 0
+    while k < len(words):
+        word = words[k]
+        name, eq, val = str(word).partition("=")
+        k += 1
+        if not eq and name in g.GIT_OPTS_WITH_VALUE and k < len(words):
+            value = words[k]
+            k += 1
+        else:
+            value = g.sub_word(word, val) if eq else None
+        if value is None:
+            continue
+        if name == "-C":
+            here = resolve(value, here, project, values)
+        elif name in ("--git-dir", "--work-tree"):
+            named.append(value)
+    return [resolve(v, here, project, values) for v in named] or [here]
+
+
+def folder_visibility(folder, project):
+    """visibility_by_remote, with an unknown folder or any error as public."""
+    if folder is None:
+        return "public", UNKNOWN
+    try:
+        return g.visibility_by_remote(folder, project)
+    except Exception as exc:  # noqa: BLE001 - run_open_guard would allow the call
+        return "public", f"(the repo lookup failed with {type(exc).__name__}, so treated as public)"
+
+
 def check_bash(payload, project):
     command = (payload.get("tool_input") or {}).get("command") or ""
     if not command.strip():
         return None
     text_link = link_in(command)
-    home = g.home_dir()
     cwd = g.payload_cwd(payload)
-    infos = g.command_infos(command)
-    owns = g.own_cwds(infos, cwd, project, home)
-    for info, own in zip(infos, owns):
+    for infos in g.command_passes(command):
+        reason = check_infos(command, infos, text_link, cwd, project)
+        if reason:
+            return reason
+    return None
+
+
+def check_infos(command, infos, text_link, cwd, project):
+    values = set_once(command, infos)
+    for info, own in zip(infos, run_folders(infos, cwd, project, values)):
         core = info["core"]
         parts = g.git_parts(core)
         if parts and str(parts[0]) in GIT_TEXT_SUBS:
             link = text_link
+            dirs = git_folders(info, own, project, values)
             for f in option_values(parts[1], {"-F"}, {"--file"}):
-                link = link or file_link(f, own, project)
+                for base in [own, *dirs]:
+                    link = link or file_link(f, base or cwd, project)
             if not link:
                 continue
-            dirs = [g.expand_path(str(d), own, project, home) for d in parts[2]] or [own]
             for d in dirs:
-                vis, name = g.visibility_of_folder(d, project)
-                if vis == "public":
+                vis, name = folder_visibility(d, project)
+                if vis not in ("private", None):
                     return f"git {parts[0]} puts a claude.ai link ({shown(link)}) into public repo {name}; {HOW}"
             continue
         gh = g.gh_parts(core)
@@ -145,24 +290,24 @@ def check_bash(payload, project):
             m = REPO_ENDPOINT_RE.match(g.normalize_endpoint(str(req["endpoint"] or "")))
             if m:
                 vis, name = g.visibility_of_name(m.group(1), project)
-                if vis == "public":
+                if vis != "private":
                     return f"gh api puts a claude.ai link ({shown(text_link)}) into public repo {name}; {HOW}"
             continue
         if sub is None or str(sub) not in GH_TEXT_SUBS.get(group, set()):
             continue
         link = text_link
         for f in option_values(args, {"-F"}, {"--body-file", "--notes-file"}):
-            link = link or file_link(f, own, project)
+            link = link or file_link(f, own or cwd, project)
         if not link:
             continue
         repo_arg = _gh_repo_arg(core)
         if repo_arg:
             vis, name = g.visibility_of_name(repo_arg, project)
         else:
-            vis, name = g.visibility_of_folder(own, project)
+            vis, name = folder_visibility(own, project)
             if vis is None:
                 vis, name = "public", "(no git repo here, so treated as public)"
-        if vis == "public":
+        if vis != "private":
             return f"gh {group} {sub} puts a claude.ai link ({shown(link)}) into public repo {name}; {HOW}"
     return None
 
@@ -191,7 +336,7 @@ def check_mcp(payload, project):
         link = link_in(text)
         if link:
             vis, name = g.visibility_of_name(f"{owner}/{repo}", project)
-            if vis == "public":
+            if vis != "private":
                 return f"{short} puts a claude.ai link ({shown(link)}) into public repo {name}; {HOW}"
             return None
     return None

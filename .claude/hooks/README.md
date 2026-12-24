@@ -334,7 +334,13 @@ from the main clone.
   `gh pr/issue/release` text or `--body-file`, in a write `gh api repos/<o>/<r>` call, or in a GitHub MCP write tool,
   when the repo is public. Visibility follows `tools/ship/_provenance.repo_visibility` (repos.yaml plus the private
   overlay; another org or an unknown repo is public), read without PyYAML by `_guardlib.workspace_repos` because the
-  hook-tests CI job has none. Lessons: Strip claude.ai session links from routine PRs; Leave claude.ai links out of
+  hook-tests CI job has none. The repo of a folder comes from its `origin` URL (`_guardlib.visibility_by_remote`,
+  ecosys#205), so a private-repo worktree or clone under `.tmp-session/wt/` may carry the `Claude-Session:` trailer;
+  without a remote the path decides, and a path listed as public stays public. The folder follows `cd`, `env -C`,
+  `git -C`, `--git-dir` and variables set once on the line. Doubt blocks: a folder it cannot work out (`$UNSET`, a
+  loop variable, `GIT_DIR=`), a git error or 3 s timeout, an unknown URL, repo or visibility. Known gap: a `cd`
+  inside `( )` or `bash -c` counts for the rest of the line. Lessons: Find the repo of a path from its git remote
+  before applying public-repo rules; Strip claude.ai session links from routine PRs; Leave claude.ai links out of
   commits to public repos; Public-repo commits carry only Co-Authored-By.
 - **mail-guard**: blocks the write tools of Google's hosted Gmail MCP server (`mcp__gmail__*`: send, reply, drafts,
   labels, trash, ...), which settings.json also denies. On the claude.ai Gmail connector (`mcp__claude_ai_Gmail__*`)
