@@ -15,7 +15,7 @@ CC Team session) dispatches runs, and the Pro session posts in Claude in Chrome.
 | 3. Gate | `just gate` | lane | `<name>.<lang>.gate.json` passes |
 | 4. Stage | `just stage-upload` | lane | a draft release `yt-<job>-<lang>` holds `manifest.json` |
 | 5. Upload | `youtube-upload` workflow | cron, or a dispatch through the helper (§5) | the run summary lists the video ids |
-| 6. Finish | `just finish-upload` | lane or orchestrator | `<job>/upload.json` is written and the job is cleaned |
+| 6. Finish | `just finish-upload` | lane or orchestrator | `<job>/upload.json` is written, its live check says `passed`, and the job is cleaned |
 | 7. Channel copy | community post, playlists, About | Pro session (posts), orchestrator (drafts) | the post is up; playlists and About match the series |
 
 ## The weekly batch
@@ -116,6 +116,11 @@ public at `publish_at`.
 - **Playlist 409.** The first playlist insert after a new playlist is created can answer HTTP 409 ("The operation was
   aborted"); the video is up but the run says "Complete: no". Re-run the same tag once: finished items are kept, so
   nothing is uploaded twice (fix in lab-to-prod#81).
+- **Live check.** At the end of a live run the workflow reads every item of the batch back from YouTube and compares it
+  with the manifest. The outcome is `live_check` in `result.json` and in the run summary. A failed check turns the run red
+  although the videos are up, so read the result before a new dispatch.
+- **A whole day at once.** `just upload-day <YYYY-MM-DD>` in nghiep-motion-studio dispatches each staged job of the date
+  that is not up yet, one after the other, and runs steps 5 and 6. `--dry-run` prints the plan.
 
 ## 6. Finish the upload
 
@@ -123,6 +128,15 @@ public at `publish_at`.
 a queue run's artifact), writes `<job>/upload.json` and cleans the job once every video is up. Pass `--run <id>` when
 the newest live run is not the one that uploaded the batch. Run it right after an upload is confirmed; never clean a
 job whose upload is not confirmed.
+
+It also prints the live check of the batch and copies it to `live_check.<tag>` in `upload.json`:
+
+- `passed`: done.
+- `waiting`, `not_checked` or missing: run `finish-upload` again after the next live run.
+- `failed` (exit 3): the upload is recorded, but an item on YouTube is wrong. Correct it on YouTube (`youtube-metadata`, or
+  Studio), then run `finish-upload` again after the next live run. Never stage the batch again: its videos would go up twice.
+
+A batch is done only when its live check says `passed`.
 
 ## 7. Channel copy
 
