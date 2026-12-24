@@ -46,8 +46,11 @@
   == Experience
   #for w in d.work [
     #block(breakable: true, above: 0.8em)[
-      *#w.role · #w.org* #h(1fr) #box(text(fill: muted)[#w.dates]) \
-      #if w.place != "" [#text(fill: muted, style: "italic")[#w.place]]
+      // Sticky: a job title never stays alone at the bottom of a page.
+      #block(sticky: true, below: 0.5em)[
+        *#w.role · #w.org* #h(1fr) #box(text(fill: muted)[#w.dates]) \
+        #if w.place != "" [#text(fill: muted, style: "italic")[#w.place]]
+      ]
       #for hl in w.highlights [- #hl]
     ]
   ]
