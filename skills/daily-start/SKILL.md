@@ -41,6 +41,12 @@ the report, take the next number from `private/ops/sessions/README.md` (`session
 and put it in the header of the day's list and the inbox start line. The hook `session-title` then names each
 untitled session `DD/MM/YYYY_S<n>` (`_pro` on the Pro seat) at its next prompt: never ask Nghiep to name it. A later "bắt đầu session mới" on the same day continues that number; it never opens a second one.
 
+**The Pro session names itself** (Nghiep, 2026-12-25). On 25/12 its session kept the title Claude Desktop had made, and
+the hook leaves a titled session alone. As soon as the day's list has today's `S<n>`, the Pro session loads the tool with
+ToolSearch `select:mcp__ccd_session_mgmt__set_session_title` and calls it once with `session_id` `self` and the title
+`DD/MM/YYYY_S<n>_pro`. Skip the call when the title is already right or when Nghiep chose it himself (the app then asks
+him first).
+
 ## 1. Morning report ("bắt đầu ngày làm việc")
 
 **Shape (review 2026-W48).** Nghiep reads three lines: **cần duyệt** (the batched list, or "không có") · **hạn gần**
