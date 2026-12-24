@@ -423,8 +423,10 @@ from the main clone.
   `CLAUDE_CODE_ENTRYPOINT` is `claude-desktop`. It is silent whenever the input has a non-empty `session_title`
   (set by `--name`, `/rename` or a hook), so it never replaces a title and a resumed session keeps its old one. A
   missing, old or malformed list or bad input is silent; it always exits 0. On the first prompt of the day the list
-  is still yesterday's, so the title comes with the first prompt after the new list is written. Tests:
-  `tests/test_session_title.py`, synthetic lists.
+  is still yesterday's, so the title comes with the first prompt after the new list is written. Known gap: on
+  2026-12-25 a Claude Desktop session kept the title the app had made (likely sent as `session_title`; not confirmed),
+  so the Pro session renames itself with a tool call (skill `daily-start` §0). Tests: `tests/test_session_title.py`,
+  synthetic lists.
 - **settings.json** also asks before the `Workflow` tool (lanes are `lane` subagents, ecosys#184).
 
 Limits: these hooks read text, like the others. A merge run through a script, `bash -c`, `$(...)` capture or
