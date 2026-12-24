@@ -198,6 +198,70 @@ class RepoLookupTest(GuardCase):
         self.git("-C", path, "remote", "set-url", "--push", "origin", "https://github.com/example-org/acme-pub.git")
         self.assertBlocked(self.commit_in(path), "acme-pub")
 
+    def test_any_public_remote_blocks(self):
+        path = self.clone("two", "https://github.com/example-org/ops.git")
+        self.assertAllowed(self.commit_in(path))
+        self.git("-C", path, "remote", "add", "mirror", "https://github.com/example-org/acme-pub.git")
+        self.assertBlocked(self.commit_in(path), "acme-pub")
+
+    def test_instead_of_rewrite_blocks(self):
+        path = self.clone("rewrite", "https://github.com/example-org/ops.git")
+        self.git("-C", path, "config", "url.https://github.com/example-org/acme-pub.insteadOf",
+                 "https://github.com/example-org/ops")
+        self.assertBlocked(self.commit_in(path), "acme-pub")
+
+    def test_remote_changed_on_the_same_line_blocks(self):
+        ops = os.path.join(self.ws, "private", "ops")
+        pub = "https://github.com/example-org/acme-pub.git"
+        for change in (f"remote set-url origin {pub}", f"remote add origin {pub}", f"config remote.origin.url {pub}"):
+            with self.subTest(change=change):
+                self.assertBlocked(self.bash(f"git -C {ops} {change} && git -C {ops} commit -m '{LINK}'"),
+                                   "changes git remotes")
+
+    def test_uncertain_cd_keeps_both_folders(self):
+        ops = os.path.join(self.ws, "private", "ops")
+        lines = ("({cd} && git add -A); {c}", "S=$({cd} && git status -s); {c}", "echo $({cd} && git log -1); {c}",
+                 'bash -c "{cd} && git add -A"; {c}', "{cd} | cat; {c}", "{cd} & {c}", "true || {cd}; {c}",
+                 "true || {cd} && {c}", "if false; then {cd}; fi; {c}", "while read x; do {cd}; done </dev/null; {c}",
+                 "for x in 1; do {cd}; done; {c}", "f() {{ {cd}; }}; {c}", "f() ({cd}); {c}", "false && {cd}; {c}",
+                 "case a in b) {cd};; esac; {c}", "bash <<EOF\n{cd}\nEOF\n{c}", "{cd}; cd -; {c}",
+                 "pushd . ; {cd}; popd; {c}", "{cd}/not-there; {c}")
+        for line in lines:
+            for pre, cd in (("", f"cd {ops}"), (f"W={ops}; ", "cd $W")):
+                with self.subTest(line=line, cd=cd):
+                    self.assertBlocked(self.bash(pre + line.format(cd=cd, c=f"git commit -m '{LINK}'")))
+
+    def test_later_cd_in_a_loop_blocks(self):
+        ops = os.path.join(self.ws, "private", "ops")
+        for line in (f"for x in 1 2; do git commit -m '{LINK}'; cd {self.ws}; done",
+                     f"f() {{ git commit -m '{LINK}'; }}; cd {self.ws}; f"):
+            with self.subTest(line=line):
+                self.assertBlocked(self.bash(line, cwd=ops), "ecosys")
+
+    def test_certain_cd_passes(self):
+        ops = os.path.join(self.ws, "private", "ops")
+        c = f"git commit -m 'set W=1' -m '{LINK}'"
+        for line in (f"cd {ops} 2>/dev/null && {c}", f"cd {ops} 2>&1 && {c}", f"cd {ops} >/dev/null 2>&1; {c}",
+                     f"cd {ops} &>/dev/null && {c}", f"cd {ops} || exit 1; {c}", f"set -e\ncd {ops}\ngit add -A\n{c}",
+                     f"git status && cd {ops} && {c}", f"(cd {ops} && git add -A; {c})", f"W={ops}; (cd $W && {c})",
+                     f"bash -c \"cd private/ops && git commit -m '{LINK}'\"", f"W={ops}; git -C $W {c[4:]}"):
+            with self.subTest(line=line):
+                self.assertAllowed(self.bash(line))
+        self.assertAllowed(self.bash(f'cd "$(git rev-parse --show-toplevel)" && {c}', cwd=ops))
+        self.assertBlocked(self.bash(f"cd {self.ws} 2>/dev/null && {c}", cwd=ops), "ecosys")
+
+    def test_variable_that_may_not_hold_blocks(self):
+        ops = os.path.join(self.ws, "private", "ops")
+        c = f"git -C $W commit -m '{LINK}'"
+        for line in (f"(W={ops}); {c}", f"false && W={ops}; {c}", f"if false; then W={ops}; fi; {c}", f"{c}; W={ops}",
+                     f"W={ops} | cat; {c}", f"W={ops} & {c}", f"W={ops}; unset W; {c}",
+                     f"W={ops}; read -r W <<< {self.ws}; {c}", f"W={ops}; printf -v W %s {self.ws}; {c}",
+                     f"W={ops}; mapfile W < x; {c}", f"W={ops}; W={self.ws}; {c}", f"W={ops}; W+=/x; {c}",
+                     f"W={ops}; for W in {self.ws}; do {c}; done", f"W={ops}; source ./x; {c}",
+                     f"W={ops}; bash -c 'git -C \"$W\" commit -m {LINK}'"):
+            with self.subTest(line=line):
+                self.assertBlocked(self.bash(line))
+
     def test_git_error_or_timeout_blocks(self):
         for name, body in (("fail", "echo bad >&2; exit 128"), ("slow", "exec sleep 15")):
             with self.subTest(name=name):

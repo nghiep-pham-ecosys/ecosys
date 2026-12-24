@@ -924,7 +924,8 @@ dates whose guard is still text only, unless `tools/lessons/known-gaps.yaml` lis
 - Why: a hook blocked the session trailer in private-repo worktrees under `.tmp-session/wt/` three times in one day →
   it did not follow `env -C <dir>` or `git -C $W`, so it judged the session's folder, the public root repo; a
   blocked compound command also skipped its `git add`.
-- How: work out the folder of the command first, then its repo from the `origin` URL; treat any doubt as public.
+- How: work out the folder of the command first, then its repo from every remote URL; treat any doubt as public. A
+  `cd` or an assignment that may not have run in this shell is doubt.
 - Seen: S42, 2026-12-23
 - Guard: hook .claude/hooks/claude-link-guard.py (repo from the git remote, folder from `cd`, `env -C`, `git -C` and
   line variables; test .claude/hooks/tests/test_claude_link_guard.py RepoLookupTest), ecosys#205

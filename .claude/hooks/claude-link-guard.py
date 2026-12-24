@@ -25,9 +25,11 @@ because the hook-tests CI job has none.
 
 The repo of a folder comes from its git remote (_guardlib.visibility_by_remote),
 so a lane worktree or a second clone counts as its own repo; without a remote
-the path decides. The folder follows `cd`, `env -C`, `git -C`, `--git-dir` and
-variables set once on the same line. A folder the guard cannot work out, and any
-git error, counts as public.
+the path decides. The folder follows `env -C`, `git -C`, `--git-dir`, `cd` and
+variables. One rule keeps this safe: a `cd` replaces the folder only when it
+surely ran in this shell; otherwise the old and the new folder both stay
+candidates, and one public or unknown candidate blocks (see Folders). A folder
+the guard cannot work out, and any git error, counts as public.
 
 Bad input blocks; an internal error allows the call with a note on stderr.
 """
@@ -111,24 +113,15 @@ def _gh_repo_arg(core):
     return None
 
 
-UNKNOWN = "(the guard cannot work out the folder, so treated as public; write the path out in full)"
+UNKNOWN = "(the guard cannot work out the folder, so treated as public; use `git -C <full path> commit`)"
 GIT_DIR_VARS = ("GIT_DIR", "GIT_COMMON_DIR", "GIT_WORK_TREE")
-
-
-def set_once(command: str, infos) -> dict:
-    """NAME -> value of each variable the line sets exactly once, by a plain
-    assignment or `export` (`W=/a git ...` does not change `$W` on that line)."""
-    out = {}
-    for info in infos:
-        core = info["core"]
-        if core and str(core[0]) not in g.EXPORT_WORDS:
-            continue
-        for word in info["raw"]:
-            name, eq, _val = str(word).partition("=")
-            known = info["env"].get(name) if eq else None
-            if known and known[1] and known[2] and len(re.findall(rf"(?<!\w){re.escape(name)}\+?=", command)) == 1:
-                out[name] = known[0]
-    return out
+MAX_FOLDERS = 16
+SEP_RE = re.compile(r"&&|\|\||\|&|[;|&()]")
+# A line with one of these runs commands conditionally, repeatedly or later.
+BLOCK_WORDS = g.SHELL_KEYWORDS | {"for", "select", "case", "function", "repeat", "foreach", "fi", "done", "esac"}
+# A line with one of these can change a variable out of the guard's sight.
+SETTERS = {"read", "unset", "mapfile", "readarray", "getopts", "let", "source", ".", "eval", "vared", "declare",
+           "typeset", "local", "readonly", "alias"}
 
 
 def resolve(word, base, project, values):
@@ -136,18 +129,228 @@ def resolve(word, base, project, values):
     if base is None:
         return None
     text = str(word)
+    if g.is_dynamic(word) and word.spans:
+        if text == "$(pwd)":
+            return base
+        return g.git_repo_root(base) if text == "$(git rev-parse --show-toplevel)" else None
     # "${W}" in double quotes is not flagged as dynamic; its unquoted `$` still shows in `ph`.
     if g.is_dynamic(word) or "$" in getattr(word, "ph", ""):
-        if word.globs or word.spans:
+        if word.globs:
             return None
         text = g.expand_vars(text, {"HOME": g.home_dir(), "CLAUDE_PROJECT_DIR": project, "PWD": base, **values})
-        if "$" in text or "`" in text:
-            return None
-    elif "$" in text:
-        return None
-    if text.startswith(("~+", "~-")):
+    if "$" in text or "`" in text or text.startswith(("~+", "~-")):
         return None
     return g.expand_path(text, base, project)
+
+
+def assigned_words(info):
+    return [w for w in info["raw"] if g.ENV_ASSIGN_RE.match(str(w))]
+
+
+def settable(infos) -> set:
+    """The variables that one plain assignment on the line sets and nothing else touches."""
+    count: dict = {}
+    for info in infos:
+        core = info["core"]
+        name = g.prog_name(core) if core else ""
+        words = [str(w) for w in info["raw"]]
+        if name in SETTERS or name == "printf" and any(w.startswith("-v") for w in words):
+            return set()
+        for w in words:
+            m = re.match(r"([A-Za-z_]\w*)(?:\[.*\])?\+?=", w, re.S)
+            if m:
+                count[m.group(1)] = count.get(m.group(1), 0) + 1
+            elif re.fullmatch(r"[A-Za-z_]\w*", w) and name not in ("git", "gh"):
+                count[w] = count.get(w, 0) + 2  # `for W in`, `export W`
+            for m in re.finditer(r"\$\{([A-Za-z_]\w*)::?=|\$\{([A-Za-z_]\w*)=", w):
+                count[m.group(1) or m.group(2)] = 2
+    return {name for name, n in count.items() if n == 1}
+
+
+class Folders:
+    """The folders each command of one text may run in (None = unknown).
+
+    `cur` holds them for the next command, `base` for the next statement. A `cd` that
+    surely ran replaces both: it opens its statement, its folder exists, and no pipe,
+    background job, block, loop or function is around. Any other `cd` is certain only
+    for the rest of its own `&&` chain (`cur`); `base` keeps the old folders too. A
+    `cd` inside `( )` or a nested shell also stays a candidate for the outer line.
+    A loop or a function can run a later `cd` first, so from the first block on every
+    folder of `reached` (all the cds of the line) is a candidate.
+    """
+
+    def __init__(self, start, plain, reached):
+        self.reached = reached
+        self.base = list(start)
+        self.cur = list(start)
+        self.plain = plain  # no block, loop, function or background job so far
+        self.opening = True  # only sure steps so far in this statement
+        self.after_or = False
+        self.stack = []
+
+    @staticmethod
+    def union(*lists):
+        out = list(dict.fromkeys(f for part in lists for f in part))
+        return out if len(out) <= MAX_FOLDERS else [*out[:MAX_FOLDERS], None]
+
+    def enter_block(self):
+        self.plain = False
+        self.add(self.reached)
+
+    def step(self, ops):
+        """Move over the separators before a command."""
+        if "()" in "".join(str(o) for o in ops):  # a function without braces
+            self.enter_block()
+        for sep in SEP_RE.findall("".join(str(o) for o in ops)):
+            self.after_or = sep == "||"
+            if sep == "(":
+                self.stack.append((self.base, self.cur, self.plain))
+                self.base, self.opening = list(self.cur), True
+            elif sep == ")":
+                if self.stack:
+                    base, cur, plain = self.stack.pop()
+                    self.base = self.union(base, self.base, self.cur)
+                    self.cur = self.union(cur, self.base)
+                    self.plain = self.plain and plain
+                self.opening = False
+            elif sep in (";", "&"):
+                self.cur, self.opening = list(self.base), True
+            elif sep == "||":
+                self.cur, self.opening = list(self.base), False
+
+    def move(self, targets, piped):
+        exists = all(t is None or os.path.isdir(t) for t in targets)
+        if self.plain and self.opening and exists and not piped:
+            self.base = self.cur = self.union(targets)
+            return
+        self.opening = False
+        self.base = self.union(self.base, self.cur, targets)
+        self.cur = self.union(targets) if exists and not piped and not self.after_or else list(self.base)
+
+    def add(self, folders):
+        """Folders a nested shell moved to: `eval` and aliases move this shell as well."""
+        self.base = self.union(self.base, folders)
+        self.cur = self.union(self.cur, folders)
+
+
+def has_pipe(ops) -> bool:
+    return any(sep in ("|", "|&") for sep in SEP_RE.findall("".join(str(o) for o in ops)))
+
+
+def cd_folders(core, here, project, values):
+    """Where a cd, pushd or popd goes from each folder of `here`."""
+    args = []
+    for k, word in enumerate(core[1:], start=1):
+        text = str(word)
+        if g.is_redirect(text):
+            if args and args[-1].isdigit():  # the fd of `2>/dev/null`
+                args.pop()
+            break
+        if text not in ("--", "-L", "-P", "-q"):
+            args.append(word)
+    name = os.path.basename(str(core[0]))
+    if not args and name in ("cd", "chdir"):
+        return [g.home_dir()]
+    if len(args) != 1 or str(args[0])[:1] in ("-", "+") or name == "popd":
+        return [None]
+    return [resolve(args[0], base, project, values) for base in here]
+
+
+def placed_commands(events, cwd, project):
+    """[(info, folders it may run in, known variables)] for each command of one pass."""
+    reached: list = []
+    while True:  # each round can only add folders, and their number is capped
+        found: list = []
+        out = list(place(events, cwd, project, reached, found))
+        more = Folders.union(reached, found)
+        if len(more) == len(reached) or None in reached:
+            return out
+        reached = more
+
+
+def place(events, cwd, project, reached, found):
+    infos = [dict(ev[2], raw=ev[1]) for ev in events if ev[0] == "seg"]
+    names = settable(infos)
+    background = {}
+    text_no = -1
+    for info in infos:  # a background job anywhere in a text makes its cds uncertain
+        text_no += info["first"]
+        info["text"] = text_no
+    # Texts nest, so a command after a nested text belongs to an earlier text again.
+    owner: dict = {}
+    for info in infos:
+        if info["first"]:
+            owner[info["depth"]] = info["text"]
+        info["text"] = owner.get(info["depth"], 0)
+        if "&" in SEP_RE.findall("".join(str(o) for o in info["ops"])):
+            background[info["text"]] = True
+    levels: dict = {}
+    here_at: dict = {-1: [cwd]}
+    values: dict = {}
+    queue = iter(infos)
+    for ev in events:
+        if ev[0] == "bodies":  # a here-document may belong to any command of the text
+            if ev[1] in levels:
+                seen = levels[ev[1]]
+                here_at[ev[1]] = seen.union(here_at[ev[1] - 1], seen.base, seen.cur)
+            continue
+        if ev[0] != "seg":
+            continue
+        info = next(queue)
+        depth = info["depth"]
+        if info["first"]:
+            levels[depth] = Folders(here_at[depth - 1], info["text"] not in background, reached)
+        at = levels[depth]
+        at.step(info["ops"])
+        raw, core = info["raw"], info["core"]
+        if raw and str(raw[0]) in BLOCK_WORDS:
+            at.enter_block()
+        # A nested shell does not see unexported variables.
+        known = values if depth == 0 else {}
+        chdirs = wrapper_chdirs(info)
+        here = list(at.cur) if chdirs is not None else [None]
+        for word in chdirs or []:
+            here = [resolve(word, base, project, known) for base in here]
+        here_at[depth] = here = at.union(here)
+        yield info, here, dict(known)
+        piped = has_pipe(info["ops"]) or has_pipe(info["next_ops"])
+        if core and os.path.basename(str(core[0])) in ("cd", "pushd", "chdir", "popd"):
+            targets = cd_folders(core, here, project, known)
+            found.extend(targets)
+            at.move(targets, piped)
+            for d in range(depth):
+                levels[d].add(targets)
+            continue
+        assigned = assigned_words(info)
+        if assigned and (not core or str(core[0]) == "export"):
+            for word in assigned:
+                name, _eq, _val = str(word).partition("=")
+                value = g.Word(word.ph.partition("=")[2])
+                text = str(value)
+                if g.is_dynamic(value) or "$" in value.ph:
+                    text = "$" if value.spans or value.globs else g.expand_vars(
+                        text, {"HOME": g.home_dir(), "CLAUDE_PROJECT_DIR": project, **values})
+                if (name in names and depth == 0 and at.plain and at.opening and not at.stack and not piped
+                        and "$" not in text and "`" not in text):
+                    values[name] = text
+            if any(w.spans for w in assigned):  # `W=$(false) && ...` stops the chain
+                at.opening = False
+            continue
+        at.opening = False
+
+
+def remotes_change(infos) -> bool:
+    """True when the line itself edits git remotes or URL rewrites."""
+    for info in infos:
+        parts = g.git_parts(info["core"])
+        if not parts:
+            continue
+        args = [str(w) for w in parts[1]]
+        if str(parts[0]) == "remote" and any(a in ("add", "set-url", "rename") for a in args):
+            return True
+        if str(parts[0]) == "config" and any(re.match(r"(?i)(remote|url|include|includeif)\.", a) for a in args):
+            return True
+    return False
 
 
 def wrapper_chdirs(info):
@@ -183,28 +386,6 @@ def wrapper_chdirs(info):
             k += 0 if m.group(3) else 1
             if m.group(2) == "C":
                 out.append(value)
-    return out
-
-
-def run_folders(infos, cwd, project, values):
-    """The folder each command runs in (None = unknown): the cwd, moved by `cd` and `env -C`."""
-    out = []
-    current = cwd
-    for info in infos:
-        chdirs = wrapper_chdirs(info)
-        here = current if chdirs is not None else None
-        for word in chdirs or []:
-            here = resolve(word, here, project, values)
-        out.append(here)
-        core = info["core"]
-        if core and str(core[0]) in ("cd", "pushd", "chdir", "popd"):
-            args = [w for w in g._plain_args(core) if str(w) not in ("--", "-L", "-P", "-q")]
-            if not args and str(core[0]) in ("cd", "chdir"):
-                current = g.home_dir()
-            elif len(args) != 1 or str(args[0])[:1] in ("-", "+") or str(core[0]) == "popd":
-                current = None
-            else:
-                current = resolve(args[0], current, project, values)
     return out
 
 
@@ -250,28 +431,30 @@ def check_bash(payload, project):
         return None
     text_link = link_in(command)
     cwd = g.payload_cwd(payload)
-    for infos in g.command_passes(command):
-        reason = check_infos(command, infos, text_link, cwd, project)
+    for events in g.command_passes(command):
+        reason = check_events(events, text_link, cwd, project)
         if reason:
             return reason
     return None
 
 
-def check_infos(command, infos, text_link, cwd, project):
-    values = set_once(command, infos)
-    for info, own in zip(infos, run_folders(infos, cwd, project, values)):
+def check_events(events, text_link, cwd, project):
+    switched = remotes_change([ev[2] for ev in events if ev[0] == "seg"])
+    for info, owns, values in placed_commands(events, cwd, project):
         core = info["core"]
         parts = g.git_parts(core)
         if parts and str(parts[0]) in GIT_TEXT_SUBS:
             link = text_link
-            dirs = git_folders(info, own, project, values)
+            dirs = Folders.union(*(git_folders(info, own, project, values) for own in owns))
             for f in option_values(parts[1], {"-F"}, {"--file"}):
-                for base in [own, *dirs]:
+                for base in [*owns, *dirs]:
                     link = link or file_link(f, base or cwd, project)
             if not link:
                 continue
             for d in dirs:
                 vis, name = folder_visibility(d, project)
+                if switched and vis == "private":
+                    vis, name = "public", "(the same line changes git remotes, so treated as public)"
                 if vis not in ("private", None):
                     return f"git {parts[0]} puts a claude.ai link ({shown(link)}) into public repo {name}; {HOW}"
             continue
@@ -297,16 +480,18 @@ def check_infos(command, infos, text_link, cwd, project):
             continue
         link = text_link
         for f in option_values(args, {"-F"}, {"--body-file", "--notes-file"}):
-            link = link or file_link(f, own or cwd, project)
+            for own in owns:
+                link = link or file_link(f, own or cwd, project)
         if not link:
             continue
         repo_arg = _gh_repo_arg(core)
         if repo_arg:
-            vis, name = g.visibility_of_name(repo_arg, project)
+            found = [g.visibility_of_name(repo_arg, project)]
         else:
-            vis, name = folder_visibility(own, project)
-            if vis is None:
-                vis, name = "public", "(no git repo here, so treated as public)"
+            found = [folder_visibility(own, project) for own in owns]
+        vis, name = next((f for f in found if f[0] != "private"), found[0])
+        if vis is None:
+            name = "(no git repo here, so treated as public)"
         if vis != "private":
             return f"gh {group} {sub} puts a claude.ai link ({shown(link)}) into public repo {name}; {HOW}"
     return None

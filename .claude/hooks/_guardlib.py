@@ -1645,6 +1645,9 @@ def _walk(command: str, depth: int):
         (same-line variables), wrappers, piped (stdin comes from a pipe) and
         feed ((text, dynamic) the pipe source writes, or None).
     ("body", kind, text): a here-document body that is not shell.
+        depth, first, ops and next_ops place it: the nesting level, the first
+        command of its text, the separators before and after it.
+    ("bodies", depth, None): the here-documents of the text follow.
     ("opaque", kind, raw_tokens): a shell reads code the guard cannot see
         (`curl ... | sh`, `bash <(cat x)`, `echo "$X" | bash`).
 
@@ -1682,7 +1685,8 @@ def _walk_text(text: str, depth: int, env: dict):
             core, wrapper_texts, wrappers = [], [], []
         piped = any(o in ("|", "|&") for o in ops)
         feed = _literal_feed(prev) if piped and prev is not None else None
-        info = {"core": core, "env": env, "wrappers": wrappers, "piped": piped, "feed": feed}
+        info = {"core": core, "env": env, "wrappers": wrappers, "piped": piped, "feed": feed,
+                "depth": depth, "first": idx == 0, "ops": ops, "next_ops": next_ops}
         yield ("seg", seg, info)
         prev = seg
         if depth >= MAX_DEPTH:
@@ -1708,6 +1712,8 @@ def _walk_text(text: str, depth: int, env: dict):
                 yield from _walk(src[0], depth + 1)
             if src is None or src[1]:
                 yield ("opaque", fed, seg)
+    if bodies:
+        yield ("bodies", depth, None)
     for kind, body, quoted in bodies:
         if kind == "shell" and depth < MAX_DEPTH:
             yield from _walk(body, depth + 1)
@@ -1773,15 +1779,13 @@ def command_infos(command: str) -> list[dict]:
     return out
 
 
-def command_passes(command: str) -> list[list[dict]]:
-    """The command_infos of the line as typed and, when it differs, of the line with its
+def command_passes(command: str) -> list[list[tuple]]:
+    """The _walk events of the line as typed and, when it differs, of the line with its
     own variables filled in: one list per pass, so a caller that follows `cd` starts
     each pass from the payload cwd."""
     resolved, env = _resolve(command, True)
-    passes = []
-    for text in [command] if resolved == command else [command, resolved]:
-        passes.append([dict(ev[2], raw=ev[1]) for ev in _walk_text(text, 0, env) if ev[0] == "seg"])
-    return passes
+    texts = [command] if resolved == command else [command, resolved]
+    return [list(_walk_text(text, 0, env)) for text in texts]
 
 
 def raw_segments(command: str) -> list[list[str]]:
@@ -2477,22 +2481,18 @@ REMOTE_TIMEOUT = 3  # seconds
 
 
 def remote_urls(root: str):
-    """The URLs (fetch and push) of `origin`, or of every remote when there is no `origin`.
+    """Every fetch and push URL of every remote, as git uses them (`insteadOf` applied).
 
     [] when the repo has no remote; None when git fails or times out."""
     env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
     try:
-        proc = subprocess.run(["git", "-C", root, "config", "-z", "--get-regexp", r"^remote\..*\.(url|pushurl)$"],
-                              capture_output=True, text=True, errors="replace", env=env, timeout=REMOTE_TIMEOUT)
+        proc = subprocess.run(["git", "-C", root, "remote", "-v"], capture_output=True, text=True,
+                              errors="replace", env=env, timeout=REMOTE_TIMEOUT)
     except (OSError, subprocess.SubprocessError):
         return None
-    if proc.returncode == 1 and not proc.stdout and not proc.stderr:
-        return []
     if proc.returncode != 0:
         return None
-    pairs = [entry.partition("\n")[::2] for entry in proc.stdout.split("\0") if entry]
-    origin = [url for key, url in pairs if key in ("remote.origin.url", "remote.origin.pushurl")]
-    return origin or [url for _key, url in pairs]
+    return [re.sub(r" \((?:fetch|push)\).*$", "", line.partition("\t")[2]) for line in proc.stdout.splitlines()]
 
 
 def visibility_by_remote(folder: str, project: str):
