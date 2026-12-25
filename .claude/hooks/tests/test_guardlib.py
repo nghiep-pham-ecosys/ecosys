@@ -237,5 +237,40 @@ class WriteTargetsTest(unittest.TestCase):
                 self.assertEqual(self.targets(cmd), want)
 
 
+
+class CdRedirectTest(unittest.TestCase):
+    """ecosys#223: a redirect around the folder of a `cd` does not hide it."""
+
+    PREFIXED = ("cd >/dev/null {d}", "cd 2>/dev/null {d}", "cd {d} 2>/dev/null", "cd >/dev/null {d} 2>&1",
+                "cd &>/dev/null {d}", "cd 2>&1 {d}", "cd >&2 {d}", "cd 2>&- {d}", "cd {{fd}}>f {d}", "cd >|f {d}",
+                "cd <<<a {d}", "cd <<EOF {d}\nx\nEOF", "cd >f -- {d}", "cd >f 2>f2 {d}", ">/dev/null cd {d}",
+                "2>/dev/null cd {d}", "pushd 2>>f {d}", "command 2>f cd {d}")
+
+    def test_every_tracker_follows_the_folder(self):
+        for form in self.PREFIXED:
+            line = form.format(d="/ws/a")
+            with self.subTest(line=line):
+                infos = g.command_infos(line + "\ncat b")
+                self.assertEqual(g.cd_target(infos[0]["core"], "/h"), "/ws/a")
+                self.assertEqual(g.track_cwds(infos, "/c", "/ws", "/h")[-1], ["/c", "/ws/a"])
+                self.assertEqual(g.own_cwds(infos, "/c", "/ws", "/h")[-1], "/ws/a")
+                self.assertEqual(g.lane_paths(infos, "/c", "/ws"), ["/ws/a"])
+
+    def test_plain_forms_keep_their_folder(self):
+        for line, folder in (("cd /tmp >/dev/null && git status", "/tmp"), ("cd 2>/dev/null", "/h"), ("cd 2", "2"),
+                             ("cd 2026 >/dev/null", "2026"), ("cd - >/dev/null", None), ("echo cd >f x", None),
+                             (">f echo cd x", None), ("popd >/dev/null", None)):
+            with self.subTest(line=line):
+                self.assertEqual(g.cd_target(g.command_infos(line)[0]["core"], "/h"), folder)
+
+    def test_sed_in_place_prefixes_write_their_file(self):
+        for opt in ("-i", "--i", "--i=.bak", "--in", "--in-", "--in-pl", "--in-place", "--in-place=.bak"):
+            with self.subTest(opt=opt):
+                self.assertIn("file", g.write_targets(g.command_infos(f"sed {opt} s/a/b/ file")[0]))
+        for line in ("sed -n 1,3p file", "sed --quiet 1p file", "sed -- 1p file", "sed --expression=p file"):
+            with self.subTest(line=line):
+                self.assertEqual(g.write_targets(g.command_infos(line)[0]), [])
+
+
 if __name__ == "__main__":
     unittest.main()

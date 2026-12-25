@@ -117,6 +117,7 @@ def _gh_repo_arg(core):
 UNKNOWN = "(the guard cannot work out the folder, so treated as public; use `git -C <full path> commit`)"
 GIT_DIR_VARS = ("GIT_DIR", "GIT_COMMON_DIR", "GIT_WORK_TREE")
 MAX_FOLDERS = 16
+CD_OPTIONS = ("--", "-L", "-P", "-q")
 CONFIG_FILES = {"config.worktree", ".gitconfig"}  # a file named `config` counts only in a git folder
 # Programs that may name `.git/config` without changing it (a redirect into it still counts).
 CONFIG_READERS = {"cat", "head", "tail", "less", "grep", "rg", "ls", "stat", "test", "[", "wc", "diff", "echo", "printf",
@@ -267,16 +268,8 @@ def has_pipe(ops) -> bool:
 
 def cd_folders(core, here, project, values):
     """Where a cd, pushd or popd goes from each folder of `here`."""
-    args = []
-    for k, word in enumerate(core[1:], start=1):
-        text = str(word)
-        if g.is_redirect(text):
-            if args and args[-1].isdigit():  # the fd of `2>/dev/null`
-                args.pop()
-            break
-        if text not in ("--", "-L", "-P", "-q"):
-            args.append(word)
-    name = os.path.basename(str(core[0]))
+    name, words = g.cd_call(core)
+    args = [w for w in words if str(w) not in CD_OPTIONS]
     if not args and name in ("cd", "chdir"):
         return [resolve("~", base, project, values) for base in here]
     if len(args) != 1 or str(args[0])[:1] in ("-", "+") or name == "popd":
@@ -348,7 +341,7 @@ def place(events, cwd, project, reached, found):
         if any(str(w) in ("-execdir", "-okdir") for w in core):
             here_at[depth] = [None]  # find runs the command in the folder of each file it finds
         piped = has_pipe(info["ops"]) or has_pipe(info["next_ops"])
-        if core and os.path.basename(str(core[0])) in ("cd", "pushd", "chdir", "popd"):
+        if g.cd_call(core)[0]:
             targets = cd_folders(core, here, project, known)
             found.extend(targets)
             at.move(targets, piped)
@@ -375,22 +368,27 @@ def place(events, cwd, project, reached, found):
 
 def git_folder(folder: str) -> bool:
     """True when the folder is a `.git` folder, lies in one, or is `~/.config/git`; also when the
-    shell still has to work out a part of it."""
-    parts = folder.split(os.sep)
-    return parts[-1] == "git" or any(p.endswith(".git") or re.search(r"[$`*?\[{]", p) for p in parts)
+    shell still has to work out a part of it. A symlink on disk counts as the folder it names."""
+    return any(parts[-1] == "git" or any(p.endswith(".git") or re.search(r"[$`*?\[{]", p) for p in parts)
+               for parts in (folder.split(os.sep), os.path.realpath(folder).split(os.sep)))
 
 
 def enters_git_folder(info, cwd, project) -> bool:
-    """True when the command moves into a git folder, or to a folder the guard cannot work out."""
+    """True when the command moves into a git folder or links to one, or moves to a folder the guard
+    cannot work out."""
     words = wrapper_chdirs(info)
     if words is None:
         return True
     core = info["core"]
-    name = os.path.basename(str(core[0])) if core else ""
+    if core and os.path.basename(str(core[0])) == "ln":  # `ln -s .git x`: `x/config` is the git config
+        args = [w for w in g._plain_args(core) if not str(w).startswith("-")]
+        if any(git_folder(p) for w in args[:-1] or args for p in g.write_paths(w, cwd, project, env=info["env"])):
+            return True
+    name, args = g.cd_call(core)
     if name == "popd":
         return True
-    if name in ("cd", "chdir", "pushd"):
-        args = [w for w in core[1:] if str(w) not in ("--", "-L", "-P", "-q")]
+    if name:
+        args = [w for w in args if str(w) not in CD_OPTIONS]
         if args and str(args[0])[:1] in ("-", "+"):
             return True
         words = [*words, *args[:1]]
@@ -416,7 +414,7 @@ def config_write(info, cwd, project, inside) -> bool:
         return False
     prog = g.prog_name(core)
     named = range(1, len(core))
-    if prog == "sed" and not any(re.match(r"-[A-Za-z]*i|--in", str(w)) for w in core[1:]):
+    if prog == "sed" and not any(re.match(r"-[A-Za-z]*i|--i", str(w)) for w in core[1:]):
         named = g.text_word_indexes(core)  # only its script can write a file (`sed -n 'w .git/config'`)
     return (prog == "sed" or prog not in CONFIG_READERS) and any(".git/config" in str(core[k]) for k in named)
 

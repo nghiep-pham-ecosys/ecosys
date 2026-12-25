@@ -385,16 +385,40 @@ def _literal_path_word(word) -> bool:
     return "$" not in rest and "`" not in rest
 
 
+_FD_BEFORE_REDIRECT_RE = re.compile(r"[0-9]{1,2}|\{\w+\}")
+
+
+def cd_call(cmd):
+    """(name, args) of a cd, chdir, pushd or popd, with the redirects around its words left
+    out (`cd 2>/dev/null x`, `>f cd x`; ecosys#223), else ("", []).
+
+    The tokenizer splits `2>f` into `2`, `>`, `f`, so `cd 2 >f` reads like `cd 2>f`: a
+    word of one or two digits (or `{fd}`) in front of a redirect is taken as its fd."""
+    words: list = []
+    skip = False
+    for tok in cmd:
+        if skip:
+            skip = False
+        elif is_redirect(str(tok)):
+            skip = True
+            if words and _FD_BEFORE_REDIRECT_RE.fullmatch(str(words[-1])):
+                words.pop()
+        else:
+            words.append(tok)
+    name = os.path.basename(str(words[0])) if words else ""
+    return (name, words[1:]) if name in ("cd", "chdir", "pushd", "popd") else ("", [])
+
+
 def cd_target(cmd, home: str | None = None):
     """The literal folder a `cd`/`pushd` moves to (`cd` alone is HOME), else None."""
-    if not cmd or os.path.basename(str(cmd[0])) not in ("cd", "pushd", "chdir"):
+    name, args = cd_call(cmd)
+    if name in ("", "popd"):
         return None
-    args = _plain_args(cmd)
     while args and str(args[0]).startswith("-") and str(args[0]) != "-":
         if str(args.pop(0)) == "--":
             break
     if not args:
-        return (home or home_dir()) if os.path.basename(str(cmd[0])) != "pushd" else None
+        return (home or home_dir()) if name != "pushd" else None
     word = args[0]
     if str(word) == "-" or str(word).startswith("+") or not _literal_path_word(word):
         return None
@@ -1995,7 +2019,7 @@ def write_targets(info: dict) -> list:
                 targets.append(str(a).split("=", 1)[1])
         if plain:
             targets.append(plain[-1])
-    elif base in ("sed", "perl") and any(str(a).startswith("-i") or str(a).startswith("--in-place") for a in args):
+    elif base in ("sed", "perl") and any(re.match(r"-i|--i", str(a)) for a in args):  # GNU: `--i` is `--in-place`
         targets.extend(plain)
     elif base == "dd":
         targets.extend(str(a)[3:] for a in args if str(a).startswith("of="))
@@ -2066,11 +2090,9 @@ def lane_paths(cmds_or_infos, cwd, project):
                 paths.append(expand_path(m.group(2), cwd, project))
         if not cmd:
             continue
-        base = os.path.basename(str(cmd[0]))
-        if base in ("cd", "pushd"):
-            args = [a for a in cmd[1:] if not str(a).startswith("-")]
-            if args:
-                paths.append(expand_path(str(args[0]), cwd, project))
+        args = [a for a in cd_call(cmd)[1] if not str(a).startswith("-")]
+        if args:
+            paths.append(expand_path(str(args[0]), cwd, project))
         parts = git_parts(cmd)
         if parts:
             for c in parts[2]:

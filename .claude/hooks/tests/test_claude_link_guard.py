@@ -234,6 +234,38 @@ class RepoLookupTest(GuardCase):
             with self.subTest(read=read):
                 self.assertAllowed(self.bash(f"{read}; {commit}", cwd=ops))
 
+    def test_cd_with_a_redirect_around_its_folder(self):
+        """ecosys#223: the redirect does not hide the move."""
+        ops = os.path.join(self.ws, "private", "ops")
+        commit = f"git commit -m 'x {LINK}'"
+        forms = ("cd >/dev/null {d}", "cd 2>/dev/null {d}", "cd >/dev/null {d} 2>&1", "cd &>/dev/null {d}",
+                 "cd 2>&1 {d}", "cd 2>&- -- {d}", ">/dev/null cd {d}", "2>/dev/null cd {d}", "command >/dev/null cd {d}",
+                 "cd {{fd}}>/dev/null {d}", "cd <<<a {d}", "pushd >/dev/null {d}")
+        for form in forms:
+            with self.subTest(form=form):
+                self.assertBlocked(self.bash(f"{form.format(d=self.ws)} && {commit}", cwd=ops), "ecosys")
+                self.assertAllowed(self.bash(f"{form.format(d=ops)} && {commit}"))
+        for form in ("cd >/dev/null .git", "cd 2>/dev/null .git", ">/dev/null cd .git"):
+            with self.subTest(form=form):
+                self.assertBlocked(self.bash(f"{form}; echo x > config; cd {ops}; {commit}", cwd=ops),
+                                   "changes git remotes")
+
+    def test_config_edited_through_a_link_or_a_short_option_blocks(self):
+        ops = os.path.join(self.ws, "private", "ops")
+        link = os.path.join(ops, "gitlink")
+        os.symlink(".git", link)
+        self.addCleanup(os.unlink, link)
+        commit = f"git commit -m 'x {LINK}'"
+        for edit in ("sed --i s/ops/ecosys/ .git/config", "sed --i=.bak s/a/b/ .git/config", "echo x > gitlink/config",
+                     "cd gitlink; echo x > config; cd ..", "sed --i s/a/b/ gitlink/config",
+                     "ln -s .git g; echo x > g/config", "ln -s .git g; sed --in-pl=.bak s/a/b/ g/config"):
+            with self.subTest(edit=edit):
+                self.assertBlocked(self.bash(f"{edit}; {commit}", cwd=ops), "changes git remotes")
+        for edit in ("ln -s app g; echo x > g/config", "ln -s ../pre-push .git/hooks/pre-push; echo x > app/config",
+                     "sed -n 1,3p .git/config", "sed --quiet 1p .git/config", "sed --i s/a/b/ app/config"):
+            with self.subTest(edit=edit):
+                self.assertAllowed(self.bash(f"{edit}; {commit}", cwd=ops))
+
     def test_home_changed_on_the_same_line(self):
         ops = os.path.join(self.ws, "private", "ops")
         commit = f"git commit -m 'x {LINK}'"

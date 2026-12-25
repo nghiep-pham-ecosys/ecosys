@@ -72,7 +72,8 @@ Shared parsing lives in `_guardlib.py`. Tests: `python3 -m unittest discover -s 
 - Paths are normalised before they are compared: a leading `//`, `/proc/<pid>/root` and
   `/proc/<pid>/cwd` prefixes, `~+`, existing symlinks (real path). A relative path is checked
   against the payload cwd and against every literal `cd`/`pushd` target earlier on the line
-  (`cd` alone is `$HOME`); a link made with `ln -s` earlier on the line is followed.
+  (`cd` alone is `$HOME`; redirects around its words are left out, ecosys#223); a link made with `ln -s` earlier on
+  the line is followed.
 
 - `case` is read as grammar, also inside `$(...)`: a pattern is not a command, and every command of a branch is
   walked, the first one too (ecosys#216). A pattern is single words joined by `|` up to a `)`, so a command of two
@@ -371,6 +372,9 @@ from the main clone.
   private commit, write `git -C <full path> commit` as its own command. Known gaps: `-F<file>` written as one word, a
   message file whose name it cannot work out, a `.git/config` replaced through its folder or by a program that does
   not name it (`mv new .git`, `python3 fix.py`), and a commit made by a script or alias outside the line are not read.
+  A symlink to `.git` is followed, on disk or made with `ln` on the line. Known gaps: a link to the config file itself
+  under another name, and an unknown program that writes through a link (`python3 fix.py link/config`).
+  `CDPATH` is a known gap in every hook: `CDPATH=<folder> cd x` is read as `cd ./x`.
   Lessons: Find the repo of a path from its git remote before applying public-repo rules; Strip claude.ai session
   links from routine PRs; Leave claude.ai links out of commits to public repos; Public-repo commits carry only
   Co-Authored-By.
