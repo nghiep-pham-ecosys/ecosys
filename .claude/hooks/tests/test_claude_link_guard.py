@@ -250,6 +250,12 @@ class RepoLookupTest(GuardCase):
                 self.assertBlocked(self.bash(f"{form}; echo x > config; cd {ops}; {commit}", cwd=ops),
                                    "changes git remotes")
 
+    def test_folder_with_a_null_byte_blocks(self):
+        ops = os.path.join(self.ws, "private", "ops")
+        for between in ("", "echo x > app/config; "):
+            with self.subTest(between=between):
+                self.assertBlocked(self.bash(f"cd $'\\0' >f; {between}git commit -m 'x {LINK}'", cwd=ops))
+
     def test_config_edited_through_a_link_or_a_short_option_blocks(self):
         ops = os.path.join(self.ws, "private", "ops")
         link = os.path.join(ops, "gitlink")

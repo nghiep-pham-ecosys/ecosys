@@ -368,9 +368,14 @@ def place(events, cwd, project, reached, found):
 
 def git_folder(folder: str) -> bool:
     """True when the folder is a `.git` folder, lies in one, or is `~/.config/git`; also when the
-    shell still has to work out a part of it. A symlink on disk counts as the folder it names."""
+    shell still has to work out a part of it, or when no such path can exist (a null byte). A symlink
+    on disk counts as the folder it names."""
+    try:
+        real = os.path.realpath(folder)
+    except (OSError, ValueError):
+        return True
     return any(parts[-1] == "git" or any(p.endswith(".git") or re.search(r"[$`*?\[{]", p) for p in parts)
-               for parts in (folder.split(os.sep), os.path.realpath(folder).split(os.sep)))
+               for parts in (folder.split(os.sep), real.split(os.sep)))
 
 
 def enters_git_folder(info, cwd, project) -> bool:

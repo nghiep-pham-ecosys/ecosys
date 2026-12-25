@@ -137,6 +137,10 @@ class WorkspaceBoundaryGuardTest(unittest.TestCase):
             with self.subTest(cd=cd):
                 self.assertBlocked(self.bash(f"{cd} && cat acme-app/src/main.py"))
         self.assertAllowed(self.bash("cd 2>/dev/null projects/child && cat ../robot/x.py"))
+        folder = os.path.join(self.ws, "12")
+        os.mkdir(folder)
+        self.addCleanup(os.rmdir, folder)
+        self.assertBlocked(self.bash("cd 12 >/dev/null && cat ../../acme-app/src/main.py"))
 
     def test_symlink_then_dotdot_escape_blocks(self):
         # robot-link -> <ws>/projects/robot; three `..` from there reach ~/projects.

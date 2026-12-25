@@ -72,7 +72,8 @@ Shared parsing lives in `_guardlib.py`. Tests: `python3 -m unittest discover -s 
 - Paths are normalised before they are compared: a leading `//`, `/proc/<pid>/root` and
   `/proc/<pid>/cwd` prefixes, `~+`, existing symlinks (real path). A relative path is checked
   against the payload cwd and against every literal `cd`/`pushd` target earlier on the line
-  (`cd` alone is `$HOME`; redirects around its words are left out, ecosys#223); a link made with `ln -s` earlier on
+  (`cd` alone is `$HOME`; redirects around its words are left out, and `cd 12 >f` counts as both `$HOME` and the
+  folder `12`; where one folder is needed, as `12` only when it exists on disk, ecosys#223); a link made with `ln -s` earlier on
   the line is followed.
 
 - `case` is read as grammar, also inside `$(...)`: a pattern is not a command, and every command of a branch is

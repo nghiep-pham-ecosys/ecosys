@@ -393,7 +393,8 @@ def cd_call(cmd):
     out (`cd 2>/dev/null x`, `>f cd x`; ecosys#223), else ("", []).
 
     The tokenizer splits `2>f` into `2`, `>`, `f`, so `cd 2 >f` reads like `cd 2>f`: a
-    word of one or two digits (or `{fd}`) in front of a redirect is taken as its fd."""
+    word of one or two digits (or `{fd}`) in front of a redirect is taken as its fd.
+    `digit_folder` gives the other reading."""
     words: list = []
     skip = False
     for tok in cmd:
@@ -407,6 +408,17 @@ def cd_call(cmd):
             words.append(tok)
     name = os.path.basename(str(words[0])) if words else ""
     return (name, words[1:]) if name in ("cd", "chdir", "pushd", "popd") else ("", [])
+
+
+def digit_folder(cmd):
+    """The digit word of `cd 12 >f`, which reads like `cd 12>f` here but enters the folder `12`; else None."""
+    name, args = cd_call(cmd)
+    if not name or args:
+        return None
+    for word, after in zip(cmd, cmd[1:]):
+        if is_redirect(str(after)):
+            return str(word) if re.fullmatch(r"[0-9]{1,2}", str(word)) else None
+    return None
 
 
 def cd_target(cmd, home: str | None = None):
@@ -438,13 +450,12 @@ def track_cwds(infos, cwd: str, project: str, home: str | None = None) -> list:
     for item in infos:
         out.append(list(seen))
         cmd = item["core"] if isinstance(item, dict) else item
-        target = cd_target(cmd, home)
-        if target is None:
-            continue
+        targets = [t for t in (cd_target(cmd, home), digit_folder(cmd)) if t is not None]
         for base in list(seen):
-            path = expand_path(target, base, project, home)
-            if path not in seen and len(seen) < MAX_CWDS:
-                seen.append(path)
+            for target in targets:
+                path = expand_path(target, base, project, home)
+                if path not in seen and len(seen) < MAX_CWDS:
+                    seen.append(path)
     return out
 
 
@@ -2405,7 +2416,8 @@ def text_word_indexes(cmd, name_only: bool = True) -> set:
 
 def own_cwds(infos, cwd: str, project: str, home: str | None = None) -> list:
     """For each command, the one folder it runs in when the line is a plain chain:
-    the payload cwd, moved by each literal cd/pushd before it."""
+    the payload cwd, moved by each literal cd/pushd before it. `cd 12 >f` is the folder `12` when
+    it exists on disk, else HOME."""
     home = home or home_dir()
     current = cwd
     out = []
@@ -2413,6 +2425,9 @@ def own_cwds(infos, cwd: str, project: str, home: str | None = None) -> list:
         out.append(current)
         cmd = info["core"] if isinstance(info, dict) else info
         target = cd_target(cmd, home)
+        digit = digit_folder(cmd)
+        if digit and os.path.isdir(os.path.join(current, digit)):
+            target = digit
         if target is not None:
             current = expand_path(target, current, project, home)
     return out
