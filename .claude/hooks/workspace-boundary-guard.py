@@ -509,10 +509,13 @@ def check(payload):
 
 def main():
     """Bad input blocks, as in the other hooks. A bug in this hook fails open with a
-    note: it guards a working rule, not a secret, so it must never stop all work."""
+    note: it guards a working rule, not a secret, so it must never stop all work.
+    A command too complex to read blocks."""
     payload = g.read_payload()
     try:
         reason = check(payload)
+    except g.TOO_COMPLEX:
+        g.block(f"{NAME}: {g.TOO_COMPLEX_HOW}")
     except Exception as exc:  # noqa: BLE001 - fail open on a hook bug
         sys.stderr.write(f"{NAME}: guard error ({type(exc).__name__}: {exc}); allowing the call, "
                          "fix the hook\n")

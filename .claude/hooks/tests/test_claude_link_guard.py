@@ -218,6 +218,36 @@ class RepoLookupTest(GuardCase):
                 self.assertBlocked(self.bash(f"git -C {ops} {change} && git -C {ops} commit -m '{LINK}'"),
                                    "changes git remotes")
 
+    def test_config_file_edited_on_the_same_line_blocks(self):
+        ops = os.path.join(self.ws, "private", "ops")
+        commit = f"git commit -m 'x {LINK}'"
+        for edit in ("sed -i s/ops/ecosys/ .git/config", "echo x >> .git/config", "cp /tmp/new .git/config",
+                     "cd .git && echo x > config; cd ..", "python3 fix.py .git/config", "echo x > ~/.gitconfig"):
+            with self.subTest(edit=edit):
+                self.assertBlocked(self.bash(f"{edit}; {commit}", cwd=ops))
+        for read in ("cat .git/config", "grep url .git/config", "git add config.py", "echo x > config.txt"):
+            with self.subTest(read=read):
+                self.assertAllowed(self.bash(f"{read}; {commit}", cwd=ops))
+
+    def test_home_changed_on_the_same_line(self):
+        ops = os.path.join(self.ws, "private", "ops")
+        commit = f"git commit -m 'x {LINK}'"
+        for line in (f"HOME={self.ws}; cd ~; {commit}", f"HOME={self.ws}; cd; {commit}",
+                     f"HOME={self.ws}; cd ~/projects/acme-pub && {commit}", f"export HOME={self.ws}; cd && {commit}",
+                     f"HOME={self.ws}; git -C ~ {commit[4:]}", f"read HOME < f; cd ~; {commit}",
+                     f"HOME={self.ws} bash -c 'cd; git commit -m \"x {LINK}\"'"):
+            with self.subTest(line=line):
+                self.assertBlocked(self.bash(line, cwd=ops))
+        self.assertAllowed(self.bash(f"HOME={ops}; cd ~; {commit}", cwd=ops))
+        self.assertAllowed(self.bash(f"cd ~/projects/example-ws/private/ops && {commit}"))
+
+    def test_find_execdir_blocks(self):
+        ops = os.path.join(self.ws, "private", "ops")
+        for opt in ("-execdir", "-okdir"):
+            self.assertBlocked(self.bash(f"find {self.ws} {opt} git commit -m 'x {LINK}' \\;", cwd=ops))
+        self.assertAllowed(self.bash(f"find . -exec git commit -m 'x {LINK}' \\;", cwd=ops))
+        self.assertAllowed(self.bash(f"find . -execdir touch x \\; ; git commit -m 'x {LINK}'", cwd=ops))
+
     def test_uncertain_cd_keeps_both_folders(self):
         ops = os.path.join(self.ws, "private", "ops")
         lines = ("({cd} && git add -A); {c}", "S=$({cd} && git status -s); {c}", "echo $({cd} && git log -1); {c}",

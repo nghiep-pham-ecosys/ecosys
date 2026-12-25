@@ -40,6 +40,9 @@ Design rules:
   LESSOPEN, ...), here-strings fed to a shell or to `source /dev/stdin`,
   literal text piped into a shell, `sh -c SCRIPT arg0 arg1` with $0..$9
   filled in, aliases defined on the same line and command substitution.
+- Work is limited: text nested deeper than MAX_DEPTH, or more than MAX_TEXTS
+  texts or MAX_WORK characters, raises WalkLimit. Every guard, also one that
+  fails open on a bug, blocks on it (TOO_COMPLEX, ecosys#216).
 - Paths: expand_path() normalises `//`, /proc/<pid>/root and
   /proc/<pid>/cwd, and `~+`. write_paths() resolves a write target whose
   folder starts with an expansion, or returns no path when that folder is
@@ -75,7 +78,36 @@ SHELLS = {"bash", "sh", "zsh", "dash", "ksh", "mksh", "ash", "yash", "posh", "fi
 TOOLS = {"git", "gh", "sops", "age", "rage"}
 # Programs that run a here-document body as code (not shell).
 INTERPRETER_RE = re.compile(r"^(python[0-9.]*|pypy[0-9.]*|node|nodejs|deno|bun|perl|ruby|php|lua|Rscript|osascript)$")
-MAX_DEPTH = 6
+
+# Limits of one walk. The largest of 41,641 real Bash commands (measured 2026-12-25)
+# nested 4 deep and walked 25 texts and 94,000 characters.
+MAX_DEPTH = 12
+MAX_TEXTS = 2_000
+MAX_WORK = 5_000_000
+
+
+class WalkLimit(Exception):
+    """The command is too deeply nested or grows too much for the guards to read."""
+
+
+# Errors that mean "this command cannot be read", not "the hook has a bug": always block.
+TOO_COMPLEX = (WalkLimit, RecursionError, MemoryError)
+TOO_COMPLEX_HOW = ("the command nests or repeats shell text too much for the guard to read, so it is blocked; "
+                   "split it into smaller commands")
+_spent = {"texts": 0, "work": 0}
+
+
+def _start_work() -> None:
+    """A new top-level text is read: its limits start at zero."""
+    _spent.update(texts=0, work=0)
+
+
+def _spend(work: int, texts: int = 0) -> None:
+    _spent["work"] += work
+    _spent["texts"] += texts
+    if _spent["work"] > MAX_WORK or _spent["texts"] > MAX_TEXTS:
+        raise WalkLimit("too much nested shell text")
+
 
 # Wrappers: name -> (short options with a value, long options with a value,
 # short options whose value is shell text, long options whose value is shell
@@ -142,6 +174,8 @@ def run_guard(name: str, check) -> None:
         reason = check(payload)
     except SystemExit:
         raise
+    except TOO_COMPLEX:
+        block(f"{name}: {TOO_COMPLEX_HOW}")
     except Exception as exc:  # fail closed on bugs
         block(f"{name}: guard error ({type(exc).__name__}: {exc}); blocking to be safe")
     if reason:
@@ -591,14 +625,54 @@ def literal_tail(word) -> str | None:
 # ---------------------------------------------------------------- scanning helpers
 
 
+_BEFORE_COMMAND_RE = re.compile(r"(?:^|[\s;&|()])(?:then|do|else|elif|if|while|until|time|!|\{)$")
+
+
+def _command_position(text: str, i: int, j: int) -> bool:
+    """True when a word at j can be a command or keyword (i is an opening parenthesis)."""
+    k = j - 1
+    while k > i and text[k] in " \t":
+        k -= 1
+    return text[k] in "(;&|\n)" or bool(_BEFORE_COMMAND_RE.search(text[max(i, k - 6) : k + 1]))
+
+
+def _word_at(text: str, j: int, word: str) -> bool:
+    """True when `word` stands at j as a whole word."""
+    end = j + len(word)
+    return text.startswith(word, j) and text[j - 1] in " \t\n;&|()" and text[end : end + 1] in tuple(" \t\n;&|()") + ("",)
+
+
 def _match_close(text: str, i: int) -> int:
     """text[i] is '('. Return the index of the matching ')', or -1.
 
-    Understands quotes, backslashes, nested $(...), backticks, comments and
-    here-document bodies (so an apostrophe in a commit message inside
-    "$(cat <<'EOF' ... EOF)" does not open a quote).
+    Understands quotes, backslashes, nested $(...), backticks, comments,
+    `case` patterns and here-document bodies (so an apostrophe in a commit
+    message inside "$(cat <<'EOF' ... EOF)" does not open a quote). When
+    reading `case` finds no end, every parenthesis counts, as in plain text.
     """
+    if text.find("esac", i) >= 0:
+        k = _scan_close(text, i, True)
+        if k >= 0:
+            return k
+    return _scan_close(text, i, False)
+
+
+def _scan_close(text: str, i: int, with_case: bool) -> int:
+    j = i
+    try:
+        k = _scan_close_at(text, i, with_case)
+        j = k if k >= 0 else len(text)
+        return k
+    finally:
+        _spend(max(j - i, 0))
+
+
+def _scan_close_at(text: str, i: int, with_case: bool) -> int:
+    """The work of _match_close. `cases` holds [depth, state, end of the word `case`] of each
+    open `case`; the states are "word" (up to `in`), "pattern" (its `)` closes nothing) and
+    "commands"."""
     n = len(text)
+    cases: list[list] = []
     depth = 0
     quote = None
     pending: list[tuple[str, bool]] = []
@@ -615,7 +689,7 @@ def _match_close(text: str, i: int) -> int:
             if c == '"':
                 quote = None
             elif c == "$" and text.startswith("$(", j):
-                k = _match_close(text, j + 1)
+                k = _scan_close(text, j + 1, with_case)
                 if k < 0:
                     return -1
                 j = k + 1
@@ -654,14 +728,46 @@ def _match_close(text: str, i: int) -> int:
             if found is not None:
                 j = found[1]
                 continue
+        elif with_case and c == "c" and _word_at(text, j, "case") and _command_position(text, i, j):
+            cases.append([depth, "word", j + 4])
+            j += 4
+            continue
+        elif cases and cases[-1][0] == depth and (step := _case_step(text, i, j, cases)):
+            j += step
+            continue
         elif c == "(":
             depth += 1
         elif c == ")":
+            if cases and cases[-1][0] == depth:
+                return -1  # `case` without `esac`: not a real case
             depth -= 1
             if depth == 0:
                 return j
         j += 1
     return -1
+
+
+def _case_step(text: str, i: int, j: int, cases: list) -> int:
+    """Move the innermost open `case` over the text at j; the characters read, or 0."""
+    _depth, state, word_end = top = cases[-1]
+    c = text[j]
+    if state == "word":
+        if c == "i" and _word_at(text, j, "in") and text[word_end:j].strip():
+            top[1] = "pattern"
+            return 2
+        return 0
+    if c == "e" and _word_at(text, j, "esac") and (state == "pattern" or _command_position(text, i, j)):
+        cases.pop()
+        return 4
+    if state == "pattern":
+        if c == ")":
+            top[1] = "commands"
+            return 1
+        return 1 if c == "(" and text[j - 1] not in "?*+@!" else 0  # `(a)`, not the glob `@(a)`
+    if c == ";" and text[j + 1 : j + 2] in (";", "&"):
+        top[1] = "pattern"
+        return 2
+    return 0
 
 
 def _backtick_end(text: str, j: int) -> int:
@@ -1074,6 +1180,7 @@ def _resolve(text: str, top: bool, env: dict | None = None, record: bool = True)
             m = _PARAM_RE.match(text, i)
             rep = _param_value(m, env, top) if m else None
             if rep is not None:
+                _spend(20 * len(rep[0]))  # the text is copied, quoted and split again
                 out.append(_render(rep[0], rep[1], quote))
                 i = m.end()
                 continue
@@ -1141,6 +1248,7 @@ def _param_value(m, env, top):
 
 def line_assignments(command: str) -> dict:
     """NAME -> value for variables assigned on this line (top level)."""
+    _start_work()
     return {k: v[0] for k, v in _resolve(command, True)[1].items()}
 
 
@@ -1149,6 +1257,7 @@ def line_assignments(command: str) -> dict:
 
 def tokenize(command: str) -> list[str]:
     """shlex tokens with shell punctuation split out. Falls back on bad quoting."""
+    _start_work()
     return _tokenize_text(_prepass(command))
 
 
@@ -1464,12 +1573,15 @@ def _git_nested(core):
     return out
 
 
+FIND_EXEC = ("-exec", "-execdir", "-ok", "-okdir")
+
+
 def _find_exec(core):
     """Commands run by find -exec/-execdir/-ok/-okdir."""
     out = []
-    j = 1
+    j = 0
     while j < len(core):
-        if str(core[j]) in ("-exec", "-execdir", "-ok", "-okdir"):
+        if str(core[j]) in FIND_EXEC:
             k = j + 1
             while k < len(core) and str(core[k]) not in (";", "+"):
                 k += 1
@@ -1526,7 +1638,7 @@ def _nested_sources(seg, core):
                 nested.append(toks[toks.index("<<<") + 1])
         elif base == "eval":
             nested.append(" ".join(str(t) for t in core[1:]))
-        elif base == "find":
+        elif base == "find" or base in FIND_EXEC:  # after `\\;` a second -exec opens its own segment
             nested.extend(_find_exec(core))
         elif base == "git" or base.startswith("git-"):
             nested.extend(_git_nested(core))
@@ -1652,15 +1764,40 @@ def _walk(command: str, depth: int):
         (`curl ... | sh`, `bash <(cat x)`, `echo "$X" | bash`).
 
     Assignments on the line are resolved and the resolved text is walked
-    as well. Nested shell text is walked up to MAX_DEPTH levels.
+    as well. Text nested deeper than MAX_DEPTH, or too much of it, raises
+    WalkLimit.
     """
+    if depth == 0:
+        _start_work()
+    if depth > MAX_DEPTH:
+        if not command.strip():
+            return
+        raise WalkLimit("shell text is nested too deeply")
     resolved, env = _resolve(command, depth == 0)
     texts = [command] if resolved == command else [command, resolved]
     for text in texts:
         yield from _walk_text(text, depth, env)
 
 
+MAX_PATTERNS = 200
+
+
+def _case_pattern(items, idx) -> bool:
+    """True when the segment is one alternative of a `case` pattern: single words joined
+    by `|` up to a `)`. A command of two words is never taken for a pattern."""
+    for k in range(idx, min(idx + MAX_PATTERNS, len(items) - 1)):
+        ops = items[k + 1][1]
+        if len(items[k][0]) != 1:
+            return False
+        if ops[0].startswith(")"):
+            return True
+        if ops != ["|"]:
+            return False
+    return False
+
+
 def _walk_text(text: str, depth: int, env: dict):
+    _spend(len(text), 1)
     pre, bodies = _prepass_full(text)
     aliases: dict[str, str] = {}
     prev = None
@@ -1671,16 +1808,19 @@ def _walk_text(text: str, depth: int, env: dict):
         core, wrapper_texts, wrappers = _unwrap(seg)
         # case WORD in PATTERN) ...;; PATTERN|PATTERN) ...;; esac
         next_ops = items[idx + 1][1] if idx + 1 < len(items) else []
-        if case_depth and any(o in (";;", ";&", ";;&") for o in ops):
+        if case_depth and any(";;" in o or ";&" in o for o in ops):
             expect_pattern = True
         if core and str(core[0]) == "case" and not is_dynamic(core[0]):
             case_depth += 1
-            expect_pattern = True
+            # The first pattern stands in this segment (`case a in a`) unless `in` is its last word.
+            words = [str(w) for w in core]
+            first = "in" in words[2:-1] and bool(next_ops)
+            expect_pattern = not (first and next_ops[0].startswith(")"))
         elif core and str(core[0]) == "esac" and case_depth:
             case_depth -= 1
             expect_pattern = False
-        elif case_depth and expect_pattern and next_ops and next_ops[0] in (")", "|"):
-            if next_ops[0] == ")":
+        elif case_depth and expect_pattern and _case_pattern(items, idx):
+            if next_ops[0].startswith(")"):
                 expect_pattern = False
             core, wrapper_texts, wrappers = [], [], []
         piped = any(o in ("|", "|&") for o in ops)
@@ -1689,8 +1829,6 @@ def _walk_text(text: str, depth: int, env: dict):
                 "depth": depth, "first": idx == 0, "ops": ops, "next_ops": next_ops}
         yield ("seg", seg, info)
         prev = seg
-        if depth >= MAX_DEPTH:
-            continue
         texts = list(wrapper_texts)
         if core and os.path.basename(str(core[0])) == "alias":
             for arg in core[1:]:
@@ -1715,10 +1853,10 @@ def _walk_text(text: str, depth: int, env: dict):
     if bodies:
         yield ("bodies", depth, None)
     for kind, body, quoted in bodies:
-        if kind == "shell" and depth < MAX_DEPTH:
+        if kind == "shell":
             yield from _walk(body, depth + 1)
             continue
-        if not quoted and depth < MAX_DEPTH:
+        if not quoted:
             # <<EOF (unquoted) runs $(...) and backticks in the body.
             masked = re.sub(r"\\[\\$`]", "\0\0", body)
             for a, b, _inner in _subst_spans(masked):
@@ -1783,6 +1921,7 @@ def command_passes(command: str) -> list[list[tuple]]:
     """The _walk events of the line as typed and, when it differs, of the line with its
     own variables filled in: one list per pass, so a caller that follows `cd` starts
     each pass from the payload cwd."""
+    _start_work()
     resolved, env = _resolve(command, True)
     texts = [command] if resolved == command else [command, resolved]
     return [list(_walk_text(text, 0, env)) for text in texts]
@@ -2275,6 +2414,7 @@ def top_items(command: str) -> list:
     """
     out = []
     depth = 0
+    _start_work()
     for seg, ops in _split_with_ops(_tokenize_text(_prepass(command))):
         joined = "".join(str(o) for o in ops)
         depth = max(0, depth + joined.count("(") - joined.count(")"))
@@ -2290,6 +2430,7 @@ def top_items(command: str) -> list:
 
 def ends_in_background(command: str) -> bool:
     """True when the text ends with a lone `&` (the last command runs in the background)."""
+    _start_work()
     text = _prepass(command).rstrip()
     return text.endswith("&") and not text.endswith("&&")
 
@@ -2311,11 +2452,14 @@ def warn(name: str, message: str, event: str = "PreToolUse") -> None:
 def run_open_guard(name: str, check) -> None:
     """Run check(payload) -> (block reason or None, [warnings]).
 
-    Bad input blocks, as in the other hooks. An unexpected error allows the call
+    Bad input blocks, as in the other hooks, and so does a command that is too complex
+    to read (TOO_COMPLEX). An unexpected error allows the call
     with a note on stderr: these hooks guard working rules, not secrets."""
     payload = read_payload()
     try:
         reason, notes = check(payload)
+    except TOO_COMPLEX:
+        block(f"{name}: {TOO_COMPLEX_HOW}")
     except Exception as exc:  # noqa: BLE001 - fail open on a hook bug
         sys.stderr.write(f"{name}: guard error ({type(exc).__name__}: {exc}); allowing the call, fix the hook\n")
         sys.exit(0)
