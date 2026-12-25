@@ -50,6 +50,14 @@ class CaseTest(unittest.TestCase):
             with self.subTest(line=line):
                 self.assertIn(self.GIT, g.split_commands(line))
 
+    def test_piped_shell_in_a_branch_is_not_a_pattern(self):
+        for head in ("case a\nin a)", "case a\nin\na)", "case a\nin a|b)", "case a\nin (a)", "case a in a)",
+                     "case a in b) y;; a)", "case a in b) (y | z);; a) w;"):
+            line = f"{head} (echo 'gh pr merge 1' | sh);; esac"
+            with self.subTest(line=line):
+                self.assertIn(["gh", "pr", "merge", "1"], g.split_commands(line))
+                self.assertEqual(_harness.run_hook("ship-guard.py", "main-bash", command=line)[0], 2)
+
     def test_patterns_are_not_commands(self):
         cmds = g.split_commands("case a in\n (git|gh) x | y;;\n rm|cp) z;; *) true;; esac; w")
         self.assertEqual([c[0] for c in cmds], ["case", "x", "y", "z", "true", "esac", "w"])

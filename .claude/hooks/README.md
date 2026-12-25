@@ -364,7 +364,8 @@ from the main clone.
   blocks. A variable counts only after one unconditional assignment that nothing else on the line touches; `~`
   and a bare `cd` follow `HOME` by the same rule. Doubt
   blocks: a folder that is unknown or does not exist yet, `GIT_DIR=`, remotes changed on the same line (with git, or by a
-  command that writes or names `.git/config`), a commit run by `find -execdir`, a git error
+  command that writes a git config file or names `.git/config` and is no known reader; a file named `config` counts
+  when its folder is a git folder or unknown, or when the line moves into a git folder or an unknown one), a commit run by `find -execdir`, a git error
   or 3 s timeout, an unknown URL, repo or visibility, and `$PWD`, `$(pwd)` or `$(git rev-parse --show-toplevel)`
   after an `env -C` or `git -C` or in a nested shell (the outer shell may expand them first). When it blocks a
   private commit, write `git -C <full path> commit` as its own command. Known gaps: `-F<file>` written as one word, a

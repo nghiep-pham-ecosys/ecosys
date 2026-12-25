@@ -117,10 +117,10 @@ def _gh_repo_arg(core):
 UNKNOWN = "(the guard cannot work out the folder, so treated as public; use `git -C <full path> commit`)"
 GIT_DIR_VARS = ("GIT_DIR", "GIT_COMMON_DIR", "GIT_WORK_TREE")
 MAX_FOLDERS = 16
-CONFIG_FILES = {"config", "config.worktree", ".gitconfig"}
+CONFIG_FILES = {"config.worktree", ".gitconfig"}  # a file named `config` counts only in a git folder
 # Programs that may name `.git/config` without changing it (a redirect into it still counts).
 CONFIG_READERS = {"cat", "head", "tail", "less", "grep", "rg", "ls", "stat", "test", "[", "wc", "diff", "echo", "printf",
-                  "gh"}
+                  "gh", "sed"}
 SEP_RE = re.compile(r"&&|\|\||\|&|[;|&()]")
 # A line with one of these runs commands conditionally, repeatedly or later.
 BLOCK_WORDS = g.SHELL_KEYWORDS | {"for", "select", "case", "function", "repeat", "foreach", "fi", "done", "esac"}
@@ -373,16 +373,62 @@ def place(events, cwd, project, reached, found):
         at.opening = False
 
 
-def remotes_change(infos) -> bool:
-    """True when the line itself edits git remotes or URL rewrites, with git or in a config file."""
-    for info in infos:
-        core = info["core"]
-        if any(os.path.basename(str(w)) in CONFIG_FILES for w in g.write_targets(info)):
+def git_folder(folder: str) -> bool:
+    """True when the folder is a `.git` folder, lies in one, or is `~/.config/git`; also when the
+    shell still has to work out a part of it."""
+    parts = folder.split(os.sep)
+    return parts[-1] == "git" or any(p.endswith(".git") or re.search(r"[$`*?\[{]", p) for p in parts)
+
+
+def enters_git_folder(info, cwd, project) -> bool:
+    """True when the command moves into a git folder, or to a folder the guard cannot work out."""
+    words = wrapper_chdirs(info)
+    if words is None:
+        return True
+    core = info["core"]
+    name = os.path.basename(str(core[0])) if core else ""
+    if name == "popd":
+        return True
+    if name in ("cd", "chdir", "pushd"):
+        args = [w for w in core[1:] if str(w) not in ("--", "-L", "-P", "-q")]
+        if args and str(args[0])[:1] in ("-", "+"):
             return True
-        parts = g.git_parts(core)
-        if not parts:
-            if core and g.prog_name(core) not in CONFIG_READERS and any(".git/config" in str(w) for w in core[1:]):
+        words = [*words, *args[:1]]
+    for word in words:
+        paths = g.write_paths(word, cwd, project, env=info["env"])
+        if not paths or any(git_folder(p) for p in paths):
+            return True
+    return False
+
+
+def config_write(info, cwd, project, inside) -> bool:
+    """True when the command writes a git config file. `inside`: the line may stand in a git folder."""
+    for word in g.write_targets(info):
+        name = os.path.basename(str(word))
+        if name in CONFIG_FILES:
+            return True
+        if name == "config":
+            paths = g.write_paths(word, cwd, project, env=info["env"])
+            if inside or not paths or any(git_folder(os.path.dirname(p)) for p in paths):
                 return True
+    core = info["core"]
+    if not core or g.git_parts(core):
+        return False
+    prog = g.prog_name(core)
+    named = range(1, len(core))
+    if prog == "sed" and not any(re.match(r"-[A-Za-z]*i|--in", str(w)) for w in core[1:]):
+        named = g.text_word_indexes(core)  # only its script can write a file (`sed -n 'w .git/config'`)
+    return (prog == "sed" or prog not in CONFIG_READERS) and any(".git/config" in str(core[k]) for k in named)
+
+
+def remotes_change(infos, cwd, project) -> bool:
+    """True when the line itself edits git remotes or URL rewrites, with git or in a config file."""
+    inside = git_folder(cwd) or any(enters_git_folder(info, cwd, project) for info in infos)
+    for info in infos:
+        if config_write(info, cwd, project, inside):
+            return True
+        parts = g.git_parts(info["core"])
+        if not parts:
             continue
         args = [str(w) for w in parts[1]]
         if str(parts[0]) == "remote" and any(a in ("add", "set-url", "rename") for a in args):
@@ -481,7 +527,7 @@ def check_bash(payload, project):
 
 
 def check_events(events, text_link, cwd, project):
-    switched = remotes_change([dict(ev[2], raw=ev[1]) for ev in events if ev[0] == "seg"])
+    switched = remotes_change([dict(ev[2], raw=ev[1]) for ev in events if ev[0] == "seg"], cwd, project)
     for info, owns, values in placed_commands(events, cwd, project):
         core = info["core"]
         parts = g.git_parts(core)

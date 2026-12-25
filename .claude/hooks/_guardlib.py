@@ -1804,6 +1804,7 @@ def _walk_text(text: str, depth: int, env: dict):
     items = _split_with_ops(_tokenize_text(pre))
     case_depth = 0
     expect_pattern = False
+    expect_in = False  # `case WORD` ended its line before `in`
     for idx, (seg, ops) in enumerate(items):
         core, wrapper_texts, wrappers = _unwrap(seg)
         # case WORD in PATTERN) ...;; PATTERN|PATTERN) ...;; esac
@@ -1814,8 +1815,12 @@ def _walk_text(text: str, depth: int, env: dict):
             case_depth += 1
             # The first pattern stands in this segment (`case a in a`) unless `in` is its last word.
             words = [str(w) for w in core]
-            first = "in" in words[2:-1] and bool(next_ops)
-            expect_pattern = not (first and next_ops[0].startswith(")"))
+            expect_in = "in" not in words[2:]
+            in_last = not expect_in and "in" not in words[2:-1]
+            expect_pattern = in_last or (not expect_in and next_ops[:1] == ["|"])
+        elif expect_in:  # `in`, `in a` or, after a word that is no `case`, any command
+            expect_in = False
+            expect_pattern = bool(core) and str(core[0]) == "in" and (len(core) == 1 or next_ops[:1] == ["|"])
         elif core and str(core[0]) == "esac" and case_depth:
             case_depth -= 1
             expect_pattern = False
@@ -1823,6 +1828,8 @@ def _walk_text(text: str, depth: int, env: dict):
             if next_ops[0].startswith(")"):
                 expect_pattern = False
             core, wrapper_texts, wrappers = [], [], []
+        else:  # not a pattern, so a command: only the next `;;` brings patterns again
+            expect_pattern = False
         piped = any(o in ("|", "|&") for o in ops)
         feed = _literal_feed(prev) if piped and prev is not None else None
         info = {"core": core, "env": env, "wrappers": wrappers, "piped": piped, "feed": feed,

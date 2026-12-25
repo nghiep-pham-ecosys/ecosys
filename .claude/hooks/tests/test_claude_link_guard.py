@@ -222,10 +222,15 @@ class RepoLookupTest(GuardCase):
         ops = os.path.join(self.ws, "private", "ops")
         commit = f"git commit -m 'x {LINK}'"
         for edit in ("sed -i s/ops/ecosys/ .git/config", "echo x >> .git/config", "cp /tmp/new .git/config",
-                     "cd .git && echo x > config; cd ..", "python3 fix.py .git/config", "echo x > ~/.gitconfig"):
+                     "cd .git && echo x > config; cd ..", "python3 fix.py .git/config", "echo x > ~/.gitconfig",
+                     "echo x > ~/.config/git/config", "D=.git; echo x > $D/config", "echo x > $UNSET/config",
+                     "cd $UNSET; echo x > config; cd -", "(cd .git/worktrees; echo x > a/config)",
+                     "env -C .git sh -c 'echo x > config'", "sed -n 'w .git/config' f", "sed -ni p .git/config"):
             with self.subTest(edit=edit):
                 self.assertBlocked(self.bash(f"{edit}; {commit}", cwd=ops))
-        for read in ("cat .git/config", "grep url .git/config", "git add config.py", "echo x > config.txt"):
+        for read in ("cat .git/config", "grep url .git/config", "git add config.py", "echo x > config.txt",
+                     "echo x > config", "cp a app/config", "cd . && echo x > config", "sed -n 1,5p .git/config",
+                     "D=app; echo x > $D/config"):
             with self.subTest(read=read):
                 self.assertAllowed(self.bash(f"{read}; {commit}", cwd=ops))
 
