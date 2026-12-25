@@ -1083,3 +1083,83 @@ dates whose guard is still text only, unless `tools/lessons/known-gaps.yaml` lis
 - How: add a second key (seller name + number), and test the case where the first copy is incomplete.
 - Seen: S43, 2026-12-24
 - Guard: text (covered by a test in a local demo only)
+
+## Session S44 (2026-12-25)
+
+### Size a flexible box after the elements below it are placed
+- Why: the note on a stat card took its height from the free space before the lesson line was subtracted, so the two overlapped.
+- How: place the fixed elements first, give the flexible box what is left, and raise when nothing is left.
+- Seen: S44, 2026-12-25
+- Guard: test `test_stat_note_ends_above_the_lesson` (lab-to-prod#136)
+
+### Filter an owner's API listing by visibility before showing it
+- Why: a listing made with the channel owner's token also returns scheduled and private videos, and the run log is public.
+- How: ask for the visibility of each item and drop everything that is not public before any line is printed.
+- Seen: S44, 2026-12-25
+- Guard: test `test_channel_scan_never_shows_a_video_that_is_not_public` (lab-to-prod#137)
+
+### Measure hook and test time with CPU or monotonic time
+- Why: the WSL wall clock stepped about 2 s at intervals while CPU time stood still, so a different line looked slow on each run.
+- How: use `time.process_time()` for work and `time.monotonic()` for waiting, never `time.time()`.
+- Seen: S44, 2026-12-25
+- Guard: text (.claude/hooks/tests/test_walker_fuzz.py measures with process_time; ecosys#222)
+
+### Give a recursive text reader a work limit that every caller blocks on
+- Why: the shell walker stopped silently at depth 6, and guards that fail open on bugs would have allowed a line that broke it.
+- How: raise one named exception at the limit, and test that every guard blocks on it.
+- Seen: S44, 2026-12-25
+- Guard: test `WorkLimitTest.test_every_guard_blocks` in the hook tests (ecosys#222)
+
+### Compare a changed parser with the old one on real and on generated input
+- Why: 41,800 real commands showed no loss, but a generated layout (a line break before `in`) exposed a command the new walker hid.
+- How: run old and new side by side, list what only the old one found, and send the diff to an independent review before the merge.
+- Seen: S44, 2026-12-25
+- Guard: test `CaseTest.test_piped_shell_in_a_branch_is_not_a_pattern` and .claude/hooks/tests/test_walker_fuzz.py (ecosys#222)
+
+### Check each narration line's audio length against its text
+- Why: a 26 s line with 22 s of silence passed the gate, the speech-to-text pass (its words were right) and the owner's review; the tail trim missed it because a stray noise followed the silence.
+- How: compare the audio length with the length the text needs, and list the lines far over it.
+- Seen: S44, 2026-12-25
+- Guard: gate check `line-reads` (nghiep-motion-studio#156)
+
+### Give each lane its own scratch subfolder
+- Why: one agent overwrote another's script in the shared scratch folder; the rerun printed nothing and exited 0.
+- How: put temporary files in a subfolder named after the lane.
+- Seen: S44, 2026-12-25
+- Guard: text
+
+### Name the target repo's own test command in a lane brief
+- Why: a brief said `just ci`, but the private ops repo runs its checks with another command, so the lane had to find it.
+- How: read the repo's CLAUDE.md or CI file and copy the command from there.
+- Seen: S44, 2026-12-25
+- Guard: text (the hook `lane-brief-guard` checks that a Test command is there, not that it fits the repo)
+
+### Read `cd` in a shell line through one helper that knows redirects
+- Why: a redirect in front of the folder hid the `cd` from the guards, so they judged the command in the wrong folder.
+- How: every guard asks the same helper for the folder of a command.
+- Seen: S44, 2026-12-25
+- Guard: test cases in .claude/hooks/tests (ecosys#225); the forms still open are in ecosys#224
+
+### Record the processes that already run before you stop one by its name
+- Why: a day render that stops its voice worker by command line could also stop a worker that another job started.
+- How: list the matches before the start, and stop only the new ones.
+- Seen: S44, 2026-12-25
+- Guard: test in nghiep-motion-studio (nghiep-motion-studio#158)
+
+### Compute the id lists of a copied day kit
+- Why: a script copied from the day before still held that day's line ids, and the step ended with a KeyError.
+- How: build the list from today's files, and stop when an id is not in them.
+- Seen: S44, 2026-12-25
+- Guard: text (`just render-day` replaces the copied kits, nghiep-motion-studio#130)
+
+### Look at the output file before you log that it exists
+- Why: a line in the day list said a file was ready, in the same call that showed the file was missing.
+- How: check the file first, and write the log line in a later call.
+- Seen: S44, 2026-12-25
+- Guard: text
+
+### Read the live state again right before you ask the owner about it
+- Why: a question about moving posts was prepared an hour earlier; the other session was posting them on his order by then.
+- How: ask the other session, or read its block and the log, in the turn that sends the question.
+- Seen: S44, 2026-12-25
+- Guard: text
