@@ -132,6 +132,16 @@ class WorkspaceBoundaryGuardTest(unittest.TestCase):
         err = self.assertBlocked(self.bash("cd ~/projects && cat acme-app/src/main.py"))
         self.assertIn(os.path.join(self.other, "src", "main.py"), err)
 
+    def test_cd_behind_a_redirect_is_followed(self):
+        for cd in ("cd 2>/dev/null ~/projects", ">/dev/null cd ~/projects", "cd >/dev/null ~/projects 2>&1"):
+            with self.subTest(cd=cd):
+                self.assertBlocked(self.bash(f"{cd} && cat acme-app/src/main.py"))
+        self.assertAllowed(self.bash("cd 2>/dev/null projects/child && cat ../robot/x.py"))
+        folder = os.path.join(self.ws, "12")
+        os.mkdir(folder)
+        self.addCleanup(os.rmdir, folder)
+        self.assertBlocked(self.bash("cd 12 >/dev/null && cat ../../acme-app/src/main.py"))
+
     def test_symlink_then_dotdot_escape_blocks(self):
         # robot-link -> <ws>/projects/robot; three `..` from there reach ~/projects.
         target = "~/robot-link/../../../acme-app/src/main.py"

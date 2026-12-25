@@ -31,6 +31,11 @@ class ShipGuardLaneTest(HookCase):
     def test_main_cd_relative_into_wt_is_lane(self):
         self.assertBlocked("main-bash", command="cd .tmp-session/wt/s1-lane-a; git reset --hard HEAD~1")
 
+    def test_main_cd_behind_a_redirect_into_wt_is_lane(self):
+        for cd in (f"cd >/dev/null {LANE}", f"cd 2>/dev/null {LANE}", f">/dev/null cd {LANE}"):
+            with self.subTest(cd=cd):
+                self.assertBlocked("main-bash", command=f"{cd} && git push -u origin HEAD")
+
     def test_main_push_outside_wt_passes(self):
         # The orchestrator may push; permissions ask first.
         self.assertAllowed("main-bash", command="git push origin docs/1-readme")

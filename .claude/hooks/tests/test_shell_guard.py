@@ -197,6 +197,17 @@ class LaneCdTest(ShellGuardBase):
             with self.subTest(cmd=cmd):
                 self.assertAllowed(self.bash(cmd))
 
+    def test_redirect_around_the_folder(self):
+        lane = self.w["lane"]
+        for cmd in (f"cd >/dev/null {lane}", f"cd 2>/dev/null {lane} && just ci", f">/dev/null cd {lane}",
+                    f"cd {lane} && cd 2>/dev/null - && cd >/dev/null -"):
+            with self.subTest(cmd=cmd):
+                self.assertBlocked(self.bash(cmd), "lane worktree")
+        for cmd in ("cd /tmp >/dev/null && git status", "sed -n 1,3p file", f"cd {lane}; cd 2>/dev/null {self.ws}",
+                    f"pushd 2>/dev/null {lane}; git status; 2>/dev/null popd", f"(cd >/dev/null {lane} && just ci)"):
+            with self.subTest(cmd=cmd):
+                self.assertAllowed(self.bash(cmd))
+
     def test_lanes_are_not_checked(self):
         self.assertAllowed(self.bash(f"cd {self.w['lane']}", agent=True))
 

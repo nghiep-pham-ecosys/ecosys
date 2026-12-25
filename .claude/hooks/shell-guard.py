@@ -472,9 +472,8 @@ def lane_cd_reason(payload, items, project, home):
         while it["depth"] < len(stack):
             current, previous, dirs = stack.pop()
         core = it["core"]
-        prog = os.path.basename(str(core[0])) if core else ""
-        args = [str(a) for a in g._plain_args(core)] if core else []
-        if prog == "cd" and args[:1] == ["-"]:
+        prog, args = g.cd_call(core)
+        if prog == "cd" and [str(a) for a in args[:1]] == ["-"]:
             current, previous = previous, current
             continue
         if prog == "popd":

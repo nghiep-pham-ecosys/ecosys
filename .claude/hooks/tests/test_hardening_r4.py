@@ -140,7 +140,8 @@ class SecretR4Test(Multi):
         self.blocked(["cd ~/.config && cat sops/age/keys.txt", "cd && cat .config/sops/age/keys.txt",
                       "cd ~/.config && cat nghiep-pham-ecosys/denylist.txt", "pushd ~/.config >/dev/null; cat sops/age/keys.txt",
                       "cd ~ && cat ~+/.config/sops/age/keys.txt", "cd ~/.config; cd sops; cat age/keys.txt",
-                      "cd -- ~/.config && cat sops/age/keys.txt"])
+                      "cd -- ~/.config && cat sops/age/keys.txt", "cd 2>/dev/null ~/.config && cat sops/age/keys.txt",
+                      ">/dev/null cd ~/.config && cat sops/age/keys.txt"])
 
     def test_block_symlinks_made_on_the_line(self):
         self.blocked(["ln -s ~/.config cfg && cat cfg/sops/age/keys.txt",
