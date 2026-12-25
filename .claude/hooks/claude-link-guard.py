@@ -31,11 +31,12 @@ surely ran in this shell; otherwise the old and the new folder both stay
 candidates, and one public or unknown candidate blocks (see Folders). A folder
 the guard cannot work out, and any git error, counts as public.
 
-Bad input blocks; an internal error allows the call with a note on stderr.
+Bad input blocks, and so does a command too complex to read; any other internal error allows the call with a note on stderr.
 """
 
 from __future__ import annotations
 
+import functools
 import os
 import re
 import sys
@@ -116,6 +117,10 @@ def _gh_repo_arg(core):
 UNKNOWN = "(the guard cannot work out the folder, so treated as public; use `git -C <full path> commit`)"
 GIT_DIR_VARS = ("GIT_DIR", "GIT_COMMON_DIR", "GIT_WORK_TREE")
 MAX_FOLDERS = 16
+CONFIG_FILES = {"config.worktree", ".gitconfig"}  # a file named `config` counts only in a git folder
+# Programs that may name `.git/config` without changing it (a redirect into it still counts).
+CONFIG_READERS = {"cat", "head", "tail", "less", "grep", "rg", "ls", "stat", "test", "[", "wc", "diff", "echo", "printf",
+                  "gh", "sed"}
 SEP_RE = re.compile(r"&&|\|\||\|&|[;|&()]")
 # A line with one of these runs commands conditionally, repeatedly or later.
 BLOCK_WORDS = g.SHELL_KEYWORDS | {"for", "select", "case", "function", "repeat", "foreach", "fi", "done", "esac"}
@@ -145,6 +150,8 @@ def resolve(word, base, project, values):
         text = g.expand_vars(text, {**values, "PWD": base} if "PWD" in values else values)
     if "$" in text or "`" in text or text.startswith(("~+", "~-")):
         return None
+    if text == "~" or text.startswith("~/"):
+        return g.expand_path(text, base, project, values["HOME"]) if values.get("HOME") else None
     return g.expand_path(text, base, project)
 
 
@@ -155,6 +162,17 @@ def without_pwd(values):
 
 def assigned_words(info):
     return [w for w in info["raw"] if g.ENV_ASSIGN_RE.match(str(w))]
+
+
+def touched_names(infos) -> set:
+    """Every variable the line may set: assignments, and the words of `read HOME`, `unset HOME`, `for HOME in`."""
+    out = set()
+    for info in infos:
+        out.update(str(w).partition("=")[0].rstrip("+") for w in assigned_words(info))
+        words = [str(w) for w in info["raw"]]
+        if g.prog_name(info["core"]) in SETTERS | {"printf", "for", "select"}:
+            out.update(w[2:] if w.startswith("-v") else w for w in words)
+    return out
 
 
 def settable(infos) -> set:
@@ -260,7 +278,7 @@ def cd_folders(core, here, project, values):
             args.append(word)
     name = os.path.basename(str(core[0]))
     if not args and name in ("cd", "chdir"):
-        return [g.home_dir()]
+        return [resolve("~", base, project, values) for base in here]
     if len(args) != 1 or str(args[0])[:1] in ("-", "+") or name == "popd":
         return [None]
     return [resolve(args[0], base, project, values) for base in here]
@@ -296,7 +314,7 @@ def place(events, cwd, project, reached, found):
             background[info["text"]] = True
     levels: dict = {}
     here_at: dict = {-1: [cwd]}
-    touched = {str(w).partition("=")[0].rstrip("+") for info in infos for w in assigned_words(info)}
+    touched = touched_names(infos)
     shell_vars = {"HOME": g.home_dir(), "CLAUDE_PROJECT_DIR": project, "PWD": cwd}
     shell_vars = {k: v for k, v in shell_vars.items() if k not in touched}
     values: dict = {}
@@ -327,6 +345,8 @@ def place(events, cwd, project, reached, found):
             known = without_pwd(known)
         here_at[depth] = here = at.union(here)
         yield info, here, dict(known)
+        if any(str(w) in ("-execdir", "-okdir") for w in core):
+            here_at[depth] = [None]  # find runs the command in the folder of each file it finds
         piped = has_pipe(info["ops"]) or has_pipe(info["next_ops"])
         if core and os.path.basename(str(core[0])) in ("cd", "pushd", "chdir", "popd"):
             targets = cd_folders(core, here, project, known)
@@ -353,9 +373,60 @@ def place(events, cwd, project, reached, found):
         at.opening = False
 
 
-def remotes_change(infos) -> bool:
-    """True when the line itself edits git remotes or URL rewrites."""
+def git_folder(folder: str) -> bool:
+    """True when the folder is a `.git` folder, lies in one, or is `~/.config/git`; also when the
+    shell still has to work out a part of it."""
+    parts = folder.split(os.sep)
+    return parts[-1] == "git" or any(p.endswith(".git") or re.search(r"[$`*?\[{]", p) for p in parts)
+
+
+def enters_git_folder(info, cwd, project) -> bool:
+    """True when the command moves into a git folder, or to a folder the guard cannot work out."""
+    words = wrapper_chdirs(info)
+    if words is None:
+        return True
+    core = info["core"]
+    name = os.path.basename(str(core[0])) if core else ""
+    if name == "popd":
+        return True
+    if name in ("cd", "chdir", "pushd"):
+        args = [w for w in core[1:] if str(w) not in ("--", "-L", "-P", "-q")]
+        if args and str(args[0])[:1] in ("-", "+"):
+            return True
+        words = [*words, *args[:1]]
+    for word in words:
+        paths = g.write_paths(word, cwd, project, env=info["env"])
+        if not paths or any(git_folder(p) for p in paths):
+            return True
+    return False
+
+
+def config_write(info, cwd, project, inside) -> bool:
+    """True when the command writes a git config file. `inside`: the line may stand in a git folder."""
+    for word in g.write_targets(info):
+        name = os.path.basename(str(word))
+        if name in CONFIG_FILES:
+            return True
+        if name == "config":
+            paths = g.write_paths(word, cwd, project, env=info["env"])
+            if inside or not paths or any(git_folder(os.path.dirname(p)) for p in paths):
+                return True
+    core = info["core"]
+    if not core or g.git_parts(core):
+        return False
+    prog = g.prog_name(core)
+    named = range(1, len(core))
+    if prog == "sed" and not any(re.match(r"-[A-Za-z]*i|--in", str(w)) for w in core[1:]):
+        named = g.text_word_indexes(core)  # only its script can write a file (`sed -n 'w .git/config'`)
+    return (prog == "sed" or prog not in CONFIG_READERS) and any(".git/config" in str(core[k]) for k in named)
+
+
+def remotes_change(infos, cwd, project) -> bool:
+    """True when the line itself edits git remotes or URL rewrites, with git or in a config file."""
+    inside = git_folder(cwd) or any(enters_git_folder(info, cwd, project) for info in infos)
     for info in infos:
+        if config_write(info, cwd, project, inside):
+            return True
         parts = g.git_parts(info["core"])
         if not parts:
             continue
@@ -430,8 +501,10 @@ def git_folders(info, own, project, values):
     return [resolve(v, here, project, values) for v in named] or [here]
 
 
+@functools.lru_cache(maxsize=None)
 def folder_visibility(folder, project):
-    """visibility_by_remote, with an unknown folder or any error as public."""
+    """visibility_by_remote, with an unknown folder or any error as public. Each folder is
+    looked up once per call: every lookup starts git (3 s timeout)."""
     if folder is None:
         return "public", UNKNOWN
     try:
@@ -454,7 +527,7 @@ def check_bash(payload, project):
 
 
 def check_events(events, text_link, cwd, project):
-    switched = remotes_change([ev[2] for ev in events if ev[0] == "seg"])
+    switched = remotes_change([dict(ev[2], raw=ev[1]) for ev in events if ev[0] == "seg"], cwd, project)
     for info, owns, values in placed_commands(events, cwd, project):
         core = info["core"]
         parts = g.git_parts(core)

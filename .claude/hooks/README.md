@@ -74,6 +74,19 @@ Shared parsing lives in `_guardlib.py`. Tests: `python3 -m unittest discover -s 
   against the payload cwd and against every literal `cd`/`pushd` target earlier on the line
   (`cd` alone is `$HOME`); a link made with `ln -s` earlier on the line is followed.
 
+- `case` is read as grammar, also inside `$(...)`: a pattern is not a command, and every command of a branch is
+  walked, the first one too (ecosys#216). A pattern is single words joined by `|` up to a `)`, so a command of two
+  words is never taken for one.
+- **Work limit.** Text nested more than 12 deep (`$(...)`, `bash -c`, `eval`, ...), more than 2,000 nested texts, or
+  more than 5,000,000 characters of work is not read to the end: every guard that walks commands blocks the call,
+  also one that fails open on a bug, and asks for smaller commands (`_guardlib.TOO_COMPLEX`, ecosys#216). The largest
+  of 41,641 real commands (measured 2026-12-25) nested 4 deep, with 25 texts and 276,000 characters of work. A short
+  line can reach the limit when nested substitutions set and use the same variable
+  (`X=$(X=$(X=$(a); echo $X); echo $X); echo $X`): use a different name for each level.
+- `tests/test_walker_fuzz.py` runs seeded random lines in bash with a fake git and compares the commits that ran with
+  the commands the walker saw. For more rounds set `FUZZ_SEED` and `FUZZ_LINES`. Measure its time with CPU or
+  monotonic time: the WSL wall clock can step by about 2 s.
+
 ## Deviations from spec §9.7
 
 - **secret-path-guard matcher** is `Read|Edit|Write|MultiEdit|NotebookEdit|Grep|Glob|Bash`
@@ -348,12 +361,16 @@ from the main clone.
   stays public. The folder follows `env -C`, `git -C`, `--git-dir`, `cd` and variables. A `cd` replaces the folder
   only when it surely ran in this shell. In `( )`, `$( )`, `bash -c`, a pipe, a background job, after `||`, in a
   loop, `if` or function, the old and the new folder both stay candidates, and one public or unknown candidate
-  blocks. A variable counts only after one unconditional assignment that nothing else on the line touches. Doubt
-  blocks: a folder that is unknown or does not exist yet, `GIT_DIR=`, remotes changed on the same line, a git error
+  blocks. A variable counts only after one unconditional assignment that nothing else on the line touches; `~`
+  and a bare `cd` follow `HOME` by the same rule. Doubt
+  blocks: a folder that is unknown or does not exist yet, `GIT_DIR=`, remotes changed on the same line (with git, or by a
+  command that writes a git config file or names `.git/config` and is no known reader; a file named `config` counts
+  when its folder is a git folder or unknown, or when the line moves into a git folder or an unknown one), a commit run by `find -execdir`, a git error
   or 3 s timeout, an unknown URL, repo or visibility, and `$PWD`, `$(pwd)` or `$(git rev-parse --show-toplevel)`
   after an `env -C` or `git -C` or in a nested shell (the outer shell may expand them first). When it blocks a
   private commit, write `git -C <full path> commit` as its own command. Known gaps: `-F<file>` written as one word, a
-  message file whose name it cannot work out, and a commit made by a script or alias outside the line are not read.
+  message file whose name it cannot work out, a `.git/config` replaced through its folder or by a program that does
+  not name it (`mv new .git`, `python3 fix.py`), and a commit made by a script or alias outside the line are not read.
   Lessons: Find the repo of a path from its git remote before applying public-repo rules; Strip claude.ai session
   links from routine PRs; Leave claude.ai links out of commits to public repos; Public-repo commits carry only
   Co-Authored-By.
@@ -536,7 +553,7 @@ What the guards cannot catch:
   it does not join words (`parallel git ::: push` gets through). There is no safety net for
   sops/age behind an unknown launcher (`taskset` is now modelled; others such as `chrt` or
   `nsenter` are not). zsh glob qualifiers that run code (`*(e:'...':)`), `case` patterns inside
-  `$(...)` with an unbalanced `)`, and other rare grammar can be misread. Programs that run
+  `$(...)` that the reader does not take for a `case`, and other rare grammar can be misread. Programs that run
   their own command language are not modelled either: `sed 'e ...'`, `awk 'BEGIN{system(...)}'`,
   `vim -c '!...'`, `less` with `!`.
 - **Lane-only rules.** Main-session `xargs -a list.txt cat` (file names read from a file) and

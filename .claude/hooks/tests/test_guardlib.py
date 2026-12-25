@@ -1,10 +1,11 @@
 import os
 import sys
+import time
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-import _harness  # noqa: E402,F401  (puts the hooks dir on sys.path)
+import _harness  # noqa: E402  (puts the hooks dir on sys.path)
 import _guardlib as g  # noqa: E402
 
 
@@ -32,6 +33,97 @@ class SplitCommandsTest(unittest.TestCase):
 
     def test_command_substitution_in_quotes(self):
         self.assertIn(["git", "push"], g.split_commands('echo "result: $(git push)"'))
+
+
+class CaseTest(unittest.TestCase):
+    """ecosys#216: every command of a `case` branch is seen; its patterns are not commands."""
+
+    GIT = ["git", "commit", "-m", "x"]
+
+    def test_branch_command_before_a_pipe(self):
+        g_ = "git commit -m x"
+        for line in (f"case a in a) {g_} | x;; esac", f"case a in a|b) {g_} | x;; esac",
+                     f"case a in (a) {g_} | x;; esac", f"case a in\n  a) {g_} | x ;;\nesac",
+                     f"case a\nin a) {g_} | x;; esac", f"case in in in) {g_} | x;; esac",
+                     f"case a in b) y;; a) {g_} | x;; esac", f"case a in b) (y);; a) {g_} | x;; esac",
+                     f"case a in a) case b in b) {g_} | x;; esac;; esac", f"case x; {g_} | x; esac"):
+            with self.subTest(line=line):
+                self.assertIn(self.GIT, g.split_commands(line))
+
+    def test_piped_shell_in_a_branch_is_not_a_pattern(self):
+        for head in ("case a\nin a)", "case a\nin\na)", "case a\nin a|b)", "case a\nin (a)", "case a in a)",
+                     "case a in b) y;; a)", "case a in b) (y | z);; a) w;"):
+            line = f"{head} (echo 'gh pr merge 1' | sh);; esac"
+            with self.subTest(line=line):
+                self.assertIn(["gh", "pr", "merge", "1"], g.split_commands(line))
+                self.assertEqual(_harness.run_hook("ship-guard.py", "main-bash", command=line)[0], 2)
+
+    def test_patterns_are_not_commands(self):
+        cmds = g.split_commands("case a in\n (git|gh) x | y;;\n rm|cp) z;; *) true;; esac; w")
+        self.assertEqual([c[0] for c in cmds], ["case", "x", "y", "z", "true", "esac", "w"])
+
+    def test_case_inside_a_substitution(self):
+        g_ = "git commit -m x"
+        for line in (f'echo "$(case a in a) {g_} | x;; esac)"', f'echo "$(case a in (b) y;; a|c) {g_};; esac; z)"',
+                     f'echo "$(if true; then case a in b) y;; a) {g_} ;; esac; fi)"',
+                     f'echo "$(case $(echo a) in a) {g_};; esac)"', f"cat <(case a in a) {g_};; esac)"):
+            with self.subTest(line=line):
+                self.assertIn(self.GIT, g.split_commands(line + "; tail"))
+                self.assertIn(["tail"], g.split_commands(line + "; tail"))
+
+    def test_the_word_case_in_plain_text(self):
+        for line in ('echo "$(echo case in a)" esac; tail', 'echo "$(grep case f)"; echo esac; tail',
+                     "x=$(case); echo esac; tail"):
+            with self.subTest(line=line):
+                self.assertIn(["tail"], g.split_commands(line))
+
+    def test_second_find_exec(self):
+        self.assertIn(["git", "push"], g.split_commands("find . -exec true \\; -exec git push \\;"))
+
+
+class WorkLimitTest(unittest.TestCase):
+    """ecosys#216: text that is too deep or grows too much is refused, never skipped."""
+
+    @staticmethod
+    def nest(depth, form='echo "$({})"'):
+        line = "git push"
+        for _ in range(depth):
+            line = form.format(line)
+        return line
+
+    def test_nesting_within_the_limit_is_read(self):
+        for form in ("echo $({})", 'echo "$({})"', "cat <({})"):
+            self.assertIn(["git", "push"], g.split_commands(self.nest(g.MAX_DEPTH, form)))
+
+    def test_too_deep_or_too_large_raises(self):
+        lines = [self.nest(g.MAX_DEPTH + 1), self.nest(200), self.nest(8, "X=$({}); echo $X"),
+                 "A=xx; " + "A=$A$A; " * 40 + "echo $A", "$( " * 20000, "((" * 10000, "$( case a in " * 3000 + "esac"]
+        for line in lines:
+            with self.subTest(line=line[:60]):
+                start = time.process_time()
+                self.assertRaises(g.WalkLimit, g.command_infos, line)
+                self.assertLess(time.process_time() - start, 5)
+
+    def test_large_plain_commands_are_read(self):
+        """Far above real use (at most 25 texts and 94,000 characters in 41,641 commands)."""
+        self.assertEqual(len(g.split_commands("git status; " * 5000)), 5000)
+        self.assertEqual(len(g.split_commands("cat > f <<'E'\n" + "x $(y) `z`\n" * 50000 + "E")), 1)
+        self.assertEqual(len(g.split_commands("; ".join(['echo "$(a "$(b "$(c)")")"'] * 100))), 400)
+
+    def test_the_limits_restart_for_each_command(self):
+        for _ in range(3):
+            g.split_commands("git status; " * 20000)
+
+    def test_every_guard_blocks(self):
+        for hook in ("ship-guard.py", "worktree-guard.py", "secret-path-guard.py",
+                     "workspace-boundary-guard.py", "shell-guard.py", "claude-link-guard.py"):
+            for depth in (g.MAX_DEPTH + 1, 2000):  # the work limit, and Python's own recursion limit
+                command = self.nest(depth, "echo $({})" if depth < 100 else 'echo "$({})"')
+                command = f"git commit -m x; {command}"
+                with self.subTest(hook=hook, depth=depth):
+                    code, err = _harness.run_hook(hook, "main-bash", command=command)
+                    self.assertEqual(code, 2, err)
+                    self.assertIn("split it into smaller commands", err)
 
 
 class HeredocTest(unittest.TestCase):
