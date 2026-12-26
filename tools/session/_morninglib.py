@@ -67,7 +67,7 @@ SKIPS = {
 # Sections the session still gathers through a connector: (name, the seat whose part needs it in a split section,
 # None = the whole section). Then the Chrome steps (Pro seat only; its parts of the split sections are the Chrome ones).
 CONNECTORS = {1: ("lịch", None), 2: ("Gmail", None), 5: ("day-job", None), 6: ("Gmail", None), 9: ("Gmail", "pro")}
-CHROME = (8, 9, 12, 13, 14)
+CHROME = (6, 8, 9, 12, 13, 14)
 # Steps the session runs itself after the gather, in the order it runs them (page rebuild first, then comments,
 # then the upload check); section 9 is also a connector and a Chrome step.
 SESSION_STEPS = ((10, "trang"), (9, "comments"), (11, "kiểm upload"))

@@ -298,7 +298,7 @@ class SeatAndWeekendTest(CliCase):
         self.assertIn("Ghế Pro: mục 1, 3, 4, 5, 7, 11, kênh API của mục 8, YouTube + FB Page của mục 9, dựng gói của "
                       "mục 13, soạn bài của mục 14 = CC Team (daily-start, một chủ mỗi mục)", lines)
         self.assertIn("kết nối: Gmail → gọi song song trong phiên", lines)
-        self.assertIn("Chrome: mục 8, 9, 12, 13, 14 → làm trong phiên (chrome-recipes)", lines)
+        self.assertIn("Chrome: mục 6, 8, 9, 12, 13, 14 → làm trong phiên (chrome-recipes)", lines)
         self.assertIn("phiên: trang (mục 10), comments (mục 9)", lines)
         self.assertLessEqual(len(lines), ml.MAX_LINES)
         # Every local source belongs to a CC Team section: the Pro seat prints none of them and runs none.
@@ -411,7 +411,7 @@ class ReuseTest(CliCase):
         lines = self.run_morning(cmds=self.cmds, now=NOW + dt.timedelta(hours=1))
         self.assertNotIn("status --ci", self.calls())  # the Pro seat runs no local source
         self.assertIn("ghế Pro", lines[0])
-        self.assertIn("Chrome: mục 8, 9, 12, 13, 14 → làm trong phiên (chrome-recipes)", lines)
+        self.assertIn("Chrome: mục 6, 8, 9, 12, 13, 14 → làm trong phiên (chrome-recipes)", lines)
         self.assertNotIn("dùng lại", lines[-1])
         self.assertIn("seat=pro", self.out_file().read_text(encoding="utf-8"))
 
