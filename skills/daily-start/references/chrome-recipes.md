@@ -96,6 +96,9 @@ const c=n(post.innerText).split('• You')[1]||'';if(!c.includes(START))die('com
 - Before you propose a nudge or a reply, read the live thread. A record can be days behind it.
 - Type one line per `type` action and use `shift+Enter` between lines. A plain newline sends the message.
 - The attach input changes place once there is text. Open the plus menu, then find the file input.
+- News channel "AI Updates" (step 6): open it in a new tab; the link is in the Pro session's memory
+  `ai-updates-messenger-news`, never in this repo. Read only the posts since the last working morning (Monday: since
+  Friday) and skip reposts of the same video. Read only: no reactions, no votes, no other chats. Close the tab after.
 
 ## Community posting packs
 

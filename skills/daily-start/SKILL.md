@@ -93,8 +93,10 @@ one short block per section, in this order:
    connectors: items assigned to Nghiep or updated in the last day, grouped as done / in progress / in review /
    blocked, one line each. Report in the session chat only: never write it to a file, commit, issue, Notion or the inbox
    (root `CLAUDE.md`). Never write to the trackers. No connector on this account → say so and skip.
-6. **Tin ngành.** [Pro] Two or three items from the newsletters and alerts of the step 2 query, one line each with the
-   link (open at most those). No mail access → skip.
+6. **Tin ngành.** [Pro] Two or three items from the newsletters and alerts of the step 2 query (open at most those), plus
+   the useful posts of the Messenger channel "AI Updates" since the last working morning (Nghiep, 2026-12-26; the
+   "Messages" recipe). One line each with the link; "không có tin mới" when there is none. No mail access → read the
+   channel only. Check a claim at its source before a post uses it.
 7. **Bài học hôm nay.** [CC Team] The `7.` line of `just morning` (`check_sohoc.py --days 2`, `check_listening.py`). Missing →
    write it now (§2), and record the slip as a lesson (the lessons were due at the evening close and the Sunday
    review, ecosys#167).
