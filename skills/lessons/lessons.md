@@ -1138,7 +1138,8 @@ dates whose guard is still text only, unless `tools/lessons/known-gaps.yaml` lis
 - Why: a redirect in front of the folder hid the `cd` from the guards, so they judged the command in the wrong folder.
 - How: every guard asks the same helper for the folder of a command.
 - Seen: S44, 2026-12-25
-- Guard: test cases in .claude/hooks/tests (ecosys#225); the forms still open are in ecosys#224
+- Guard: test cases in .claude/hooks/tests (ecosys#225); test .claude/hooks/tests/test_redirects.py covers
+  every other command (ecosys#224)
 
 ### Record the processes that already run before you stop one by its name
 - Why: a day render that stops its voice worker by command line could also stop a worker that another job started.

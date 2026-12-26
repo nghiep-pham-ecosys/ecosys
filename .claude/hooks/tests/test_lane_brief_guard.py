@@ -316,6 +316,13 @@ class LaneBriefGuardTest(unittest.TestCase):
         err, out = self.assertPass(self.brief("just ci (in the target repo)"), quiet=False)
         self.assertIn("names no folder", json.loads(out)["systemMessage"])
 
+    def test_redirect_in_front_of_the_command(self):
+        for cmd in (f">/dev/null env -C {self.acme_wt} just lint", f"env -C {self.acme_wt} 2>&1 just lint",
+                    f">|log cd {self.acme_wt} && >log just lint", f"cd 2>/dev/null {self.acme_wt} && just >log lint"):
+            with self.subTest(cmd=cmd):
+                self.assertRefused(self.brief(f"`{cmd}`"), "`lint`")
+                self.assertPass(self.brief(f"`{cmd.replace('just lint', 'just ci').replace('>log lint', '>log ci')}`"))
+
     def test_unknown_repo_and_none_warn(self):
         err, out = self.assertPass(self.brief("`just ci`", repo="stray", worktree="/nowhere/wt"), quiet=False)
         self.assertIn("cannot check", out)

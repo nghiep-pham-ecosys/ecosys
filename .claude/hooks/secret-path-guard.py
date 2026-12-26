@@ -335,7 +335,7 @@ def _denylist_exempt(cmd, cwds, project, home):
         return False
     word = cmd[0]
     if re.match(r"^python[0-9.]*$", base) and not g.is_dynamic(cmd[0]):
-        rest = [t for t in cmd[1:] if not g.is_redirect(str(t))]
+        rest = g._plain_args(cmd)
         while rest and str(rest[0]) in ("-u", "-B", "-E", "-I", "-s", "-S", "-q", "-O", "-OO"):
             rest = rest[1:]
         if not rest or str(rest[0]).startswith("-"):
@@ -411,15 +411,13 @@ def _recursive_roots(cmd):
             return pos[1:]
         return None
     # grep -r / rg / ag / ack: positionals after the pattern; none means `.`.
+    cmd = g.plain_words(cmd)
     text_idx = _text_indexes(cmd)
     value_short = PATTERN_PROGS.get(prog, "")
     roots = []
     k = 1
     while k < len(cmd):
         t = str(cmd[k])
-        if g.is_redirect(t):
-            k += 2
-            continue
         if t.startswith("-") and len(t) > 1 and t != "--":
             letters = _short_letters(t)
             for j, ch in enumerate(letters):

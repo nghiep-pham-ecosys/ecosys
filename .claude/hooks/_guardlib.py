@@ -30,7 +30,8 @@ Design rules:
   `${X:-default}` and empty positional parameters are resolved, and the
   resolved text is checked as well as the original.
 - The text is split into simple commands on ; && || | & ( ) and
-  newlines. Wrappers (env, sudo, timeout, nice, ionice, stdbuf, time,
+  newlines. The redirects of each command are moved to its end
+  (`>f git 2>g commit` is read as `git commit >f 2>g`, ecosys#224). Wrappers (env, sudo, timeout, nice, ionice, stdbuf, time,
   flock, xargs, ...) are stripped, and nested shell text is walked as
   commands: bash -c, eval, env -S, script -c, su -c, watch, fish -c,
   find -exec, git submodule foreach / rebase -x / bisect run, `!` git
@@ -360,18 +361,8 @@ def glob_ancestor(pattern: str, root: str) -> bool:
 
 
 def _plain_args(cmd):
-    """Arguments of a stripped command without redirects and their targets."""
-    out = []
-    skip = False
-    for tok in cmd[1:]:
-        if skip:
-            skip = False
-            continue
-        if is_redirect(str(tok)):
-            skip = True
-            continue
-        out.append(tok)
-    return out
+    """Arguments of a stripped command without its redirects."""
+    return plain_words(cmd)[1:]
 
 
 def _literal_path_word(word) -> bool:
@@ -385,40 +376,20 @@ def _literal_path_word(word) -> bool:
     return "$" not in rest and "`" not in rest
 
 
-_FD_BEFORE_REDIRECT_RE = re.compile(r"[0-9]{1,2}|\{\w+\}")
-
-
 def cd_call(cmd):
-    """(name, args) of a cd, chdir, pushd or popd, with the redirects around its words left
-    out (`cd 2>/dev/null x`, `>f cd x`; ecosys#223), else ("", []).
-
-    The tokenizer splits `2>f` into `2`, `>`, `f`, so `cd 2 >f` reads like `cd 2>f`: a
-    word of one or two digits (or `{fd}`) in front of a redirect is taken as its fd.
-    `digit_folder` gives the other reading."""
-    words: list = []
-    skip = False
-    for tok in cmd:
-        if skip:
-            skip = False
-        elif is_redirect(str(tok)):
-            skip = True
-            if words and _FD_BEFORE_REDIRECT_RE.fullmatch(str(words[-1])):
-                words.pop()
-        else:
-            words.append(tok)
+    """(name, args) of a cd, chdir, pushd or popd without its redirects, else ("", [])."""
+    words = plain_words(cmd)
     name = os.path.basename(str(words[0])) if words else ""
     return (name, words[1:]) if name in ("cd", "chdir", "pushd", "popd") else ("", [])
 
 
 def digit_folder(cmd):
-    """The digit word of `cd 12 >f`, which reads like `cd 12>f` here but enters the folder `12`; else None."""
+    """The number of `cd 12>f`, else None. bash reads it as a file descriptor (so `cd` goes to
+    `$HOME`); zsh knows only one-digit descriptors and enters the folder `12`."""
     name, args = cd_call(cmd)
     if not name or args:
         return None
-    for word, after in zip(cmd, cmd[1:]):
-        if is_redirect(str(after)):
-            return str(word) if re.fullmatch(r"[0-9]{1,2}", str(word)) else None
-    return None
+    return next((str(w) for w in cmd if is_fd_word(w) and re.fullmatch(r"[0-9]{2,}", str(w))), None)
 
 
 def cd_target(cmd, home: str | None = None):
@@ -572,15 +543,18 @@ def brace_expand(text: str) -> list[str]:
 # pre-pass swaps them for private-use characters, so a Word can tell a real
 # expansion from a quoted one. Restoring is one character for one, so
 # offsets stay valid.
-_PH = {"$": "", "`": "", "*": "", "?": "", "[": "",
-       "{": "", "}": "", ",": ""}
-_PROCSUB_IN = ""   # marks <(...) ; restored to "<"
-_PROCSUB_OUT = ""  # marks >(...) ; restored to ">"
-_PH_BACK = {v: k for k, v in _PH.items()}
+_PH = {"$": "\ue000", "`": "\ue001", "*": "\ue002", "?": "\ue003", "[": "\ue004",
+       "{": "\ue005", "}": "\ue006", ",": "\ue007", "<": "\ue00a", ">": "\ue00b"}
+_PROCSUB_IN = "\ue008"   # marks <(...) ; restored to "<"
+_PROCSUB_OUT = "\ue009"  # marks >(...) ; restored to ">"
+# The file descriptor glued to a redirect (`2>f`, `{fd}>f`), so it is told from an argument (`2 >f`).
+_FD_PH = {"{": "\ue00c", "}": "\ue00d", **{str(d): chr(0xE010 + d) for d in range(10)}}
+_PH_BACK = {v: k for k, v in (*_PH.items(), *_FD_PH.items())}
 _PH_BACK[_PROCSUB_IN] = "<"
 _PH_BACK[_PROCSUB_OUT] = ">"
-_PH_RE = re.compile("[-]")
-DQ_LITERAL = "*?[{},"  # literal inside double quotes ($ and ` still expand there)
+_PH_RE = re.compile("[\ue000-\ue019]")
+_FD_PH_RE = re.compile("[\ue00c-\ue019]")
+DQ_LITERAL = "*?[{},<>"  # literal inside double quotes ($ and ` still expand there)
 
 EXPAND_RE = re.compile(r"\$(?:[({]|[A-Za-z_0-9@*#?$!-])|`")
 UNQUOTED_GLOB_RE = re.compile(r"[*?]|\[[^\]]+\]|(?<!\$)\{[^{}]*(?:,|\.\.)[^{}]*\}")
@@ -597,12 +571,14 @@ class Word(str):
     globs: it holds an unquoted glob or brace expansion.
     spans: (start, end, inner) of each command substitution.
     procsub: it is a process substitution <(...) or >(...).
+    fd: it is the file descriptor of the redirect that follows (`2` in `2>f`).
     """
 
     expands: bool
     globs: bool
     spans: tuple
     procsub: bool
+    fd: bool
     ph: str
 
     def __new__(cls, ph_text: str):
@@ -616,6 +592,7 @@ class Word(str):
         obj.expands = bool(spans) or bool(EXPAND_RE.search(outer))
         obj.globs = bool(UNQUOTED_GLOB_RE.search(outer))
         obj.procsub = ph_text[:1] in (_PROCSUB_IN, _PROCSUB_OUT)
+        obj.fd = bool(_FD_PH_RE.match(ph_text))
         return obj
 
     @property
@@ -990,6 +967,28 @@ def _word_start(out: list) -> bool:
     return out[-1][-1] in " \t;&|()"
 
 
+_FD_RE = re.compile(r"(?:[0-9]+|\{[A-Za-z_][A-Za-z0-9_]*\})$")
+
+
+def _open_redirect(out: list, command: str, i: int) -> None:
+    """Before the unquoted `<` or `>` at i: mark the file descriptor glued to it, and part it
+    from a separator in front of it (shlex reads `;>` and `(>` as one token)."""
+    before = command[max(0, i - 64) : i]
+    if before[-1:] in tuple(";()|") or (before[-1:] == "&" and (command[i] == "<" or before[-2:-1] in ("&", "|"))):
+        out.append(" ")
+        return
+    m = _FD_RE.search(before)
+    if not m:
+        return
+    n = len(m.group(0))
+    # One plain character per item: no quote, escape or expansion took part in the word.
+    if len(out) < n or out[-n:] != list(m.group(0)):
+        return
+    prev = out[-n - 1] if len(out) > n else " "
+    if prev[-1] in " \t;|()" and prev[0] != "\\" or (prev == "&" and out[-n - 2 : -n - 1] not in (["<"], [">"])):
+        out[-n:] = [_FD_PH.get(ch, ch) for ch in m.group(0)]
+
+
 def _prepass_full(command: str):
     """Normalise shell text for shlex and pull out here-document bodies.
 
@@ -1062,6 +1061,10 @@ def _prepass_full(command: str):
             i += 1
             continue
         # ---- unquoted from here
+        if c in "<>" and command[i - 1 : i] not in ("<", ">") and not command.startswith("(", i + 1):
+            _open_redirect(out, command, i)
+        elif c == "&" and command.startswith(">", i + 1) and command[i - 1 : i] in tuple(";()"):
+            out.append(" ")  # `(&>f cmd)`
         if c in ("'", '"'):
             quote = c
             out.append(c)
@@ -1125,8 +1128,8 @@ def _prepass_full(command: str):
 
 
 def _prepass(command: str) -> str:
-    """Text of _prepass_full without the here-document bodies."""
-    return _prepass_full(command)[0]
+    """Text of _prepass_full without the here-document bodies and descriptor marks (for text rules)."""
+    return _FD_PH_RE.sub(lambda m: _PH_BACK[m.group(0)], _prepass_full(command)[0])
 
 
 # ---------------------------------------------------------------- same-line variables
@@ -1218,6 +1221,8 @@ def _resolve(text: str, top: bool, env: dict | None = None, record: bool = True)
                 _spend(20 * len(rep[0]))  # the text is copied, quoted and split again
                 out.append(_render(rep[0], rep[1], quote))
                 i = m.end()
+                if quote is None and rep[0][-1:].isdigit() and text[i : i + 1] in ("<", ">"):
+                    out.append("''")  # `$N>f`: the value is an argument, never a file descriptor
                 continue
         if quote == '"':
             out.append(c)
@@ -1293,7 +1298,7 @@ def line_assignments(command: str) -> dict:
 def tokenize(command: str) -> list[str]:
     """shlex tokens with shell punctuation split out. Falls back on bad quoting."""
     _start_work()
-    return _tokenize_text(_prepass(command))
+    return _tokenize_text(_prepass_full(command)[0])
 
 
 def _tokenize_text(text: str) -> list[Word]:
@@ -1313,21 +1318,79 @@ def _is_sep(tok) -> bool:
     return tok in SEPARATORS or bool(tok and set(tok) <= set(";&|()"))
 
 
+def is_redirect(tok: str) -> bool:
+    """A redirect operator. A quoted one (`grep '>' f`) is an argument; only a Word can tell."""
+    return bool(REDIRECT_RE.match(tok.ph if isinstance(tok, Word) else tok))
+
+
+def is_fd_word(tok) -> bool:
+    """The file descriptor of the redirect after it (`2` in `2>f`, `{fd}` in `{fd}>f`)."""
+    return isinstance(tok, Word) and tok.fd
+
+
+def _part_redirects(seg):
+    """(words, redirects) of one simple command; each redirect is [fd,] operator, target.
+
+    This is the one place that takes redirects out of a command. `[[ a > b ]]` compares, so
+    the words up to `]]` stay as they are."""
+    k = 0
+    while k < len(seg) and seg[k] in SHELL_KEYWORDS:
+        k += 1
+    start = 0
+    if k < len(seg) and seg[k] == "[[":
+        start = next((j + 1 for j in range(k, len(seg)) if seg[j] == "]]"), len(seg))
+    words, redirects = list(seg[:start]), []
+    i = start
+    while i < len(seg):
+        op = i + 1 if is_fd_word(seg[i]) and i + 1 < len(seg) else i
+        if is_redirect(seg[op]):
+            redirects.append(list(seg[i : op + 2]))
+            i = op + 2
+        else:
+            words.append(seg[i])
+            i += 1
+    return words, redirects
+
+
+def plain_words(seg) -> list:
+    """The words of one simple command without its redirects."""
+    return _part_redirects(seg)[0]
+
+
+def _redirects_last(seg) -> list:
+    """`>f git 2>g commit` as `git commit >f 2>g`, which the shell runs the same way. Every
+    reader then finds the program, its subcommand and its options in their usual place, and
+    still finds each redirect."""
+    words, redirects = _part_redirects(seg)
+    return words + [tok for redirect in redirects for tok in redirect]
+
+
+def stdout_targets(seg) -> list:
+    """Where a simple command sends its stdout: file words, and `-` when it is closed (`>&-`)."""
+    out = []
+    for redirect in _part_redirects(seg)[1]:
+        fd = str(redirect[0]) if is_fd_word(redirect[0]) else "1"
+        op, target = redirect[-2:] if len(redirect) > 1 else ("", "")
+        if fd == "1" and ">" in str(op) and (str(target) == "-" or not is_fd_dup(op, target)):
+            out.append(target)
+    return out
+
+
 def _split_with_ops(tokens):
-    """[(segment, separators before it)]."""
+    """[(segment, separators before it)], the redirects of each segment moved to its end."""
     out = []
     cur: list = []
     ops: list[str] = []
     for tok in tokens:
         if _is_sep(tok):
             if cur:
-                out.append((cur, ops))
+                out.append((_redirects_last(cur), ops))
                 cur, ops = [], []
             ops.append(str(tok))
         else:
             cur.append(tok)
     if cur:
-        out.append((cur, ops))
+        out.append((_redirects_last(cur), ops))
     return out
 
 
@@ -1336,14 +1399,26 @@ def _split_tokens(tokens):
 
 
 def _requote(tokens) -> str:
-    """Join tokens back into shell text, keeping expansions expandable."""
+    """Join tokens back into shell text, keeping expansions expandable and redirects redirects."""
     parts = []
     for tok in tokens:
-        if is_dynamic(tok):
+        if is_fd_word(tok) or is_redirect(tok):
+            parts.append(str(tok))
+        elif is_dynamic(tok):
             parts.append('"' + re.sub(r'(["\\])', r"\\\1", str(tok)) + '"')
         else:
             parts.append(shlex.quote(str(tok)))
-    return " ".join(parts)
+    return _glue(tokens, parts)
+
+
+def _glue(tokens, texts) -> str:
+    """Texts joined by spaces, a file descriptor glued to its redirect."""
+    return "".join(text if is_fd_word(tok) else text + " " for tok, text in zip(tokens, texts)).rstrip(" ")
+
+
+def join_words(tokens) -> str:
+    """The words joined as `eval` joins them."""
+    return _glue(tokens, [str(t) for t in tokens])
 
 
 # ---------------------------------------------------------------- wrappers
@@ -1437,7 +1512,7 @@ def _unwrap(seg):
         if base in ("sudo", "doas") and _sudo_shell_mode(seg, i, spec):
             i = _skip_options(seg, i, spec, nested)
             if i < n:
-                nested.append(" ".join(str(t) for t in seg[i:]))
+                nested.append(join_words(seg[i:]))
             return [], nested, wrappers
         i = _skip_options(seg, i, spec, nested)
         if base == "env":
@@ -1460,9 +1535,11 @@ def _unwrap(seg):
         if len(nested) > before:
             return [], nested, wrappers
         if mode == "join":
-            nested.append(" ".join(str(t) for t in seg[i:]))
+            nested.append(join_words(seg[i:]))
             return [], nested, wrappers
     core = seg[i:]
+    if core and (is_fd_word(core[0]) or is_redirect(core[0])):
+        return [], nested, wrappers  # only redirects (`>f`, `A=1 >f`, `exec 2>f`, `} >f`): no program runs
     if core and re.match(r"^=[A-Za-z0-9_.+-]+$", str(core[0])):
         # zsh `=git` expands to the path of git.
         core = [Word(str(core[0])[1:])] + list(core[1:])
@@ -1587,7 +1664,7 @@ def _git_nested(core):
         rest = args[args.index("foreach") + 1 :]
         while rest and str(rest[0]).startswith("-"):
             rest = rest[1:]
-        out.append(" ".join(str(t) for t in rest))
+        out.append(join_words(rest))
     elif sub == "rebase":
         for j, tok in enumerate(args):
             t = str(tok)
@@ -1634,9 +1711,9 @@ def _shell_c_args(core):
     for j, tok in enumerate(core[1:], start=1):
         t = str(tok)
         if t == "--command" or (t.startswith("-") and not t.startswith("--") and "c" in t[1:]):
-            return [str(a) for a in core[j + 2 :] if not is_redirect(str(a))]
+            return [str(a) for a in plain_words(core[j + 2 :])]
         if t.startswith("--command="):
-            return [str(a) for a in core[j + 1 :] if not is_redirect(str(a))]
+            return [str(a) for a in plain_words(core[j + 1 :])]
     return []
 
 
@@ -1672,7 +1749,7 @@ def _nested_sources(seg, core):
             if len(toks) > 1 and toks[1] in ("/dev/stdin", "-", "/proc/self/fd/0", "/dev/fd/0") and "<<<" in toks[:-1]:
                 nested.append(toks[toks.index("<<<") + 1])
         elif base == "eval":
-            nested.append(" ".join(str(t) for t in core[1:]))
+            nested.append(join_words(core[1:]))
         elif base == "find" or base in FIND_EXEC:  # after `\\;` a second -exec opens its own segment
             nested.extend(_find_exec(core))
         elif base == "git" or base.startswith("git-"):
@@ -1692,7 +1769,7 @@ def _literal_feed(src):
     echo/printf arguments, a here-string, or a here-document (whose body the
     here-document logic already walks; the text is then empty).
     """
-    core = _unwrap(src)[0]
+    core = _unwrap(src)[0] or [t for t in src if "<<<" in src]  # zsh: `<<<text | sh` feeds the text
     if not core:
         return None
     base = os.path.basename(str(core[0]))
@@ -1703,12 +1780,12 @@ def _literal_feed(src):
     if any(t.startswith("<<") for t in toks):
         return "", False
     if base == "echo":
-        args = list(core[1:])
+        args = plain_words(core)[1:]
         while args and re.match(r"^-[neE]+$", str(args[0])):
             args = args[1:]
         text = " ".join(str(a) for a in args)
     elif base == "printf":
-        args = list(core[1:])
+        args = plain_words(core)[1:]
         if args and str(args[0]) == "--":
             args = args[1:]
         if args and str(args[0]) == "-v":
@@ -1722,7 +1799,7 @@ def _literal_feed(src):
     else:
         return None
     text = text.replace("\\n", "\n").replace("\\t", "\t")
-    return text, any(is_dynamic(a) for a in core[1:])
+    return text, any(is_dynamic(a) for a in plain_words(core)[1:])
 
 
 def _maybe_shell(word) -> bool:
@@ -1751,6 +1828,12 @@ def _stdin_shell(core, wrappers, piped):
     j = 0
     while j < len(args):
         t = str(args[j])
+        if is_fd_word(args[j]) and t != "0":
+            j += 3  # `2>f`: not the script and not stdin
+            continue
+        if is_fd_word(args[j]):
+            j += 1
+            continue
         if isinstance(args[j], Word) and args[j].procsub:
             return "procsub"
         if t == "<" and j + 1 < len(args):
@@ -1763,7 +1846,7 @@ def _stdin_shell(core, wrappers, piped):
         if t.startswith("-") or t.startswith("+"):
             j += 1
             continue
-        if is_redirect(t):
+        if is_redirect(args[j]):
             j += 2
             continue
         if t in ("/dev/stdin", "/proc/self/fd/0"):
@@ -1775,7 +1858,7 @@ def _stdin_shell(core, wrappers, piped):
 def _procsub_feed(core):
     for tok in core[1:]:
         if isinstance(tok, Word) and tok.procsub and tok.substs:
-            segs = _split_tokens(_tokenize_text(_prepass(tok.substs[0])))
+            segs = _split_tokens(_tokenize_text(_prepass_full(tok.substs[0])[0]))
             if len(segs) == 1:
                 return _literal_feed(segs[0])
             return None
@@ -1984,10 +2067,6 @@ def opaque_feeds(command: str) -> list[tuple[str, list]]:
     return [(event[1], event[2]) for event in _walk(command, 0) if event[0] == "opaque"]
 
 
-def is_redirect(tok: str) -> bool:
-    return bool(REDIRECT_RE.match(tok))
-
-
 FD_WORD_RE = re.compile(r"^(?:[0-9]+-?|-)$")
 
 
@@ -2005,6 +2084,16 @@ COPY_LIKE = {"cp", "mv", "install", "ln", "rsync"}
 WRITE_ALL_ARGS = {"tee", "truncate", "chmod", "chown", "touch", "rm", "unlink", "shred"}
 
 
+# Flags without a value may stand before the `i` (`sed -Ei`, `sed -ni`, `perl -0pi`). GNU sed: `--i` is `--in-place`.
+IN_PLACE_RE = {"sed": re.compile(r"-[nErsuz]*i|--i"), "perl": re.compile(r"-[acfglnpsStTuUwWX0-9]*i")}
+
+
+def edits_in_place(cmd) -> bool:
+    """`sed -i`, `perl -pi` and their other spellings: the file arguments are written."""
+    rx = IN_PLACE_RE.get(os.path.basename(str(cmd[0]))) if cmd else None
+    return bool(rx) and any(rx.match(str(a)) for a in _plain_args(cmd))
+
+
 def write_targets(info: dict) -> list:
     """Paths a Bash command writes: redirect targets and writer arguments.
 
@@ -2018,7 +2107,7 @@ def write_targets(info: dict) -> list:
     if not cmd:
         return targets
     base = os.path.basename(str(cmd[0]))
-    args = [a for a in cmd[1:] if not is_redirect(a)]
+    args = _plain_args(cmd)
     plain = [a for a in args if not str(a).startswith("-")]
     if base in WRITE_ALL_ARGS:
         targets.extend(plain)
@@ -2030,7 +2119,7 @@ def write_targets(info: dict) -> list:
                 targets.append(str(a).split("=", 1)[1])
         if plain:
             targets.append(plain[-1])
-    elif base in ("sed", "perl") and any(re.match(r"-i|--i", str(a)) for a in args):  # GNU: `--i` is `--in-place`
+    elif edits_in_place(cmd):
         targets.extend(plain)
     elif base == "dd":
         targets.extend(str(a)[3:] for a in args if str(a).startswith("of="))
@@ -2378,7 +2467,10 @@ def text_word_indexes(cmd, name_only: bool = True) -> set:
                 k += 0 if "=" in t else 1
             k += 1
             continue
-        if t.startswith("-") and len(t) > 1 and not is_redirect(t):
+        if is_fd_word(cmd[k]):
+            k += 1
+            continue
+        if t.startswith("-") and len(t) > 1:
             for j, ch in enumerate(t[1:], start=1):
                 if ch in value_short:
                     attached = t[j + 1 :]
@@ -2395,7 +2487,7 @@ def text_word_indexes(cmd, name_only: bool = True) -> set:
                     break
             k += 1
             continue
-        if is_redirect(t):
+        if is_redirect(cmd[k]):
             k += 2
             continue
         if first_pos is None:
@@ -2416,7 +2508,7 @@ def text_word_indexes(cmd, name_only: bool = True) -> set:
 
 def own_cwds(infos, cwd: str, project: str, home: str | None = None) -> list:
     """For each command, the one folder it runs in when the line is a plain chain:
-    the payload cwd, moved by each literal cd/pushd before it. `cd 12 >f` is the folder `12` when
+    the payload cwd, moved by each literal cd/pushd before it. `cd 12>f` is the folder `12` when
     it exists on disk, else HOME."""
     home = home or home_dir()
     current = cwd
@@ -2459,7 +2551,7 @@ def top_items(command: str) -> list:
     out = []
     depth = 0
     _start_work()
-    for seg, ops in _split_with_ops(_tokenize_text(_prepass(command))):
+    for seg, ops in _split_with_ops(_tokenize_text(_prepass_full(command)[0])):
         joined = "".join(str(o) for o in ops)
         depth = max(0, depth + joined.count("(") - joined.count(")"))
         core, nested, wrappers = _unwrap(seg)

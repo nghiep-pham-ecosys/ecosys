@@ -2,7 +2,7 @@
 
 The fake git only appends its folder and message to a log. Each line is built from a fixed
 grammar (echo, true, false, cd, cat, sh, the fake git) and runs with an empty environment in a
-temporary folder, so nothing outside that folder is touched. Two things must hold for each line:
+temporary folder, so nothing outside that folder is touched. Redirects stand anywhere among the words. Two things must hold for each line:
 - every commit that bash ran is a command the walker returns, or the walker refuses the line;
 - when a commit ran in the public folder, claude-link-guard blocks the line.
 
@@ -59,14 +59,23 @@ class Lines:
     def folder(self):
         return self.rng.choice([self.pub, self.priv, self.priv])
 
+    def redirected(self, *words):
+        """The words with up to two redirects in front of, between or after them (ecosys#224)."""
+        words = list(words)
+        for _ in range(self.rng.choice([0, 0, 1, 2])):
+            redirect = self.rng.choice([">/dev/null", "2>/dev/null", "2> /dev/null", "&>/dev/null", ">|/dev/null",
+                                        "</dev/null", "2>&1", "3>&1", "<<<x", "> >(cat)", "{fd}>/dev/null"])
+            words.insert(self.rng.randrange(len(words) + 1), redirect)
+        return " ".join(words)
+
     def simple(self):
         pick = self.rng.randrange(10)
         if pick < 4:
             self.count += 1
-            where = self.rng.choice(["", "", f" -C {self.folder()}"])
-            return f"git{where} commit -m t{self.count}"
+            where = self.rng.choice([[], [], ["-C", self.folder()]])
+            return self.redirected("git", *where, "commit", "-m", f"t{self.count}")
         if pick < 6:
-            return f"cd {self.folder()}"
+            return self.redirected("cd", self.folder())
         return self.rng.choice(["true", "false", "echo x", "echo 'a) b;; esac'", "cd ~", "HOME=" + self.pub,
                                 "echo case in", "V=" + self.pub, "cd $V", "cd"])
 

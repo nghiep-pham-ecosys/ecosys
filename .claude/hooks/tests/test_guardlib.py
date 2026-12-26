@@ -263,8 +263,11 @@ class CdRedirectTest(unittest.TestCase):
             with self.subTest(line=line):
                 self.assertEqual(g.cd_target(g.command_infos(line)[0]["core"], "/h"), folder)
 
-    def test_digit_before_a_redirect_keeps_both_readings(self):
-        for line, cwds in (("cd 12 >f\ncat x", ["/c", "/h", "/c/12"]), ("cd 2>f\ncat x", ["/c", "/h", "/c/2"]),
+    def test_digit_before_a_redirect(self):
+        # bash reads `12>` as a file descriptor, zsh (one digit only) as the folder 12: both count.
+        for line, cwds in (("cd 12>f\ncat x", ["/c", "/h", "/c/12"]), ("cd 2>f\ncat x", ["/c", "/h"]),
+                           ("cd 12 >f\ncat x", ["/c", "/c/12"]), (">f cd 2\ncat x", ["/c", "/c/2"]),
+                           ("N=2; cd $N>f\ncat x", ["/c", "/c/2"]),
                            ("cd 2>f /ws/a\ncat x", ["/c", "/ws/a"]), ("cd >f\ncat x", ["/c", "/h"])):
             with self.subTest(line=line):
                 self.assertEqual(g.track_cwds(g.command_infos(line), "/c", "/ws", "/h")[-1], cwds)
