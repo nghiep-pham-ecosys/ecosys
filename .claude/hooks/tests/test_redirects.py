@@ -4,6 +4,7 @@ import os
 import shutil
 import sys
 import tempfile
+import time
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -35,7 +36,8 @@ class SharedReaderTest(unittest.TestCase):
         for line in ("true;>f gh pr merge 1", "true&&>f gh pr merge 1", "true||>f gh pr merge 1", "(>f gh pr merge 1)",
                      "true&>f;gh pr merge 1", "(&>f gh pr merge 1)", "true|>f gh pr merge 1", "true|&>f gh pr merge 1",
                      "true& >f gh pr merge 1", "true\n>f gh pr merge 1", "(true)>f; gh pr merge 1",
-                     "true;<f gh pr merge 1", "true&2>f gh pr merge 1", "{ true; }>f; gh pr merge 1"):
+                     "true &&\\\n>f gh pr merge 1", "gh 2\\\n>f pr merge 1", "gh >';' pr merge 1", "gh 2>'&' pr merge 1",
+                     "true >'&'; gh pr merge 1", "true >';'; gh pr merge 1", "true;<f gh pr merge 1", "true&2>f gh pr merge 1", "{ true; }>f; gh pr merge 1"):
             with self.subTest(line=line):
                 self.assertIn(["gh", "pr", "merge", "1"], [[str(w) for w in g.plain_words(c)] for c in
                                                            g.split_commands(line)])
@@ -79,6 +81,9 @@ class SharedReaderTest(unittest.TestCase):
         self.assertEqual([[str(w) for w in c] for c in g.split_commands("N=2; echo $N>f")][-1], ["echo", "2", ">", "f"])
         self.assertEqual(g.write_targets(g.command_infos("grep '>' f")[0]), [])
 
+    def test_unbalanced_quotes_keep_redirects_apart(self):
+        self.assertEqual([str(t) for t in g.tokenize("echo x '>f' \"<g\" 'y")], ["echo", "x", ">", "f", "<", "g", "y"])
+
     def test_every_redirect_is_still_seen(self):
         for line, files in ((">f git 2>h commit", ["f", "h"]), ("echo >f a", ["f"]), (">f", ["f"]), ("A=1 >f", ["f"]),
                             ("exec 2>f", ["f"]), ("{ true; } >f", ["f"]), ("(true)>f", ["f"]), ("true;>f", ["f"])):
@@ -121,6 +126,29 @@ class SharedReaderTest(unittest.TestCase):
 class ShipGuardRedirectTest(HookCase):
     HOOK = "ship-guard.py"
 
+    def test_echo_and_printf_ignore_their_stdin(self):
+        for cmd in ("<<<x echo 'gh pr merge 1' | bash", "<<<x printf 'gh pr merge 1\\n' | bash",
+                    "<<E echo 'gh pr merge 1' | bash\nx\nE", "echo 'gh pr merge 1' <<<x | bash",
+                    "echo 'gh pr merge 1' <<E | bash\nx\nE", "<<<'gh pr merge 1' cat | bash",
+                    "<<<'gh pr merge 1' | bash"):
+            with self.subTest(cmd=cmd):
+                self.assertBlocked("main-bash", command=cmd, contains="gh pr merge")
+
+    def test_many_assignments_in_front_of_a_pipe(self):
+        start = time.monotonic()
+        self.assertBlocked("main-bash", command="A=1 " * 50000 + "| sh; gh pr merge 1", contains="gh pr merge")
+        self.assertLess(time.monotonic() - start, 15)  # a quadratic reader needs far longer
+
+    def test_computed_redirect_target_is_no_option(self):
+        for cmd in ('git commit -m x > "$LOG"', '>"$LOG" git commit -m x', 'git commit 2>"$LOG" -m x',
+                    'git reset HEAD f >"$LOG"', 'git clean -n &>"$LOG"'):
+            with self.subTest(cmd=cmd):
+                self.assertAllowed("sub-bash", command=cmd)
+        for cmd in ('git commit "$OPT" -m x > "$LOG"', '>"$LOG" git commit -m x "$OPT"', 'git reset "$OPT" 2>f',
+                    'git clean >f $OPT', "git commit -m x '>' \"$OPT\""):
+            with self.subTest(cmd=cmd):
+                self.assertBlocked("sub-bash", command=cmd, contains="computed by the shell")
+
     def test_merge_is_blocked_for_everyone(self):
         for cmd in ("gh >/dev/null pr merge 1", ">/dev/null gh pr merge 1", "gh pr 2>&1 merge 1", "gh &>f pr merge 1",
                     "gh pr <f merge 1", "true;>f gh pr merge 1", "gh api 2>f -X PUT repos/o/r/pulls/3/merge"):
@@ -143,6 +171,15 @@ class ShipGuardRedirectTest(HookCase):
             for key in ("sub-bash", "main-bash"):
                 with self.subTest(cmd=cmd, key=key):
                     self.assertAllowed(key, command=cmd)
+
+
+class SecretPathRedirectTest(HookCase):
+    HOOK = "secret-path-guard.py"
+
+    def test_echo_ignores_its_stdin(self):
+        for cmd in ("<<<x echo .env | xargs cat", "echo .env <<<x | xargs cat"):
+            with self.subTest(cmd=cmd):
+                self.assertBlocked("main-bash", command=cmd)
 
 
 class WorkspaceCase(unittest.TestCase):

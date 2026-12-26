@@ -970,11 +970,11 @@ def _word_start(out: list) -> bool:
 _FD_RE = re.compile(r"(?:[0-9]+|\{[A-Za-z_][A-Za-z0-9_]*\})$")
 
 
-def _open_redirect(out: list, command: str, i: int) -> None:
-    """Before the unquoted `<` or `>` at i: mark the file descriptor glued to it, and part it
+def _open_redirect(out: list, op: str) -> None:
+    """Before the unquoted `<` or `>` (op) that comes next: mark the file descriptor glued to it, and part it
     from a separator in front of it (shlex reads `;>` and `(>` as one token)."""
-    before = command[max(0, i - 64) : i]
-    if before[-1:] in tuple(";()|") or (before[-1:] == "&" and (command[i] == "<" or before[-2:-1] in ("&", "|"))):
+    before = "".join(item[-2:] for item in out[-64:])  # from `out`: it has no line continuations
+    if before[-1:] in tuple(";()|") or (before[-1:] == "&" and (op == "<" or before[-2:-1] in ("&", "|"))):
         out.append(" ")
         return
     m = _FD_RE.search(before)
@@ -1061,8 +1061,8 @@ def _prepass_full(command: str):
             i += 1
             continue
         # ---- unquoted from here
-        if c in "<>" and command[i - 1 : i] not in ("<", ">") and not command.startswith("(", i + 1):
-            _open_redirect(out, command, i)
+        if c in "<>" and out[-1:] not in (["<"], [">"]) and not command.startswith("(", i + 1):
+            _open_redirect(out, c)
         elif c == "&" and command.startswith(">", i + 1) and command[i - 1 : i] in tuple(";()"):
             out.append(" ")  # `(&>f cmd)`
         if c in ("'", '"'):
@@ -1309,7 +1309,7 @@ def _tokenize_text(text: str) -> list[Word]:
         raw = list(lex)
     except ValueError:
         # Unbalanced quotes: strip quotes and split on whitespace and punctuation.
-        text = text.replace('"', " ").replace("'", " ")
+        text = text.replace('"', " ").replace("'", " ").replace(_PH["<"], "<").replace(_PH[">"], ">")
         raw = re.findall(r"[;&|()<>]+|[^\s;&|()<>]+", text)
     return [Word(t) for t in raw]
 
@@ -1382,7 +1382,9 @@ def _split_with_ops(tokens):
     cur: list = []
     ops: list[str] = []
     for tok in tokens:
-        if _is_sep(tok):
+        # After `>` or `<` only a quoted separator can stand (`>';'`): it is the file name.
+        target = bool(cur) and is_redirect(cur[-1]) and bool(set("<>") & set(cur[-1]))
+        if _is_sep(tok) and not target:
             if cur:
                 out.append((_redirects_last(cur), ops))
                 cur, ops = [], []
@@ -1769,15 +1771,16 @@ def _literal_feed(src):
     echo/printf arguments, a here-string, or a here-document (whose body the
     here-document logic already walks; the text is then empty).
     """
-    core = _unwrap(src)[0] or [t for t in src if "<<<" in src]  # zsh: `<<<text | sh` feeds the text
+    core = _unwrap(src)[0] or (src if "<<<" in src else [])  # zsh: `<<<text | sh` feeds the text
     if not core:
         return None
     base = os.path.basename(str(core[0]))
     toks = [str(t) for t in core]
-    if "<<<" in toks[:-1]:
+    writes_args = base in ("echo", "printf")  # they never read their stdin
+    if not writes_args and "<<<" in toks[:-1]:
         word = core[toks.index("<<<") + 1]
         return str(word), is_dynamic(word)
-    if any(t.startswith("<<") for t in toks):
+    if not writes_args and any(t.startswith("<<") for t in toks):
         return "", False
     if base == "echo":
         args = plain_words(core)[1:]

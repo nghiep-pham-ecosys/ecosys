@@ -66,7 +66,8 @@ Shared parsing lives in `_guardlib.py`. Tests: `python3 -m unittest discover -s 
 - **Redirects.** They may stand anywhere among the words of a command, so the shared reader moves them to its end
   before any guard reads it (`_guardlib._split_with_ops`, ecosys#224): `>f git 2>g commit` is read as
   `git commit >f 2>g`. The same holds in front of a wrapper, `builtin` or `A=1`, after a glued separator (`;>f`,
-  `(>f`) and in nested shell text. `plain_words` gives the words alone. A digit is a file descriptor only when it is
+  `(>f`), after a line continuation, with a quoted separator as the file name (`>';'`), and in nested shell text.
+  `echo` and `printf` ignore their stdin, so `<<<x echo '...' | sh` is read as what `echo` writes. `plain_words` gives the words alone. A digit is a file descriptor only when it is
   glued to the operator (`2>f`, not `2 >f`); a quoted `>`, and `<` or `>` inside `[[ ]]` or `(( ))`, is an argument.
 - `source /dev/stdin <<<'...'` and `. /dev/stdin` are read like `bash <<<'...'`.
   `bash -c 'SCRIPT' arg0 arg1` is also walked with `$0`, `$1`, ... filled in.
