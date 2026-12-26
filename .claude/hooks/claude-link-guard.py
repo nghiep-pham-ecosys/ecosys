@@ -271,7 +271,8 @@ def cd_folders(core, here, project, values):
     name, words = g.cd_call(core)
     args = [w for w in words if str(w) not in CD_OPTIONS]
     if not args and name in ("cd", "chdir"):
-        return [resolve("~", base, project, values) for base in here]
+        digit = g.digit_folder(core)  # `cd 12>f` in zsh
+        return [resolve(word, base, project, values) for word in ("~", digit) if word for base in here]
     if len(args) != 1 or str(args[0])[:1] in ("-", "+") or name == "popd":
         return [None]
     return [resolve(args[0], base, project, values) for base in here]
@@ -419,7 +420,7 @@ def config_write(info, cwd, project, inside) -> bool:
         return False
     prog = g.prog_name(core)
     named = range(1, len(core))
-    if prog == "sed" and not any(re.match(r"-[A-Za-z]*i|--i", str(w)) for w in core[1:]):
+    if prog == "sed" and not g.edits_in_place(core):
         named = g.text_word_indexes(core)  # only its script can write a file (`sed -n 'w .git/config'`)
     return (prog == "sed" or prog not in CONFIG_READERS) and any(".git/config" in str(core[k]) for k in named)
 

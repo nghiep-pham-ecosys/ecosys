@@ -63,6 +63,12 @@ Shared parsing lives in `_guardlib.py`. Tests: `python3 -m unittest discover -s 
   command: `git grep -O<cmd>`, `git difftool -x/--extcmd`, the `git filter-branch` filters,
   `--upload-pack` (`clone`, `fetch`, `pull`, `ls-remote`), `--receive-pack`/`--exec` (`push`,
   `archive`), the `git send-email` `--*-cmd` options and `git mergetool --tool-cmd`.
+- **Redirects.** They may stand anywhere among the words of a command, so the shared reader moves them to its end
+  before any guard reads it (`_guardlib._split_with_ops`, ecosys#224): `>f git 2>g commit` is read as
+  `git commit >f 2>g`. The same holds in front of a wrapper, `builtin` or `A=1`, after a glued separator (`;>f`,
+  `(>f`), after a line continuation, with a quoted separator as the file name (`>';'`), and in nested shell text.
+  `echo` and `printf` ignore their stdin, so `<<<x echo '...' | sh` is read as what `echo` writes. `plain_words` gives the words alone. A digit is a file descriptor only when it is
+  glued to the operator (`2>f`, not `2 >f`); a quoted `>`, and `<` or `>` inside `[[ ]]` or `(( ))`, is an argument.
 - `source /dev/stdin <<<'...'` and `. /dev/stdin` are read like `bash <<<'...'`.
   `bash -c 'SCRIPT' arg0 arg1` is also walked with `$0`, `$1`, ... filled in.
 - A safety net catches `git push` (lanes) and `gh pr merge` (everyone) behind a program the
@@ -72,8 +78,9 @@ Shared parsing lives in `_guardlib.py`. Tests: `python3 -m unittest discover -s 
 - Paths are normalised before they are compared: a leading `//`, `/proc/<pid>/root` and
   `/proc/<pid>/cwd` prefixes, `~+`, existing symlinks (real path). A relative path is checked
   against the payload cwd and against every literal `cd`/`pushd` target earlier on the line
-  (`cd` alone is `$HOME`; redirects around its words are left out, and `cd 12 >f` counts as both `$HOME` and the
-  folder `12`; where one folder is needed, as `12` only when it exists on disk, ecosys#223); a link made with `ln -s` earlier on
+  (`cd` alone is `$HOME`; redirects around its words are left out. `cd 12>f` counts as both `$HOME`, which bash
+  enters, and the folder `12`, which zsh enters; where one folder is needed, as `12` only when it exists on disk,
+  ecosys#223); a link made with `ln -s` earlier on
   the line is followed.
 
 - `case` is read as grammar, also inside `$(...)`: a pattern is not a command, and every command of a branch is
@@ -101,7 +108,7 @@ Shared parsing lives in `_guardlib.py`. Tests: `python3 -m unittest discover -s 
   `~/.config/git/config` (aliases, includes and hooks bypass the push and hook rules).
   Nobody may write `~/.config/gh/config.yml` (gh aliases live there, so it is the file form of
   `gh alias set`). Bash writes count too: redirects, `tee`, `cp/mv/install/ln/rsync` targets,
-  `sed -i`, `dd of=`, `chmod`, `touch`, `rm`, `truncate`.
+  `sed -i` (also `-Ei`, `-ni`, `perl -pi`), `dd of=`, `chmod`, `touch`, `rm`, `truncate`.
 - **permissions.deny** adds `mcp__plugin_github_github__merge_pull_request`, so the GitHub
   MCP plugin cannot merge around `tools/ship/merge`.
 - **git long-option abbreviations**: git accepts any unique prefix (`git reset --h` runs
@@ -561,6 +568,9 @@ What the guards cannot catch:
   `$(...)` that the reader does not take for a `case`, and other rare grammar can be misread. Programs that run
   their own command language are not modelled either: `sed 'e ...'`, `awk 'BEGIN{system(...)}'`,
   `vim -c '!...'`, `less` with `!`.
+- **Rare redirect grammar.** zsh reads `>! f` and `>>! f` as `>| f`. The guards read them as bash does (the file is
+  named `!`), so `f` counts as the program: `>! f git commit` is not seen as a commit. A zsh number glob
+  (`ls <1-5>`) is read as redirects.
 - **Lane-only rules.** Main-session `xargs -a list.txt cat` (file names read from a file) and
   main-session pipes of unreadable text into a shell are allowed by design; only lanes are
   blocked for them.

@@ -40,7 +40,6 @@ import glob
 import json
 import os
 import re
-import shlex
 import shutil
 
 import _guardlib as g
@@ -181,10 +180,8 @@ def test_commands(value: str) -> list:
 
 
 def _tokens(text: str) -> list:
-    try:
-        return shlex.split(text)
-    except ValueError:
-        return text.split()
+    """The words of one statement, without redirects (read as the other guards read them)."""
+    return [str(t) for t in g.plain_words(g.tokenize(text))]
 
 
 def _statements(command: str) -> list:
@@ -220,6 +217,8 @@ def _statements(command: str) -> list:
             flush()
             piped = False
             i += 1 if ch != ";" else 0
+        elif ch == "|" and buf and buf[-1] == ">":
+            buf.append(ch)  # `>|f`
         elif ch == "|":
             flush()
             piped = True

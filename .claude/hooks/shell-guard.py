@@ -156,7 +156,7 @@ def _stdout_files_text(command: str) -> set:
 def _redirect_files(raw) -> set:
     """Redirect targets (`>`-like) of one simple command, normalised."""
     return {os.path.normpath(str(raw[k + 1])) for k, t in enumerate(raw[:-1])
-            if g.is_redirect(str(t)) and ">" in str(t) and not g.is_fd_dup(t, raw[k + 1])}
+            if g.is_redirect(t) and ">" in str(t) and not g.is_fd_dup(t, raw[k + 1])}
 
 
 STATUS_VAR_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=\$\?$")
@@ -262,8 +262,8 @@ def merge_status_reason(items, m, files, to_file):
 
 
 def _stdout_lost(raw) -> bool:
-    """stdout of a consumer sent to /dev/null (`grep x > /dev/null`)."""
-    return bool(DEVNULL_RE.search(" " + " ".join(str(t) for t in raw)))
+    """stdout of a command sent to /dev/null or closed (`grep x > /dev/null`, `>/dev/null grep x`)."""
+    return any(str(t) in ("/dev/null", "-") for t in g.stdout_targets(raw))
 
 
 def _tail_kept(args) -> bool:
@@ -407,10 +407,13 @@ def _pipefail_before(items, idx) -> bool:
 def merge_verdict_reason(items, command):
     lost = _stdout_lost_text(command)
     to_file = _stdout_files_text(command)
+    for item in items:  # a redirect in front of the tool too (`>log tools/ship/merge 5`)
+        if is_merge_tool(item["core"]):
+            to_file |= {os.path.normpath(str(t)) for t in g.stdout_targets(item["raw"]) if str(t) not in NOT_A_FILE}
     for m, item in enumerate(items):
         if not is_merge_tool(item["core"]):
             continue
-        if lost:
+        if lost or _stdout_lost(item["raw"]):
             return f"the merge tool's output goes to /dev/null, so its VERDICT line is lost; {MERGE_FIX}"
         k = m + 1
         piped = False
@@ -706,7 +709,7 @@ def pgrep_reason(infos):
         core = info["core"]
         prog = g.prog_name(core)
         if prog in ("pgrep", "pkill") and _has_full_flag(core):
-            pats = [str(w) for w in core[1:] if not str(w).startswith("-")]
+            pats = [str(w) for w in g._plain_args(core) if not str(w).startswith("-")]
             if pats and all(re.search(r"\[[^\]]+\]", p) for p in pats):
                 continue  # `pgrep -f '[r]ender'` does not match its own command line
             return (f"`{prog} -f` matches its own command line: this call runs in a shell whose command line holds "

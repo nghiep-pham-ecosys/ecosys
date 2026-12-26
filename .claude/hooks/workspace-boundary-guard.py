@@ -349,12 +349,10 @@ def _positionals(cmd, kind, start=1, text_idx=frozenset()):
     short = VALUE_SHORT.get(kind, "")
     long_ = VALUE_LONG.get(kind, set())
     pos, extra = [], []
+    cmd = g.plain_words(cmd)
     k = start
     while k < len(cmd):
         t = str(cmd[k])
-        if g.is_redirect(t):
-            k += 2
-            continue
         if t == "--":
             pos.extend(str(w) for j, w in enumerate(cmd[k + 1:], start=k + 1) if j not in text_idx)
             break

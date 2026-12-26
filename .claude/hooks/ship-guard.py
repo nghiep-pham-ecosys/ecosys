@@ -162,10 +162,11 @@ def _dynamic_option(args, value_short="", value_long=()):
     """A computed word in option position (it could expand to --hard, -f, ...).
 
     Values of value options and words after `--` do not count; a literal
-    option with a computed value (`--file=$f`, `-m "$msg"`) does not count.
+    option with a computed value (`--file=$f`, `-m "$msg"`) does not count,
+    nor does the file of a redirect (`> "$LOG"`).
     """
     skip_next = False
-    for tok in args:
+    for tok in g.plain_words(args):
         if skip_next:
             skip_next = False
             continue

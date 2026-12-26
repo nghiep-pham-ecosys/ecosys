@@ -323,7 +323,7 @@ class ProcessTest(ShellGuardBase):
                 self.assertBlocked(self.bash(cmd), "own command line")
 
     def test_pgrep_safe_forms_pass(self):
-        for cmd in ("pgrep -f '[r]ender-job'", "pgrep python3", "kill 12345", "pkill -TERM -x python3"):
+        for cmd in ("pgrep -f '[r]ender-job'", "pgrep -f '[r]ender-job' >/dev/null 2>&1", "pgrep python3", "kill 12345", "pkill -TERM -x python3"):
             with self.subTest(cmd=cmd):
                 self.assertAllowed(self.bash(cmd))
 
