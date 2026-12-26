@@ -1164,3 +1164,71 @@ dates whose guard is still text only, unless `tools/lessons/known-gaps.yaml` lis
 - How: ask the other session, or read its block and the log, in the turn that sends the question.
 - Seen: S44, 2026-12-25
 - Guard: text
+
+## Session S45 (2026-12-26)
+
+### Give the subset faces of one font family the same weight range
+- Why: a `unicode-range` subset with another `font-weight` range was not combined with the base face, so Vietnamese letters fell back to another typeface while the coverage test and the build were green.
+- How: copy the weight range of the base `@font-face`, and look at a browser screenshot of real text.
+- Seen: S45, 2026-12-26
+- Guard: check lab-to-prod blog/scripts/check-stories.mjs compares the two ranges (lab-to-prod#140)
+
+### Serve an optional Astro asset from an endpoint with its own getStaticPaths
+- Why: an asset that a page imports lands in `dist` even when the page builds nothing; only a file-by-file comparison showed four extra fonts.
+- How: return no path from the endpoint while the feature is off, and compare the built file list with the one before the change.
+- Seen: S45, 2026-12-26
+- Guard: check lab-to-prod blog/scripts/check-dist.mjs (lab-to-prod#140)
+
+### Validate an inline mark after wrapped lines are joined
+- Why: `[pause -1]`, or a mark cut by a line wrap, stayed in the text and would have been read aloud.
+- How: join the lines first, then refuse anything that starts like the mark but does not parse.
+- Seen: S45, 2026-12-26
+- Guard: test nghiep-motion-studio tests/test_explainer.py (nghiep-motion-studio#157)
+
+### Normalise shell grammar once in the shared reader
+- Why: a redirect before the command was fixed only for `cd`; the same gap stayed open for gh, git, ln, cp, sed and the lane brief check.
+- How: change the shared reader, then list every guard that reads its output and test each one.
+- Seen: S45, 2026-12-26
+- Guard: test .claude/hooks/tests/test_redirects.py and .claude/hooks/tests/test_walker_fuzz.py (ecosys#224)
+
+### Probe a replay that shows zero differences with inputs that must differ
+- Why: zero differences also appears when both runs load the same code.
+- How: add a few inputs whose result has to change, and trust the replay only when they do.
+- Seen: S45, 2026-12-26
+- Guard: text
+
+### Build date-gated content as of each later publish day
+- Why: links between chapters passed on the pull request and would have failed the daily build on the publish day.
+- How: run the build check for today and for every later day on which something appears.
+- Seen: S45, 2026-12-26
+- Guard: check lab-to-prod blog/scripts/check-dist.mjs and blog/scripts/check-stories.mjs (lab-to-prod#140)
+
+### Use far-off made-up dates as examples in public code
+- Why: a code comment held a real planned date; the privacy review caught it before the push.
+- How: write examples with a year no plan uses, such as 2030.
+- Seen: S45, 2026-12-26
+- Guard: text (agent reviewer-privacy reads the diff before the push)
+
+### Recheck every order-dependent branch after moving tokens in a shared reader
+- Why: moving `<<<x` behind `echo` made a here-string branch hide the echoed command that the old hook blocked; the replay of past commands did not show it, an adversarial review did.
+- How: list the branches that read neighbours of the moved token, and test each with the token on both sides.
+- Seen: S45, 2026-12-26
+- Guard: test `ShipGuardRedirectTest.test_echo_and_printf_ignore_their_stdin` in the hook tests (ecosys#224)
+
+### Read a memory-dependent test skip when the test starts
+- Why: the skip was decided at import; memory fell during the 6-minute suite and the tests failed.
+- How: call the memory check in `setUp`, not in a decorator argument.
+- Seen: S45, 2026-12-26
+- Guard: test nghiep-motion-studio tests/guardskip.py (nghiep-motion-studio#159)
+
+### Tag a process you may have to stop with your run in its command line
+- Why: a process list taken before the start cannot tell your worker from one that another run starts later.
+- How: pass a unique tag as an argument and stop only the PIDs that carry it.
+- Seen: S45, 2026-12-26
+- Guard: test the CloneWorker and Tag tests in nghiep-motion-studio (nghiep-motion-studio#159)
+
+### Ask the study check from the day's lesson headings
+- Why: the close asked about one study block because a plan note named only that one; the study book held three for the day.
+- How: list the `## DD/MM` headings of the day first, and ask one question per heading.
+- Seen: S45, 2026-12-26
+- Guard: text
