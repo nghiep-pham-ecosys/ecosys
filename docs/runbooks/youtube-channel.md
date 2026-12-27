@@ -13,7 +13,7 @@ CC Team session) dispatches runs, and the Pro session posts in Claude in Chrome.
 | 1. Make | `just lesson`, `just explainer`, `just video` | lane | the job folder has the mp4, subtitles and Shorts |
 | 2. Fact check | `<job>/.../factcheck.md` | lane drafts, Nghiep approves once a week | every claim line is ticked |
 | 3. Gate | `just gate` | lane | `<name>.<lang>.gate.json` passes |
-| 4. Stage | `just stage-upload` | lane | a draft release `yt-<job>-<lang>` holds `manifest.json` |
+| 4. Stage | `motion-studio thumbnail`, then `just stage-upload` | lane | a draft release `yt-<job>-<lang>` holds `manifest.json` and the thumbnail |
 | 5. Upload | `youtube-upload` workflow | cron, or a dispatch through the helper (§5) | the run summary lists the video ids |
 | 6. Finish | `just finish-upload` | lane or orchestrator | `<job>/upload.json` is written, its live check says `passed`, and the job is cleaned |
 | 7. Channel copy | community post, playlists, About | Pro session (posts), orchestrator (drafts) | the post is up; playlists and About match the series |
@@ -87,9 +87,14 @@ first), the ticked fact check and variety.
 
 ## 4. Stage the upload
 
-`just stage-upload <mp4> --scenes <scenes.json> --publish-at <ISO time with offset> --shorts --topic <topic.json>`
-puts the mp4, its SRT and `manifest.json` on a draft release of lab-to-prod. Videos are uploaded private and go
-public at `publish_at`.
+Draw the thumbnail from the script's `Thumbnail:` comment and look at it at 168 px wide too:
+`motion-studio thumbnail --from <script.md> --out <job>/<name>.<lang>.thumb.png`. The three videos of a day use
+different `--style` values.
+
+`just stage-upload <mp4> --scenes <scenes.json> --publish-at <ISO time with offset> --shorts --topic <topic.json>
+--thumbnail <png>` puts the mp4, its SRT and `manifest.json` on a draft release of lab-to-prod. Videos are uploaded private and go
+public at `publish_at`. A long video without `--thumbnail` is refused (nghiep-motion-studio#167); `--no-thumbnail` is only
+for a video that needs none.
 
 - **Description.** Take it from the channel template, filled from the channel copy drafts: English first, then a
   short Vietnamese paragraph, then the post link and the merged-work links. Pass it with `--description-file`.

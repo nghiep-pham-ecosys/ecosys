@@ -1232,3 +1232,65 @@ dates whose guard is still text only, unless `tools/lessons/known-gaps.yaml` lis
 - How: list the `## DD/MM` headings of the day first, and ask one question per heading.
 - Seen: S45, 2026-12-26
 - Guard: text
+
+## Session S46 (2026-12-27)
+
+### Keep TMPDIR outside every git repo for a suite that reads tracked files
+- Why: with TMPDIR inside the workspace, nine content-scan tests of lab-to-prod failed; the likely cause is `git ls-files` in a gitignored folder, which returns an empty list.
+- How: use the session scratchpad, or leave TMPDIR unset.
+- Seen: S45, 2026-12-26
+- Guard: text
+
+### Check earlier videos for the same source entry before scripting one
+- Why: a duplicate topic was found only after the draft was written.
+- How: search the past sample folders for the id of the `work.yaml` entry first.
+- Seen: S46, 2026-12-27
+- Guard: text
+
+### Name the real cause in a hook line that says "because"
+- Why: the fact check found a hook that gave the wrong cause for a true result.
+- How: write the cause as its own claim in the fact list, with its source.
+- Seen: S46, 2026-12-27
+- Guard: text (fact-check step of the video scripts)
+
+### Say a model assumption in the narration
+- Why: an assumption stood only in the fact check, which viewers never see.
+- How: give each assumption that changes the result one spoken sentence.
+- Seen: S46, 2026-12-27
+- Guard: text (fact-check step of the video scripts)
+
+### State the size of a short English lesson in its brief
+- Why: a brief said what the lesson was not, and gave no size, so its length was a surprise at approval.
+- How: write the size as numbers, for example 8 phrases and about 130 words.
+- Seen: S46, 2026-12-27
+- Guard: text
+
+### Make a required publishing step fail the command
+- Why: five video sets were staged without a thumbnail, because the only sign was one NOTE line in a cut log.
+- How: refuse the command when a required file is missing, and give an explicit opt-out flag.
+- Seen: S46, 2026-12-27
+- Guard: check `stage-upload` refuses a long video without `--thumbnail` (nghiep-motion-studio#167)
+
+### Downmix two identical channels with an explicit pan
+- Why: `-ac 1` alone raised the level of a dual-mono file by 3 dB.
+- How: use a pan of 0.5 + 0.5 and measure the level before and after.
+- Seen: S46, 2026-12-27
+- Guard: test `test_the_downmix_keeps_the_level_and_holds_the_peaks` in nghiep-motion-studio (nghiep-motion-studio#127)
+
+### Search later records before asking about an old open point
+- Why: an old note was carried as an open question, although a later session had settled it.
+- How: search the session logs written after the note for its subject.
+- Seen: S46, 2026-12-27
+- Guard: text
+
+### Give each lane its own scratch subfolder in the brief
+- Why: a lane unpacked files over an earlier lane's folder with the same name, and a stale link there made its first baseline comparison wrong.
+- How: name `<scratchpad>/<issue>` in the brief, and tell the lane to write nowhere else.
+- Seen: S46, 2026-12-27
+- Guard: text
+
+### Fetch before naming a commit in a lane brief
+- Why: a brief asked for a rebase on a merged commit that the clone did not have, so the rebase did nothing.
+- How: run `git fetch` in the main clone and `git cat-file -t <sha>` before sending the brief.
+- Seen: S46, 2026-12-27
+- Guard: text
