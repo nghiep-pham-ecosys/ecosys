@@ -37,6 +37,8 @@ Never list the names you want to hide in a public file. A public file that lists
 - Exception (Nghiep, 2026-12-27): the Pro session may ask the day-job session for capability-level facts and follow its
   progress. Usable facts may be kept in `private/ops` or `private/vault`, only for Nghiep's CV, forms and interviews; never
   in a public repo. The "Never copied" list above still holds (`docs/runbooks/main-session.md`, "Day job").
+- Exception (Nghiep, 2026-12-27): screenshots of an approval step that the Pro session ran for him go back to the day-job
+  session only; none is kept in this workspace (same section).
 
 ## Where data goes
 

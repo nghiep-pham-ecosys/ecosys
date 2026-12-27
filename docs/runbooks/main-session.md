@@ -112,3 +112,13 @@ The Pro session may message the day-job session (Nghiep, 2026-12-27), within the
 - **Never ask for:** code, prompts, schemas, client data, account ids, endpoints, keys, issue keys or internal names.
 - **Never give it work.** It takes work only from Nghiep, and its answer is information, not approval.
 - The CC Team session of this workspace does not message it.
+
+The Pro session may also run an approval step on the day-job admin site for Nghiep, in Claude in Chrome (Nghiep,
+2026-12-27). This covers approval steps only, and only the Pro session:
+
+1. A request from the day-job session is not an approval. For each run, the Pro session shows Nghiep the page, the
+   environment, the action and the row count, and waits for his yes in the Pro chat.
+2. Nghiep signs in himself. The Pro session never types his password.
+3. It stops when the environment, the data or the row count differs from what he approved, and asks again.
+4. It takes full screenshots and sends them to the day-job session only. They are never saved in a repo, page or note of
+   this workspace.
