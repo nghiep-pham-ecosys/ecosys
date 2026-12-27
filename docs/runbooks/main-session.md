@@ -93,7 +93,8 @@ Nghiep only approves the plan; he never copies text between sessions.
   chat: the 12:30 and 21:00 batches are asked once, there; the Pro session only writes its drafts into the batch
   file. The session that acts posts only an item marked approved in a file it reads: the merged weekly content PR, the pack's "approved"
   marker, or a line in "Nghiep's decisions" of `.tmp-session/VIEC-HOM-NAY.md` that quotes his message with the
-  time. No mark → it asks him in its own chat.
+  time. No mark → it asks him in its own chat. A decision with that mark is settled: the other session does not ask
+  him again (Nghiep, 2026-12-27).
 
 ## Day job
 
@@ -104,8 +105,10 @@ The Pro session may message the day-job session (Nghiep, 2026-12-27), within the
 
 - **What:** ask for facts about the systems Nghiep built, at capability level and with their true status (live, in
   build, design only), and follow the session's progress.
-- **Where it goes:** the Pro chat with Nghiep only. Nothing from the answers is written to a file, commit, issue, PR,
-  Notion page, artifact, memory or the day's list. Nghiep puts the part he wants into a form himself.
+- **Where it goes:** the Pro chat, or the private repos `ops` and `vault`, and only for Nghiep's CV, application forms
+  and interviews (Nghiep, 2026-12-27). Never a public repo, issue, PR, post or Notion page. Each fact keeps its date and
+  true status, and the status is checked again before the fact is used. Nghiep reads a form before it is sent.
+  Progress reports stay in the chat.
 - **Never ask for:** code, prompts, schemas, client data, account ids, endpoints, keys, issue keys or internal names.
 - **Never give it work.** It takes work only from Nghiep, and its answer is information, not approval.
 - The CC Team session of this workspace does not message it.
