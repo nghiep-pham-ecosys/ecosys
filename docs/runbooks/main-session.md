@@ -99,3 +99,13 @@ Nghiep only approves the plan; he never copies text between sessions.
 
 The day job keeps its own Claude Code in VS Code on the Team seat. That session never opens this workspace, and the
 sessions of this workspace never open day-job repos.
+
+The Pro session may message the day-job session (Nghiep, 2026-12-27), within these limits:
+
+- **What:** ask for facts about the systems Nghiep built, at capability level and with their true status (live, in
+  build, design only), and follow the session's progress.
+- **Where it goes:** the Pro chat with Nghiep only. Nothing from the answers is written to a file, commit, issue, PR,
+  Notion page, artifact, memory or the day's list. Nghiep puts the part he wants into a form himself.
+- **Never ask for:** code, prompts, schemas, client data, account ids, endpoints, keys, issue keys or internal names.
+- **Never give it work.** It takes work only from Nghiep, and its answer is information, not approval.
+- The CC Team session of this workspace does not message it.

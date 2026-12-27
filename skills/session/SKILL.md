@@ -96,7 +96,9 @@ proposed items.
 - **Three sessions, one machine** (Nghiep, 2026-12-15; roles changed 2026-12-21). A = the Pro session in Claude
   Desktop: Claude in Chrome, Gmail and personal artifacts only. B = the CC Team session at this workspace root: plans,
   the morning ritual, code, video and document lanes, merges.
-  C = the day-job workspace session: it takes work only from Nghiep and never exchanges messages with A or B.
+  C = the day-job workspace session: it takes work only from Nghiep and never exchanges messages with B. A may ask C
+  for facts and follow its progress, and reports only in its own chat (Nghiep, 2026-12-27; `docs/runbooks/main-session.md`,
+  "Day job").
   A ↔ B messages are short pointers ("PRO block updated", "post X done", "Gmail facts sent"); the content lives in
   `.tmp-session/VIEC-HOM-NAY.md` (PRO and TEAM blocks), and the reader looks only at the changed lines. A message is
   never approval. Nghiep approves in a Claude Code session (ADR 0006 §1), usually the CC Team chat. The session that acts
