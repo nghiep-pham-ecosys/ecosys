@@ -12,6 +12,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
+import _daylistlib as dl  # noqa: E402
 import _morninglib as ml  # noqa: E402
 
 MORNING = HERE.parent / "morning"
@@ -145,6 +146,8 @@ def build_workspace(root: Path, seat: str = "team") -> dict:
 
 
 class CliCase(unittest.TestCase):
+    auto_list = True  # every run finds a day's list of its own date, so no warning line
+
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.root = Path(self.tmp.name)
@@ -155,6 +158,8 @@ class CliCase(unittest.TestCase):
 
     def run_morning(self, *args, cmds=None, today=MONDAY, now=NOW, entrypoint="cli"):
         cmds = cmds or {}
+        if self.auto_list:
+            self.write_list(f"# Việc hôm nay · T2 {today:%d/%m/%Y} · S9")
         argv = [sys.executable, str(MORNING), "--root", str(self.root), "--today", today.isoformat(),
                 "--now", now.isoformat()]
         for key in ("just", "claude", "gh"):
@@ -164,6 +169,11 @@ class CliCase(unittest.TestCase):
         proc = subprocess.run([*argv, *args], capture_output=True, text=True, env=env, timeout=60)
         self.assertEqual(proc.returncode, 0, proc.stderr)
         return proc.stdout.splitlines()
+
+    def write_list(self, header: str) -> None:
+        path = self.root / ".tmp-session" / dl.LIST_NAME
+        path.parent.mkdir(exist_ok=True)
+        path.write_text(header + "\nAgent: Example · Started 06:00\n", encoding="utf-8")
 
     def calls(self) -> str:
         return self.log.read_text(encoding="utf-8") if self.log.exists() else ""
@@ -459,6 +469,87 @@ class ReuseTest(CliCase):
         self.assertEqual(text.count(ml.BEGIN), 1)
 
 
+class DayListWarningTest(CliCase):
+    auto_list = False
+    TODAY = "# Việc hôm nay · T2 02/03/2026 · S9"
+    OLD = "# Việc hôm nay · CN 01/03/2026 · S8"
+    STEPS = " Ghế Team: mở danh sách mới trước. Ghế Pro: nhờ phiên CC Team mở, chờ rồi mới gom."
+
+    def setUp(self):
+        super().setUp()
+        self.cmds = build_workspace(self.root)
+
+    def write_index(self, *numbers):
+        path = self.root / dl.INDEX_REL
+        path.parent.mkdir(parents=True, exist_ok=True)
+        rows = "".join(f"| S{n} | 2026-03-01 | example | Agent | Example, after S99 |\n" for n in numbers)
+        path.write_text("# Session logs\n\nS98 in the text is no row.\n\n| # | Date | Slug | Agent | Title |\n"
+                        "|---|---|---|---|---|\n" + rows, encoding="utf-8")
+
+    def assertWarns(self, lines, start):
+        self.assertEqual(lines[0], start + self.STEPS)
+        self.assertLessEqual(len(lines[0]), ml.LINE_WIDTH)
+        self.assertEqual(sum("CẢNH BÁO" in ln for ln in lines), 1)
+        self.assertTrue(lines[1].startswith("Gom sáng"), lines[1])
+        self.assertLessEqual(len(lines), ml.MAX_LINES)
+        self.assertTrue(lines[-1].startswith("Chi tiết:"), lines[-1])
+        self.assertNotIn("CẢNH BÁO", self.out_file().read_text(encoding="utf-8"))
+
+    def test_todays_list_is_silent(self):
+        self.write_index(7, 8)
+        self.write_list(self.TODAY)
+        self.assertTrue(self.run_morning(cmds=self.cmds)[0].startswith("Gom sáng"))
+
+    def test_old_list_on_both_seats(self):
+        self.write_index(7, 8)
+        self.write_list(self.OLD)
+        for seat in ml.SEATS:
+            with self.subTest(seat=seat):
+                self.assertWarns(self.run_morning("--seat", seat, cmds=self.cmds),
+                                 "CẢNH BÁO: danh sách ngày còn của S8 01/03/2026; hôm nay là S9.")
+
+    def test_old_list_that_was_never_closed(self):
+        self.write_index(6, 7)  # S8 has no index row yet
+        self.write_list(self.OLD)
+        self.assertIn("; hôm nay là S9.", self.run_morning(cmds=self.cmds)[0])
+
+    def test_missing_list(self):
+        self.write_index(9, 10)
+        self.assertWarns(self.run_morning(cmds=self.cmds), "CẢNH BÁO: chưa có danh sách ngày; hôm nay là S11.")
+
+    def test_malformed_header(self):
+        self.write_index(8)
+        for header in ("", "# Việc hôm nay", "# Việc hôm nay · T2 99/99/2026", "Việc 02/03/2026 · S9"):
+            with self.subTest(header=header):
+                self.write_list(header)
+                self.assertWarns(self.run_morning("--fresh", cmds=self.cmds),
+                                 "CẢNH BÁO: không đọc được ngày của danh sách ngày; hôm nay là S9.")
+
+    def test_no_index_or_no_row_gives_no_number(self):
+        self.write_list(self.OLD)
+        start = "CẢNH BÁO: danh sách ngày còn của S8 01/03/2026."
+        self.assertWarns(self.run_morning(cmds=self.cmds), start)
+        self.write_index()
+        self.assertWarns(self.run_morning("--fresh", cmds=self.cmds), start)
+
+    def test_reused_file_checks_the_list_again(self):
+        self.write_index(8)
+        self.write_list(self.OLD)
+        later = NOW + dt.timedelta(hours=1)
+        self.assertIn("CẢNH BÁO", self.run_morning(cmds=self.cmds)[0])
+        lines = self.run_morning(cmds=self.cmds, now=later)
+        self.assertIn("dùng lại", lines[-1])
+        self.assertWarns(lines, "CẢNH BÁO: danh sách ngày còn của S8 01/03/2026; hôm nay là S9.")
+        self.write_list(self.TODAY)  # the list is opened: the warning is not replayed
+        lines = self.run_morning(cmds=self.cmds, now=later)
+        self.assertIn("dùng lại", lines[-1])
+        self.assertTrue(lines[0].startswith("Gom sáng"), lines[0])
+        (self.root / ".tmp-session" / dl.LIST_NAME).unlink()  # a new warning is not missed
+        lines = self.run_morning(cmds=self.cmds, now=later)
+        self.assertIn("dùng lại", lines[-1])
+        self.assertWarns(lines, "CẢNH BÁO: chưa có danh sách ngày; hôm nay là S9.")
+
+
 class LibTest(unittest.TestCase):
     def test_post_days(self):
         self.assertEqual([ml.post_days(MONDAY + dt.timedelta(days=i)) for i in range(7)], [3, 3, 3, 4, 5, 6, 7])
@@ -510,6 +601,17 @@ class LibTest(unittest.TestCase):
         self.assertEqual(len(lines), ml.MAX_LINES)
         self.assertEqual(lines[-1], "Chi tiết: f.md (+16 dòng chỉ có trong file)")
         self.assertEqual(lines[0], "line 0")
+
+    def test_warning_counts_in_the_cap(self):
+        full = ml.cap([f"line {i}" for i in range(14)], "Chi tiết: f.md")
+        self.assertEqual(ml.with_warning(None, full), full)
+        lines = ml.with_warning("W", full)
+        self.assertEqual(len(lines), ml.MAX_LINES)
+        self.assertEqual((lines[0], lines[1], lines[-1]),
+                         ("W", "line 0", "Chi tiết: f.md (+1 dòng chỉ có trong file)"))
+        # A summary that was cut before gives one total: 16 lines did not fit, one more makes 17.
+        cut = ml.cap([f"line {i}" for i in range(30)], "Chi tiết: f.md")
+        self.assertEqual(ml.with_warning("W", cut)[-1], "Chi tiết: f.md (+17 dòng chỉ có trong file)")
 
     def test_cap_cuts_long_lines(self):
         lines = ml.cap(["x" * 500], "Chi tiết: f.md")

@@ -10,6 +10,19 @@ Python 3.12, stdlib only. Executables have no extension; their logic lives in a 
 | `just day` | `daylist` | Append one line to a block of the day's list under a file lock; the only way to write the list |
 | `just slots` | `slots` | Today's fixed time slots per session, so a restarted session sets its reminders again; writes nothing |
 
+## `just morning`: the warning about an old day list
+
+The first line is a warning when `.tmp-session/VIEC-HOM-NAY.md` is missing, has no readable header date or is not dated
+today (ecosys#235). With today's list nothing extra is printed.
+
+- It names the session number and date the list still has, the next number and the first step of each seat: the Team
+  seat opens the new list, the Pro seat asks the CC Team session to open it and gathers nothing before that.
+- Next number: the highest `S<n>` of the index table in `private/ops/sessions/README.md` or of the old header, plus 1
+  (a session gets its index row only when it ends). Without the index the warning has no next number.
+- The warning counts as one of the at most 15 lines. A full summary drops its last lines before the file line, and the
+  file line says how many (`+N dòng chỉ có trong file`).
+- It is checked on every run, also when the stored summary is reused, and is never written to the morning file.
+
 ## The seat of `just morning` and `just slots`
 
 `detect_seat` of `_morninglib.py` decides for both tools, first match wins. The header names the source in brackets:

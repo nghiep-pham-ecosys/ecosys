@@ -726,6 +726,9 @@ def header_line(ctx: Context) -> str:
             f"({ctx.seat_source})")
 
 
+MORE = re.compile(r" \(\+(\d+) dòng chỉ có trong file\)")
+
+
 def cap(lines: list[str], tail: str, limit: int = MAX_LINES) -> list[str]:
     """At most `limit` lines, each at most LINE_WIDTH characters; `tail` (the file line) is always last."""
     lines = [ln if len(ln) <= LINE_WIDTH else ln[:LINE_WIDTH - 1] + "…" for ln in lines]
@@ -733,6 +736,9 @@ def cap(lines: list[str], tail: str, limit: int = MAX_LINES) -> list[str]:
     if len(lines) > room:
         extra = len(lines) - room
         lines = lines[:room]
+        before = MORE.search(tail)  # a stored summary that was cut before: one total, not two notes
+        if before:
+            extra, tail = extra + int(before.group(1)), MORE.sub("", tail)
         tail = f"{tail} (+{extra} dòng chỉ có trong file)"
     return lines + [tail[:LINE_WIDTH]]
 
@@ -816,6 +822,12 @@ def reusable(path: Path, now: dt.datetime, seat: str, today: dt.date,
     if dt.timedelta(0) <= age < dt.timedelta(hours=hours):
         return when, lines
     return None
+
+
+def with_warning(warning: str | None, lines: list[str]) -> list[str]:
+    """The summary with the day-list warning as its first line, still at most MAX_LINES. Applied when printing only:
+    the warning is never stored in the morning file, so a rerun cannot replay an old one."""
+    return cap([warning, *lines[:-1]], lines[-1]) if warning else lines
 
 
 def reuse_lines(lines: list[str], when_note: str) -> list[str]:

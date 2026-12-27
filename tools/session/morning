@@ -13,6 +13,8 @@ tool or file prints one n/a line): tools/ws/status --ci, gh search prs (merged s
 --stdout, tools/jobs/check --section closures|followups|prep, private/ops/learn/deadlines.py --days 14,
 check_sohoc.py --days 2 and check_listening.py --through <tomorrow>, lab-to-prod tools/post_status.py --days
 <days of the week so far, at least 3> --fetch, today's rows of private/ops/plan/sessions.yaml, and `just pending-cleanup` in nghiep-motion-studio.
+The first line is a warning when the day's list (.tmp-session/VIEC-HOM-NAY.md) is missing or not dated today; it is
+checked on every run, also when the stored summary is reused, and is never written to the file (ecosys#235).
 Connectors (calendar, day-job trackers, Gmail) are never called: one `kết nối:` line names what the session calls.
 A second run on the same day and seat within 4 h prints the stored summary unless --fresh.
 The root defaults to the workspace that holds this checkout (a lane worktree resolves to its workspace root).
@@ -30,6 +32,7 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import _daylistlib as dl  # noqa: E402
 import _morninglib as ml  # noqa: E402
 
 CHECKOUT = Path(__file__).resolve().parents[2]
@@ -79,7 +82,8 @@ def main(argv: list[str] | None = None) -> int:
         stored = ml.reusable(out_path, now, seat, today)
         if stored is not None:
             when, lines = stored
-            print("\n".join(ml.reuse_lines(lines, f"bản {when:%H:%M}, dùng lại (--fresh để gom lại)")))
+            lines = ml.reuse_lines(lines, f"bản {when:%H:%M}, dùng lại (--fresh để gom lại)")
+            print("\n".join(ml.with_warning(dl.stale_warning(root, today), lines)))
             return 0
     gh = shutil.which(args.gh)
     ctx = ml.Context(root=root, today=today, now=now, seat=seat, seat_source=seat_source, python=sys.executable,
@@ -96,7 +100,7 @@ def main(argv: list[str] | None = None) -> int:
         os.replace(tmp, out_path)
     except OSError as exc:
         summary = summary[:-1] + [f"Chi tiết: không ghi được {label} ({type(exc).__name__})"]
-    print("\n".join(summary))
+    print("\n".join(ml.with_warning(dl.stale_warning(root, today), summary)))  # after the gather: the list may be new
     return 0
 
 

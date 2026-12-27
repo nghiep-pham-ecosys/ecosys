@@ -23,6 +23,9 @@ LIST_NAME = "VIEC-HOM-NAY.md"
 WT_MARKERS = (os.path.join(".tmp-session", "wt"), os.path.join(".claude", "worktrees"))
 STATUS_MARKS = ("✅", "🔄", "⏳", "⛔", "🙋")
 HEADER_DATE = re.compile(r"^#\s.*?(\d{2})/(\d{2})/(\d{4})")
+HEADER_NUMBER = re.compile(r"^#\s.*?·\s*S(\d+)\b")
+INDEX_REL = Path("private") / "ops" / "sessions" / "README.md"
+INDEX_ROW = re.compile(r"^\|\s*S(\d+)\s*\|", re.M)  # a row of the session index: `| S9 | 2026-03-02 | ...`
 
 
 @dataclass(frozen=True)
@@ -165,6 +168,44 @@ def header_date(lines: list[str]) -> dt.date | None:
             except ValueError:
                 return None
     return None
+
+
+def header_number(lines: list[str]) -> int | None:
+    """The session number of the list header (`# ... · S9`), or None."""
+    return next((int(m.group(1)) for ln in lines[:5] if (m := HEADER_NUMBER.match(_bare(ln)))), None)
+
+
+def next_number(root: Path, list_number: int | None) -> int | None:
+    """The next session number, or None without a readable index row. The index gets its row only when a session
+    ends, so the number of an old list that was never closed counts too."""
+    try:
+        text = (root / INDEX_REL).read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return None
+    used = [int(n) for n in INDEX_ROW.findall(text)]
+    return max([*used, list_number or 0]) + 1 if used else None
+
+
+def stale_warning(root: Path, today: dt.date) -> str | None:
+    """One Vietnamese line when the day's list of this workspace is missing or its header date is not `today`, with
+    the next session number and what each seat does; None when the list is today's. Reads only."""
+    try:
+        text = (root / ".tmp-session" / LIST_NAME).read_text(encoding="utf-8-sig", errors="replace")
+    except OSError:
+        state, number = "chưa có danh sách ngày", None
+    else:
+        lines = text.splitlines()
+        date, number = header_date(lines), header_number(lines)
+        if date == today:
+            return None
+        if date is None:
+            state = "không đọc được ngày của danh sách ngày"
+        else:
+            state = f"danh sách ngày còn của {f'S{number} ' if number else ''}{date:%d/%m/%Y}"
+    following = next_number(root, number)
+    opening = f"; hôm nay là S{following}" if following else ""
+    return (f"CẢNH BÁO: {state}{opening}. Ghế Team: mở danh sách mới trước. "
+            f"Ghế Pro: nhờ phiên CC Team mở, chờ rồi mới gom.")
 
 
 def _write_atomic(path: Path, data: str) -> None:
