@@ -12,7 +12,8 @@
     { "name": "process-sim-lab", "path": "projects/process-sim-lab" },
     { "name": "d2l-notes", "path": "projects/d2l-notes" },
     { "name": "ple-harness", "path": "projects/ple-harness" },
-    { "name": "hcmc-aqi-mlops", "path": "projects/hcmc-aqi-mlops" }
+    { "name": "hcmc-aqi-mlops", "path": "projects/hcmc-aqi-mlops" },
+    { "name": "ai-engineering-lab", "path": "projects/ai-engineering-lab" }
   ],
   "settings": {
     "files.exclude": {

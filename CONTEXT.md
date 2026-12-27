@@ -38,6 +38,7 @@ merge it, and `just ws-workspace` writes a gitignored local VS Code workspace th
 | `d2l-notes` | private | `projects/d2l-notes` | learn | Dive into Deep Learning study notes and executed code, English and Vietnamese |
 | `ple-harness` | private | `projects/ple-harness` | lab | agent harness for the Kaggle PLE engineering benchmark |
 | `hcmc-aqi-mlops` | public | `projects/hcmc-aqi-mlops` | lab | MLOps learning project: PM2.5 forecast for Ho Chi Minh City with Airflow, MLflow, FastAPI and Grafana |
+| `ai-engineering-lab` | public | `projects/ai-engineering-lab` | lab | small, tested LLM systems with climate, materials and chemistry data (ADR 0004, ADR 0005) |
 
 Not part of this workspace: other folders under `~/projects`, forks of third-party repos, and anything owned by an employer or client.
 
