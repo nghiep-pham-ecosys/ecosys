@@ -41,6 +41,15 @@ the report, take the next number from `private/ops/sessions/README.md` (`session
 and put it in the header of the day's list and the inbox start line. The hook `session-title` then names each
 untitled session `DD/MM/YYYY_S<n>` (`_pro` on the Pro seat) at its next prompt: never ask Nghiep to name it. A later "bắt đầu session mới" on the same day continues that number; it never opens a second one.
 
+**The CC Team session opens the day; the Pro session waits for it** (ecosys#235). When Nghiep says "bắt đầu ngày làm
+việc" in the Pro session and the header of the day's list is not today's (the hook `session-title` and the first line
+of `just morning` say so), the Pro session works in this order:
+
+1. Message the CC Team session to open the day. If none is running or it cannot be reached, ask Nghiep to open it.
+2. Wait until the header of `.tmp-session/VIEC-HOM-NAY.md` has today's date and `S<n>`. Never open the list itself.
+3. Set its own title (next paragraph).
+4. Only then gather: `just morning`, the connector calls and the Chrome steps.
+
 **The Pro session names itself** (Nghiep, 2026-12-25). On 25/12 its session kept the title Claude Desktop had made, and
 the hook leaves a titled session alone. As soon as the day's list has today's `S<n>`, the Pro session loads the tool with
 ToolSearch `select:mcp__ccd_session_mgmt__set_session_title` and calls it once with `session_id` `self` and the title
