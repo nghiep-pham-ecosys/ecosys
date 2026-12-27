@@ -35,6 +35,13 @@ dates whose guard is still text only, unless `tools/lessons/known-gaps.yaml` lis
 
 ## Verify and Done
 
+### Take every flagged item into the repair list, or write why not
+- Why: the voice line check named one line as "too long" (4.6 s, expected 1.2 s). The hand-made repair list left it
+  out without a note, and the quality gate refused the video after a 6 min render.
+- How: build the list from the report by script. Every line with a certain fault goes in; a line left out needs a reason.
+- Seen: nghiep-motion-studio, 2026-12-27 (S46)
+- Guard: `render-day --phase render` refuses while a line is over the gate's length limit (nghiep-motion-studio#172)
+
 ### Compute a hand-checked number with code before it goes into a test
 - Why: a test comment number typed from mental arithmetic was wrong → a hand check is only as good as its arithmetic.
 - How: compute the value with a one-line script and paste the printed digits.
