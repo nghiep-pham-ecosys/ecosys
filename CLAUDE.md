@@ -11,9 +11,10 @@
 
 This file replaces the global day-job rules for every session opened in this workspace.
 
-- No AWS commands, no day-job accounts or profiles. One exception (Nghiep, 2026-11-22): the main session may **read**
+- No AWS commands, no day-job accounts or profiles. Two exceptions. (1) Nghiep, 2026-11-22: the main session may **read**
   the day-job trackers (the Linear and Jira connectors) to report day-job progress in its own chat. Read-only; the
-  report is never written to a file, commit, issue, PR, Notion page or inbox line.
+  report is never written to a file, commit, issue, PR, Notion page or inbox line. (2) Nghiep, 2026-12-27: the Pro session
+  may click an approval step on the day-job admin site after his yes to that run (`docs/runbooks/main-session.md`, "Day job").
 - No `handoff.md`. Session state lives in `private/ops` (memory block and session log, skill `session`).
 - Claude Code plans from `private/ops/plan/master-plan.md`, `private/ops/plan/sessions.yaml` and the board. No Chat
   line is needed to start (ADR 0006).
