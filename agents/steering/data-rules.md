@@ -34,6 +34,8 @@ Never list the names you want to hide in a public file. A public file that lists
   chat (`skills/daily-start`). Nothing from that read is written anywhere.
 - Exception (Nghiep, 2026-12-21): `just tokens` reads only the token counts of other local Claude Code projects and
   shows them in the session chat; it never reads their messages and nothing from it is written anywhere.
+- Exception (Nghiep, 2026-12-27): the Pro session may ask the day-job session for capability-level facts and follow its
+  progress. The answers stay in the Pro chat; nothing from them is written anywhere (`docs/runbooks/main-session.md`, "Day job").
 
 ## Where data goes
 
