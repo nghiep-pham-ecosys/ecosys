@@ -39,6 +39,7 @@ merge it, and `just ws-workspace` writes a gitignored local VS Code workspace th
 | `ple-harness` | private | `projects/ple-harness` | lab | agent harness for the Kaggle PLE engineering benchmark |
 | `hcmc-aqi-mlops` | public | `projects/hcmc-aqi-mlops` | lab | MLOps learning project: PM2.5 forecast for Ho Chi Minh City with Airflow, MLflow, FastAPI and Grafana |
 | `ai-engineering-lab` | public | `projects/ai-engineering-lab` | lab | small, tested LLM systems with climate, materials and chemistry data (ADR 0004, ADR 0005) |
+| `commerce-connector` | public | `projects/commerce-connector` | lab | multi-tenant connector: orders and stock from online shops into one common model |
 
 Not part of this workspace: other folders under `~/projects`, forks of third-party repos, and anything owned by an employer or client.
 

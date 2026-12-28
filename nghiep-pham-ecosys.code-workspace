@@ -13,7 +13,8 @@
     { "name": "d2l-notes", "path": "projects/d2l-notes" },
     { "name": "ple-harness", "path": "projects/ple-harness" },
     { "name": "hcmc-aqi-mlops", "path": "projects/hcmc-aqi-mlops" },
-    { "name": "ai-engineering-lab", "path": "projects/ai-engineering-lab" }
+    { "name": "ai-engineering-lab", "path": "projects/ai-engineering-lab" },
+    { "name": "commerce-connector", "path": "projects/commerce-connector" }
   ],
   "settings": {
     "files.exclude": {
