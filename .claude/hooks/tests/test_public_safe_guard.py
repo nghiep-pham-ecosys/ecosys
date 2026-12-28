@@ -6,6 +6,7 @@ PUBLIC_SAFE_GUARD_DENYLIST. The real local denylist is never read: the
 helper refuses to run the hook without the variable.
 """
 
+import importlib.util
 import json
 import os
 import shutil
@@ -16,7 +17,7 @@ import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from _harness import build_payload, run_raw  # noqa: E402
+from _harness import HOOKS_DIR, build_payload, run_raw  # noqa: E402
 
 HOOK = "public-safe-guard.py"
 TERM = "Acme Widgets"  # synthetic term
@@ -337,7 +338,6 @@ class PublicSafeGuardTest(unittest.TestCase):
             f"git commit --file={path}",
             f"git commit --fil {path}",
             f"git -C {self.lane} commit -q -F {path}",
-            f"env -C {self.root} git commit -F {path}",
             f"git tag -a v1 -F {path}",
         ]
 
@@ -379,12 +379,282 @@ class PublicSafeGuardTest(unittest.TestCase):
                 err = self.blocked("main-bash", command=command)
                 self.assertIn("earlier command", err)
 
+    def test_block_dangling_link_as_text_file(self):
+        link = os.path.join(self.tmp, "link.md")
+        os.symlink(os.path.join(self.tmp, "nowhere"), link)
+        self.addCleanup(os.unlink, link)
+        self.blocked("main-bash", command=f"git commit -F {link}")
+
     def test_masks_a_term_in_the_name_of_the_text_file(self):
-        path = self.text_file("ok.md", "fine\n", folder=os.path.join(self.tmp, "x"))
-        os.rename(path, os.path.join(self.tmp, "x", "real.md"))
-        os.symlink(os.path.join(self.tmp, "x", "absent"), path)
-        self.blocked("main-bash", command=f"git commit -F {path}")  # a dangling link cannot be read
-        self.blocked("main-bash", command="git commit -F globex-internal.md")
+        # `m` holds half of the name, so the command text itself has no term and only the text
+        # file check can see the name.
+        path = self.text_file("globex-internal.md", f"about {TERM}\n")
+        command = f"for m in internal; do git commit -F {self.tmp}/globex-$m.md; done"
+        self.assertNotIn("globex-internal", command)
+        self.assertIn("holds a term", self.blocked("main-bash", command=command))
+        # Quotes inside the word hide the name from the check of the command text as well.
+        err = self.blocked("main-bash", command=f'git commit -F {self.tmp}/globex-"inter"nal.md')
+        self.assertIn("***.md", err)
+        self.assertNotIn("globex", err)
+        link = os.path.join(self.tmp, "plain.md")
+        os.symlink(path, link)
+        self.addCleanup(os.unlink, link)
+        err = self.blocked("main-bash", command=f"git commit -F {link}")
+        self.assertNotIn("globex", err)
+
+    # ------------------------------------------------------------ the folder of a command
+
+    def folder_lines(self, priv, path):
+        """Lines that commit or post `path` in the private repo only."""
+        return [
+            f"R={priv}; git -C $R commit -F {path}",
+            f'R={priv}; git -C "$R" commit -F {path}',
+            f'P="{os.path.dirname(priv)}"; git -C "$P/ops" commit -F {path}',
+            f"cd {priv} && git commit -F {path}",
+            f"cd {priv} && git add -A && git commit -F {path} 2>&1 | tail -2",
+            f"cd private/ops && gh issue create --title x --body-file {path}",
+            f"R={priv}; cd $R && gh issue create --title x --body-file {path}",
+            f"cd {priv} && D=$(cd {self.root} && pwd) && git commit -F {path}",
+            f"(cd {priv} && git commit -F {path})",
+            f"bash -c 'cd {priv} && git commit -F {path}'",
+            f"env -C {priv} git commit -F {path}",
+            f"env -C {priv} gh issue create --title x -F {path}",
+            f"for d in {priv} {self.ops_lane}; do git -C $d commit -F {path}; done",
+        ]
+
+    def test_pass_text_file_after_a_move_to_a_private_repo(self):
+        path = self.text_file("body.md", TERM)
+        for command in self.folder_lines(self.p("private/ops"), path):
+            with self.subTest(command=command):
+                self.allowed("main-bash", command=command)
+
+    def test_pass_inline_term_after_a_move_to_a_private_repo(self):
+        priv = self.p("private/ops")
+        for command in (f"R={priv}; git -C $R commit -m '{TERM}'", f"cd {priv} && git commit -m '{TERM}'",
+                        f"cd {priv} && gh issue create --title '{TERM}' --body x",
+                        f"cd {priv} && echo '{TERM}' > notes.md", f"env -C {priv} git commit -m '{TERM}'"):
+            with self.subTest(command=command):
+                self.allowed("main-bash", command=command)
+
+    def test_block_when_the_move_to_a_private_repo_may_not_count(self):
+        path = self.text_file("body.md", TERM)
+        priv = self.p("private/ops")
+        moves = (f"cd {priv}; ", f"cd {priv} || true; ", f"(cd {priv}) && ", f"(cd {priv} && ls); ",
+                 f"true || cd {priv} && ", f"! cd {priv} && ", f"cd {priv} | cat && ", f"cd {priv} & ",
+                 f"cd {priv}\n", f"cat x | cd {priv} && ", f"bash -c 'cd {priv}' && ", f"cd {priv} && ls || ",
+                 f"sudo cd {priv} && ", f"cd {priv} && cd - && ")
+        for move in moves:
+            for tail in (f"git commit -F {path}", f"git commit -m '{TERM}'", f"gh issue create -t x -F {path}"):
+                with self.subTest(move=move, tail=tail):
+                    self.blocked("main-bash", command=move + tail)
+
+    def test_block_a_folder_the_hook_cannot_work_out(self):
+        path = self.text_file("body.md", TERM)
+        priv = self.p("private/ops")
+        for command in (f'git -C "$SOMEWHERE" commit -F {path}', f'cd "$SOMEWHERE" && git commit -F {path}',
+                        f'git -C "{priv}/$SUB" commit -F {path}', f'env -C "$SOMEWHERE" git commit -F {path}',
+                        f"R=$(cat where); git -C $R commit -F {path}", f"popd && git commit -F {path}",
+                        f"for d in $(ls); do git -C $d commit -F {path}; done",
+                        f"for d in {priv}; do git -C $d commit -F {path}; done; for d in x; do ls $d; done"):
+            with self.subTest(command=command):
+                err = self.blocked("main-bash", cwd=priv, command=command)
+                self.assertIn("cannot work out", err)
+
+    def test_unknown_folder_keeps_the_old_one_for_a_written_file(self):
+        self.blocked("main-bash", command=f'cd "$SOMEWHERE" && echo \'{TERM}\' > docs/x.md')
+
+    def test_block_a_move_from_a_private_to_a_public_repo(self):
+        path = self.text_file("body.md", TERM)
+        priv = self.p("private/ops")
+        for command in (f"env -C {self.root} git commit -F {path}", f"env --chdir={self.root} git commit -F {path}",
+                        f"env -C{self.root} gh issue create -t x -F {path}", f"cd {self.root} && git commit -F {path}",
+                        f"cd {self.root}; git commit -F {path}", f"git -C {self.lane} commit -F {path}",
+                        f"R={self.root}; git -C $R commit -F {path}", f"eval 'cd {self.root}' && git commit -F {path}",
+                        f"for d in {priv} {self.root}; do git -C $d commit -F {path}; done",
+                        f"git commit -m x && cd {self.lane} && git commit -F {path}",
+                        f"bash <<'E'\ncd {self.root} && git commit -F {path}\nE\n"):
+            with self.subTest(command=command):
+                self.blocked("main-bash", cwd=priv, command=command)
+        self.allowed("main-bash", cwd=priv, command=f"git commit -F {path}")
+
+    def test_here_document_shell_keeps_every_folder(self):
+        path = self.text_file("body.md", TERM)
+        self.blocked("main-bash", command=f"bash <<'E' && cd private/ops && ls\ngit commit -F {path}\nE")
+
+    # ------------------------------------------------------------ repo names
+
+    def test_block_repo_name_from_a_variable_or_in_capitals(self):
+        path = self.text_file("body.md", TERM)
+        priv = self.p("private/ops")
+        for command in (
+                f"for r in ops ecosys; do gh issue create -R example-org/$r -t x -F {path}; done",
+                f"for r in $(cat list); do gh issue create -R example-org/$r -t x -F {path}; done",
+                f'gh issue create -R "$REPO" -t x -F {path}', f'gh issue create --repo="$REPO" -t x -F {path}',
+                f"R=example-org/ecosys; gh issue create -R$R -t x -F {path}",
+                f"gh issue create -R example-org/Ecosys -t x -F {path}",
+                f"gh api repos/example-org/ECOSYS/issues -F body=@{path}",
+                f"for r in ops ecosys; do gh api repos/example-org/$r/issues -F body=@{path}; done",
+                f"gh api repos/example-org/$NAME/issues -F body=@{path}",
+                f'gh api "$URL" -F body=@{path}', f'gh api "repos/$REPO/issues" -F body=@{path}'):
+            with self.subTest(command=command):
+                self.blocked("main-bash", cwd=priv, command=command)
+        for name in ("{owner}/{repo}", ":owner/:repo"):
+            with self.subTest(name=name):
+                command = f"gh api repos/{name}/issues -F body=@{path}"
+                self.blocked("main-bash", command=command)
+                self.allowed("main-bash", cwd=priv, command=command)
+
+    def test_pass_private_repo_name_from_a_variable(self):
+        path = self.text_file("body.md", TERM)
+        for command in (f"for r in ops; do gh issue create -R example-org/$r -t x -F {path}; done",
+                        f"R=example-org/ops; gh issue create -R $R -t x -F {path}",
+                        f"gh issue create -R example-org/OPS -t x -F {path}",
+                        f"R=ops; gh api repos/example-org/$R/issues -F body=@{path}",
+                        f'gh api "orgs/$ORG/teams" -F name=@{path}'):
+            with self.subTest(command=command):
+                self.allowed("main-bash", command=command)
+
+    # ------------------------------------------------------------ the option tables
+
+    # (command, its options whose value is text): the installed gh 2.x and git.
+    GH_OPTIONS = {
+        "pr create": "-a -B -b -H -l -m -p -r -T -t --assignee --base --body --head --label --milestone --project "
+                     "--recover --reviewer --template --title",
+        "pr new": "-b -t --body --title",
+        "pr edit 3": "-B -b -m -t --add-assignee --add-label --add-project --add-reviewer --base --body --milestone "
+                     "--remove-assignee --remove-label --remove-project --remove-reviewer --title",
+        "pr comment 3": "-b --body", "pr review 3 -c": "-b --body", "pr close 3": "-c --comment",
+        "pr reopen 3": "-c --comment", "pr revert 3": "-b -t --body --title",
+        "issue create": "-a -b -l -m -p -T -t --assignee --body --label --milestone --project --recover --template "
+                        "--title",
+        "issue new": "-b -t --body --title",
+        "issue edit 3": "-b -m -t --add-assignee --add-label --add-project --body --milestone --remove-assignee "
+                        "--remove-label --remove-project --title",
+        "issue comment 3": "-b --body", "issue close 3": "-c -r --comment --reason", "issue reopen 3": "-c --comment",
+        "release create v1": "-n -t --discussion-category --notes --notes-start-tag --target --title",
+        "release new v1": "-n -t --notes --title",
+        "release edit v1": "-n -t --discussion-category --notes --tag --target --title",
+        "label create x": "-c -d --color --description", "label edit x": "-c -d -n --color --description --name",
+    }
+    GIT_OPTIONS = {
+        "commit": "-m -C -c -t --author --date --message --reedit-message --reuse-message --fixup --squash --trailer "
+                  "--template --cleanup --pathspec-from-file --auth --mess",
+        "commit-tree HEAD:": "-m -p",
+        "tag v1": "-m -u --message --cleanup --local-user --contains --no-contains --merged --no-merged --sort "
+                  "--points-at --format",
+        "notes add": "-m -C -c --message --reedit-message --reuse-message", "notes": "--ref",
+        "merge x": "-m -s -X --cleanup --strategy --strategy-option --message --into-name",
+    }
+
+    def test_pass_text_that_starts_with_a_dash_in_every_option(self):
+        commands = [(f"gh {sub} -R example-org/ecosys", opt) for sub, opts in self.GH_OPTIONS.items()
+                    for opt in opts.split()]
+        commands += [(f"git {sub}", opt) for sub, opts in self.GIT_OPTIONS.items() for opt in opts.split()]
+        self.assert_in_process(
+            [f"{base} {opt} '{text}'" for base, opt in commands
+             for text in ("- Fixed in #4", "-F x", "--file x", "--body-file", "--field")], blocked=False)
+
+    def test_block_text_file_in_every_subcommand(self):
+        path = self.text_file("body.md", TERM)
+        subs = [s for s in self.GH_OPTIONS if not s.startswith("label") and "close" not in s and "reopen" not in s]
+        self.assert_in_process(
+            [f"gh {sub} -R example-org/ecosys {opt} {path}" for sub in subs for opt in ("-F", "--body-file")]
+            + [f"gh pr review 3 -R example-org/ecosys --comment -F {path}",
+               f"gh discussion comment 3 -R example-org/ecosys --body-file {path}"]
+            + [f"git {sub} {opt}{path}" for sub in ("commit", "commit-tree HEAD:", "tag v1", "notes add", "merge x")
+               for opt in ("-F ", "-F", "--file=", "--fil ")]
+            + [f"git tag v1 --fi {path}"], blocked=True)
+
+    def test_block_inline_term_in_every_subcommand(self):
+        subs = [*self.GH_OPTIONS, "discussion create", "discussion edit 3", "discussion comment 3"]
+        self.assert_in_process([f"gh {sub} -R example-org/ecosys -x '{TERM}'" for sub in subs], blocked=True)
+
+    def assert_in_process(self, commands, blocked):
+        """Many commands against check_bash itself, without a new process for each."""
+        spec = importlib.util.spec_from_file_location("public_safe_guard", os.path.join(HOOKS_DIR, HOOK))
+        guard = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(guard)
+        terms = [TERM.casefold()]
+        for command in commands:
+            with self.subTest(command=command):
+                payload = build_payload("main-bash", command=command, cwd=self.root)
+                reason = guard.check_bash(payload, terms, self.root, self.root)
+                (self.assertIsNotNone if blocked else self.assertIsNone)(reason)
+
+    # ------------------------------------------------------------ what the line shows
+
+    def test_block_here_string_from_a_substitution(self):
+        gh = "gh issue comment 3 -R example-org/ecosys -F"
+        new = os.path.join(self.tmp, "new.md")
+        for command in (f'B=$(cat bad.md); {gh} - <<< "$B"', f'{gh} - <<< "$(cat bad.md)"',
+                        f'cat <<< "$(cat bad.md)" > {new}; {gh} {new}'):
+            with self.subTest(command=command):
+                self.assertIn("cannot", self.blocked("main-bash", command=command))
+        for command in (f'B="fine text"; {gh} - <<< "$B"', f"{gh} - <<< 'fine'"):
+            with self.subTest(command=command):
+                self.allowed("main-bash", command=command)
+
+    def test_block_text_the_line_does_not_show(self):
+        clean = self.text_file("clean.md", "fine\n")
+        gh = "gh issue comment 3 -R example-org/ecosys -F"
+        for writer in ("cat other.md >", 'echo "$(cat other.md)" >', 'printf %s "$(cat other.md)" >',
+                       "cat other.md | tee", "tee < other.md", "echo a | cat other.md - >",
+                       "echo a | tee < other.md"):
+            with self.subTest(writer=writer):
+                err = self.blocked("main-bash", command=f"{writer} {clean}; {gh} {clean}")
+                self.assertIn("output the hook cannot see", err)
+
+    def test_block_text_file_over_the_size_limit(self):
+        big = self.text_file("big.md", "")
+        with open(big, "wb") as fh:
+            fh.write(b"x" * (5 * 1024 * 1024))
+        self.allowed("main-bash", command=f"git commit -F {big}")
+        with open(big, "ab") as fh:
+            fh.write(b"x")
+        self.assertIn("cannot read as a text file", self.blocked("main-bash", command=f"git commit -F {big}"))
+
+    def test_loop_variable_in_the_middle_of_a_path(self):
+        gh = "gh issue comment 3 -R example-org/ecosys -F"
+        self.text_file("c1.md", "fine\n")
+        two = self.text_file("c2.md", "fine\n")
+        loop = f"for n in 1 2; do {gh} {self.tmp}/c$n.md; done"
+        self.allowed("main-bash", command=loop)
+        self.allowed("main-bash", command=f"n=1; {gh} {self.tmp}/c${{n}}.md")
+        for glued in (f"--body-file={self.tmp}/c$n.md", f'-F"{self.tmp}/c$n.md"'):
+            self.allowed("main-bash", command=f"for n in 1 2; do {gh[:-3]} {glued}; done")
+        api = f"gh api repos/example-org/ecosys/issues --input={self.tmp}/c$n.md"
+        self.allowed("main-bash", command=f"for n in 1 2; do {api}; done")
+        self.assertIn("cannot read", self.blocked("main-bash", command=loop.replace("1 2", "1 9")))
+        self.blocked("main-bash", command=loop.replace("1 2", "$(ls)"))
+        self.blocked("main-bash", command=f"{loop}; for n in 1; do ls c$n; done")  # which list is not certain
+        with open(two, "w", encoding="utf-8") as fh:
+            fh.write(TERM)
+        self.assertIn("holds a term", self.blocked("main-bash", command=loop))
+        self.assertIn("holds a term", self.blocked("main-bash", command=f"for n in 1 2; do {api}; done"))
+        self.assertIn("holds a term", self.blocked("main-bash", command=f"n=2; {gh} {self.tmp}/c$n.md"))
+
+    def test_a_variable_counts_with_its_value_at_the_command(self):
+        ok = self.text_file("ok.md", "fine\n")
+        bad = self.text_file("bad.md", TERM)
+        gh = 'gh issue comment 3 -R example-org/ecosys -F "$F"'
+        self.allowed("main-bash", command=f"F={ok}; {gh}; F={bad}; wc $F")
+        self.blocked("main-bash", command=f"F={bad}; {gh}; F={ok}; {gh}")
+
+    def test_old_text_counts_unless_the_line_surely_replaces_it(self):
+        old = self.text_file("old.md", TERM)
+        gh = "gh issue comment 3 -R example-org/ecosys -F"
+        for command in (f"cat > {old} <<'EOF'\nfine\nEOF\n{gh} {old}", f"echo fine > {old} && {gh} {old}",
+                        f"mkdir -p x && echo fine > {old} && {gh} {old}", f"echo fine >| {old}; {gh} {old}",
+                        f"echo a > {old}; echo b >> {old}; {gh} {old}"):
+            with self.subTest(command=command):
+                self.allowed("main-bash", command=command)
+        for command in (f"echo fine >> {old}; {gh} {old}", f"{gh} {old}; echo fine > {old}",
+                        f"false && echo fine > {old}; {gh} {old}", f"true || echo fine > {old} && {gh} {old}",
+                        f"if false; then echo fine > {old}; fi; {gh} {old}", f"echo fine > {old} & {gh} {old}",
+                        f"echo fine 2> {old}; {gh} {old}", f"tee -a {old} > {self.tmp}/z.md <<< fine; {gh} {old}", f"echo fine > {old}.new; {gh} {old}",
+                        f"(false && echo fine > {old}); {gh} {old}", f"echo fine | tee -a {old}; {gh} {old}"):
+            with self.subTest(command=command):
+                self.assertIn("holds a term", self.blocked("main-bash", command=command))
 
     def test_pass_text_that_stands_on_the_line(self):
         new = os.path.join(self.tmp, "new.md")

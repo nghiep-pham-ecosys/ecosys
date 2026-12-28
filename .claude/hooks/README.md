@@ -188,16 +188,24 @@ everyone, main session and lanes.
   the file name. Text that only leaves a file (`old_string`) is not checked.
 - **Bash.** When the command text holds a term, the command is blocked when it also writes a file in a public
   repo (the write targets ship-guard reads: redirects, `tee`, `cp/mv/install/ln/rsync`, `sed -i`, `dd of=`; `rm` and
-  `chmod` add no text), runs `git commit`, `commit-tree`, `tag`, `notes` or `merge` in a public repo (`git -C` and a
-  literal `cd` are followed), or sends text to a public repo with gh (`pr`/`issue` create, edit, comment, review,
-  close; `release`/`label` create, edit; a write `gh api repos/<owner>/<repo>/...`; any GraphQL mutation).
+  `chmod` add no text), runs `git commit`, `commit-tree`, `tag`, `notes` or `merge` in a public repo, or sends text
+  to a public repo with gh (`pr`/`issue` create, new, edit, comment, review, close, reopen, revert; `release`/`label`
+  create, edit; `discussion` create, edit, comment; a write `gh api repos/<owner>/<repo>/...`; any GraphQL mutation).
+- **Folder and repo of a command** (ecosys#239). After `cd <folder> &&` only the new folder counts, because the next
+  command runs only when the `cd` worked. After `;`, `||`, `&`, a new line, a closed `( )`, a `cd` in a pipe or behind
+  `!`, the old folders stay candidates, and one public candidate blocks. `env -C` and `git -C` replace the folder.
+  Variables set on the line and loop words are filled in. A folder or a repo name (`-R org/$r`, `gh api repos/$X`) that
+  the hook cannot work out counts as public; `{owner}/{repo}` is the repo of the folder. Names ignore case.
 - **Text files** (ecosys#239). When such a git or gh command for a public repo takes its text from a file, the hook
   reads the file and blocks a term in it: git `-F`/`--file` (also `-aF x`, `-Fx`, `--fil x`), gh `--body-file`,
-  `--notes-file` and `-F`, gh api `--input` and `-F key=@file`, and `-`/`/dev/stdin` with `< file`. Relative paths follow
-  `cd`, `git -C` and `env -C`. A file the hook cannot read blocks too, with or without a term: missing, a folder, over
+  `--notes-file` and `-F`, gh api `--input` and `-F key=@file`, and `-`/`/dev/stdin` with `< file`. A variable
+  or a loop word may stand anywhere in the path (`/tmp/c$n.md`): every file of the loop is read. A file the hook cannot read blocks too, with or without a term: missing, a folder, over
   5 MB or with null bytes, a path from a variable the line does not set, `$(mktemp)`, `<(...)`, stdin from a program, or
   a file the same line writes with a program (`cp`, `python3 gen.py >`). A here-document, `echo` or `printf` on the
-  line passes: its text is in the command. The fix is always the same: write the file in an earlier command and give
+  line passes: its text is in the command. The old content of a file that the line rewrites counts too, unless a
+  `echo`/`printf`/`cat <<` with `>` (not `>>`) surely replaces it before the command runs: its own statement, or joined
+  to it by `&&` alone. An option value that starts with a dash (`-c '- Fixed'`, `-b '-F x'`) is text; the options with
+  a value are listed per subcommand in the hook. The fix is always the same: write the file in an earlier command and give
   its full path. The message names the file, never its text.
 - **Variable write targets** (ecosys#195). A target that starts with an expansion is resolved when its value is on the
   line: a variable assigned earlier on the same line (`S=/x; cat > $S/a.md`), each word of a loop variable, `$HOME`,
@@ -212,10 +220,11 @@ everyone, main session and lanes.
 Limits: the whole command text is matched, so a term anywhere on a line that also commits or writes in a public repo
 blocks the line (split it). Text the hook cannot see gets through: `cp` or `mv` of a file whose content holds a term,
 an editor message or template (`git commit -t`), text from a substitution (`--body "$(cat file)"`, also inside a
-here-document), a term built by the shell (`"Ac""me"`), files written by a program the hook does not model
-(`python3 -c`, so a body file that such a program rewrites on the same line is read as it was before), a term that is
+here-document) or from a variable set outside the line (`echo "$X"`), a term built by the shell (`"Ac""me"`), files written by a program the hook does not model
+(`python3 -c`, so a body file that such a program rewrites on the same line is judged by its old content alone), a term that is
 split over two lines, gh commands outside the list (`gh gist`, `gh repo edit`), and a public repo named only by
-`GH_REPO` or a URL from inside a private repo. The backstops are the pre-push denylist scan (commits), `tools/ship/merge`
+`GH_REPO` or a URL from inside a private repo. A loop variable that the line sets twice, and a
+loop over `*`, `{1..3}` or `$(ls)`, count as unknown and block. The backstops are the pre-push denylist scan (commits), `tools/ship/merge`
 (the live title and body of a PR) and `just denylist`. Issue text, comments and release notes have no backstop.
 
 ## notion-guard
