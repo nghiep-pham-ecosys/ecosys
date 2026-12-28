@@ -100,7 +100,7 @@ GIT_VALUE_OPTIONS = {
     "notes": ("mCc", ("--message", "--reedit-message", "--reuse-message", "--ref")),
     "merge": ("msX", ("--cleanup", "--strategy", "--strategy-option", "--message", "--into-name")),
 }
-# gh: short letters; the long names are the same for every subcommand, except `--comment` of `pr review`.
+# gh 2.103.3: short letters; the long names are the same for every subcommand, except `--comment` of `pr review`.
 GH_VALUE_LETTERS = {
     ("pr", "create"): "aBbHlmprTtR", ("pr", "edit"): "BbmtR", ("pr", "comment"): "bR", ("pr", "review"): "bR",
     ("pr", "close"): "cR", ("pr", "reopen"): "cR", ("pr", "revert"): "btR",
@@ -108,12 +108,16 @@ GH_VALUE_LETTERS = {
     ("issue", "close"): "crR", ("issue", "reopen"): "cR",
     ("release", "create"): "ntR", ("release", "edit"): "ntR",
     ("label", "create"): "cdR", ("label", "edit"): "cdnR",
+    ("discussion", "create"): "bcltR", ("discussion", "edit"): "bctR", ("discussion", "comment"): "bR",
 }
 GH_VALUE_LONGS = (
     "--assignee", "--base", "--body", "--head", "--label", "--milestone", "--project", "--recover", "--reviewer",
     "--template", "--title", "--comment", "--reason", "--add-assignee", "--add-label", "--add-project",
     "--add-reviewer", "--remove-assignee", "--remove-label", "--remove-project", "--remove-reviewer", "--notes",
-    "--notes-start-tag", "--discussion-category", "--tag", "--target", "--color", "--description", "--name")
+    "--notes-start-tag", "--discussion-category", "--tag", "--target", "--color", "--description", "--name",
+    "--attach", "--blocked-by", "--blocking", "--parent", "--type", "--duplicate-of", "--category",
+    "--add-blocked-by", "--add-blocking", "--add-sub-issue", "--remove-blocked-by", "--remove-blocking",
+    "--remove-sub-issue")
 STDIN_RE = re.compile(r"^(?:-|/dev/stdin|/dev/fd/\d+|/proc/(?:self|thread-self|\d+)/fd/\d+)$")
 MAX_TEXT_FILE = 5 * 1024 * 1024
 # A line with one of these runs commands conditionally, repeatedly or later.

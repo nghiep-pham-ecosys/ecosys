@@ -516,25 +516,30 @@ class PublicSafeGuardTest(unittest.TestCase):
 
     # ------------------------------------------------------------ the option tables
 
-    # (command, its options whose value is text): the installed gh 2.x and git.
+    # (command, its options whose value is text): gh 2.103.3 (its `--help`) and git.
     GH_OPTIONS = {
         "pr create": "-a -B -b -H -l -m -p -r -T -t --assignee --base --body --head --label --milestone --project "
-                     "--recover --reviewer --template --title",
+                     "--recover --reviewer --template --title --attach",
         "pr new": "-b -t --body --title",
         "pr edit 3": "-B -b -m -t --add-assignee --add-label --add-project --add-reviewer --base --body --milestone "
-                     "--remove-assignee --remove-label --remove-project --remove-reviewer --title",
-        "pr comment 3": "-b --body", "pr review 3 -c": "-b --body", "pr close 3": "-c --comment",
+                     "--remove-assignee --remove-label --remove-project --remove-reviewer --title --attach",
+        "pr comment 3": "-b --body --attach", "pr review 3 -c": "-b --body", "pr close 3": "-c --comment",
         "pr reopen 3": "-c --comment", "pr revert 3": "-b -t --body --title",
         "issue create": "-a -b -l -m -p -T -t --assignee --body --label --milestone --project --recover --template "
-                        "--title",
+                        "--title --attach --blocked-by --blocking --parent --type",
         "issue new": "-b -t --body --title",
         "issue edit 3": "-b -m -t --add-assignee --add-label --add-project --body --milestone --remove-assignee "
-                        "--remove-label --remove-project --title",
-        "issue comment 3": "-b --body", "issue close 3": "-c -r --comment --reason", "issue reopen 3": "-c --comment",
+                        "--remove-label --remove-project --title --attach --parent --type --add-blocked-by "
+                        "--add-blocking --add-sub-issue --remove-blocked-by --remove-blocking --remove-sub-issue",
+        "issue comment 3": "-b --body --attach",
+        "issue close 3": "-c -r --comment --reason --duplicate-of", "issue reopen 3": "-c --comment",
         "release create v1": "-n -t --discussion-category --notes --notes-start-tag --target --title",
         "release new v1": "-n -t --notes --title",
         "release edit v1": "-n -t --discussion-category --notes --tag --target --title",
         "label create x": "-c -d --color --description", "label edit x": "-c -d -n --color --description --name",
+        "discussion create": "-b -c -l -t --body --category --label --title",
+        "discussion edit 3": "-b -c -t --body --category --title --add-label --remove-label",
+        "discussion comment 3": "-b --body",
     }
     GIT_OPTIONS = {
         "commit": "-m -C -c -t --author --date --message --reedit-message --reuse-message --fixup --squash --trailer "
@@ -559,15 +564,13 @@ class PublicSafeGuardTest(unittest.TestCase):
         subs = [s for s in self.GH_OPTIONS if not s.startswith("label") and "close" not in s and "reopen" not in s]
         self.assert_in_process(
             [f"gh {sub} -R example-org/ecosys {opt} {path}" for sub in subs for opt in ("-F", "--body-file")]
-            + [f"gh pr review 3 -R example-org/ecosys --comment -F {path}",
-               f"gh discussion comment 3 -R example-org/ecosys --body-file {path}"]
+            + [f"gh pr review 3 -R example-org/ecosys --comment -F {path}"]
             + [f"git {sub} {opt}{path}" for sub in ("commit", "commit-tree HEAD:", "tag v1", "notes add", "merge x")
                for opt in ("-F ", "-F", "--file=", "--fil ")]
             + [f"git tag v1 --fi {path}"], blocked=True)
 
     def test_block_inline_term_in_every_subcommand(self):
-        subs = [*self.GH_OPTIONS, "discussion create", "discussion edit 3", "discussion comment 3"]
-        self.assert_in_process([f"gh {sub} -R example-org/ecosys -x '{TERM}'" for sub in subs], blocked=True)
+        self.assert_in_process([f"gh {sub} -R example-org/ecosys -x '{TERM}'" for sub in self.GH_OPTIONS], blocked=True)
 
     def assert_in_process(self, commands, blocked):
         """Many commands against check_bash itself, without a new process for each."""

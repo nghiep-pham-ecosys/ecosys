@@ -222,7 +222,7 @@ blocks the line (split it). Text the hook cannot see gets through: `cp` or `mv` 
 an editor message or template (`git commit -t`), text from a substitution (`--body "$(cat file)"`, also inside a
 here-document) or from a variable set outside the line (`echo "$X"`), a term built by the shell (`"Ac""me"`), files written by a program the hook does not model
 (`python3 -c`, so a body file that such a program rewrites on the same line is judged by its old content alone), a term that is
-split over two lines, gh commands outside the list (`gh gist`, `gh repo edit`), and a public repo named only by
+split over two lines, gh commands outside the list (`gh gist`, `gh repo edit`), a file sent with `gh ... --attach`, and a public repo named only by
 `GH_REPO` or a URL from inside a private repo. A loop variable that the line sets twice, and a
 loop over `*`, `{1..3}` or `$(ls)`, count as unknown and block. The backstops are the pre-push denylist scan (commits), `tools/ship/merge`
 (the live title and body of a PR) and `just denylist`. Issue text, comments and release notes have no backstop.
