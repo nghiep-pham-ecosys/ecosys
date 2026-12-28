@@ -54,7 +54,7 @@
         { "type": "command", "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/handover-guard.py" } ] },
       { "matcher": "Bash|mcp__plugin_github_github__.*", "hooks": [
         { "type": "command", "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/claude-link-guard.py" } ] },
-      { "matcher": "mcp__claude_ai_Gmail__.*|mcp__gmail__.*", "hooks": [
+      { "matcher": "mcp__claude_ai_Gmail__.*|mcp__gmail__.*|mcp__claude_ai_Linear__.*|mcp__claude_ai_Atlassian__.*|mcp__linear__.*|mcp__atlassian__.*|mcp__plugin_.*_linear__.*|mcp__plugin_.*_atlassian__.*", "hooks": [
         { "type": "command", "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/mail-guard.py" } ] },
       { "matcher": "mcp__notion-ecosys__.*|mcp__claude_ai_Notion__.*", "hooks": [
         { "type": "command", "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/notion-guard.py" } ] },

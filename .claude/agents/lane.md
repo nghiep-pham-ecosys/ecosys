@@ -10,7 +10,7 @@ You are a lane. The brief (spec Appendix C) is your task: do only that task.
 
 ## Rules
 
-- Work only in the worktree the brief names. Read `CONTEXT.md` and the target repo's `CLAUDE.md` first.
+- Work only in the worktree the brief names (hook `ship-guard`). Read `CONTEXT.md` and the target repo's `CLAUDE.md` first.
 - Absolute paths in every tool call. Never `cd`; use `git -C <worktree>` and `env -C <worktree>`.
 - Commit locally with the brief's subject and body (`<type>: ...`, `Refs <repo>#<n>`). Never push, merge, open PRs,
   run workflows or write to GitHub, Notion, mail or any other outside service (hook `ship-guard`).

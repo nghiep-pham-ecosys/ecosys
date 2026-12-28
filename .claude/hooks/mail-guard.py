@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""mail-guard: PreToolUse hook for the Gmail MCP tools.
+"""mail-guard: PreToolUse hook for the Gmail and the day-job tracker MCP tools.
 
-Rule (machine notes, Nghiep 2026-12-15): personal mail never goes through the
+Gmail rule (machine notes, Nghiep 2026-12-15): personal mail never goes through the
 Team-seat CLI; mail work stays in the Pro session in Claude Desktop, and
 sending a message needs Nghiep (ADR 0003, P8).
 
@@ -21,6 +21,16 @@ Gmail connector for its work (drafts, and sends after Nghiep's yes), so:
 
 Reading tools pass silently. Bad input blocks; an internal error allows the
 call with a note on stderr.
+
+Tracker rule (CLAUDE.md "Overrides", ecosys#238): the day-job trackers, the
+Linear and Atlassian servers under every prefix of TRACKER_RE, are read-only
+in this workspace, for the main session and lanes. A tool passes only when its
+exact name is in the read list of its product. Every other name is blocked: a
+write tool, a tool that does not exist yet, a name in other letter case. The
+lists hold names and no verb pattern, so a new tool stays blocked until someone
+reads what it does and adds it. `authenticate` and `complete_authentication`
+pass with a note, as for Gmail. This part fails closed: an internal error, or a
+payload without a readable tool name, blocks. A block never shows tool input.
 """
 
 from __future__ import annotations
@@ -45,12 +55,54 @@ READ_RE = re.compile(r"^(get|list|search|read|fetch|count)_", re.IGNORECASE)
 CONNECTOR_NOTE = ("Gmail write tool: allowed only in the Pro Desktop session with Nghiep's approval; never from the "
                   "Team-seat CLI")
 
+# <server>__<tool> of a tracker: the claude.ai connector, a server of that name, or a plugin's server.
+TRACKER_RE = re.compile(r"mcp__(?:claude_ai_|plugin_.+?_)?(linear|atlassian)__(.*)", re.IGNORECASE | re.DOTALL)
+READ_TOOLS = {
+    "linear": frozenset({
+        "AggregateProjects", "CheckTriageResponsibility", "DescribeEntityTypes", "ExtractImages", "GetCurrentUser",
+        "GetProjectUpdateDraft", "GetPullRequestCheckLogs", "GetPullRequestDiff", "GetPullRequestFile",
+        "GetRiskAssessment", "ListAutomationRepositories", "ListAutomations", "ListCodingSessions", "ListCycles",
+        "ListDocumentTemplates", "ListDocuments", "ListEligibleTeamsForSkillSharing", "ListInboxNotifications",
+        "ListInitiativeLabels", "ListIssueLabels", "ListIssueTemplates", "ListIssueViews", "ListIssues",
+        "ListProjectLabels", "ListProjectTemplates", "ListProjectUpdates", "ListProjectViews", "ListProjects",
+        "ListPullRequests", "ListReviewCriteria", "ListTeamMembers", "ListTeamResources", "ListTeams",
+        "ListUserSkills", "ListUsers", "ListWorkspaceResources", "QueryIssueActivity", "QueryProjectActivity",
+        "ReadCodingSessionTrace", "ReadFile", "ReadSkillGuide", "RetrieveEntities", "SearchDocumentation",
+        "SearchEntities", "ViewImage"}),
+    "atlassian": frozenset({
+        "atlassianUserInfo", "discover", "executeRead", "getAccessibleAtlassianResources", "getCollaborators",
+        "getConfluenceContent", "getGraphContext", "getGraphObject", "getJiraIssue", "getLoomObjectsContent",
+        "getPeopleInfo", "getWorkActivity", "getWorkPortfolio", "listJiraIssueComments", "search",
+        "searchConfluence", "searchJiraIssuesUsingJql"}),
+}
+TRACKER_HOW = ("the day-job trackers are read-only in this workspace (CLAUDE.md, Overrides): report in the chat only; "
+               "a write to a tracker happens in the day-job workspace")
+
+
+def check_tracker(payload):
+    """(block reason or None, notes) for a call that is no Gmail call; any doubt about a tracker call blocks."""
+    try:
+        tool = payload.get("tool_name")
+        if not isinstance(tool, str) or not tool:
+            return f"the call has no readable tool name, so it could be a tracker write; {TRACKER_HOW}", []
+        match = TRACKER_RE.fullmatch(tool)
+        if match is None:
+            return None, []
+        product, short = match.group(1).lower(), match.group(2)
+        if short in AUTH_TOOLS:
+            return None, [f"{tool}: connecting a day-job tracker needs Nghiep's approval; {TRACKER_HOW}"]
+        if short in READ_TOOLS[product]:
+            return None, []
+        return f"{tool} is not on the read list of the tracker; {TRACKER_HOW}", []
+    except Exception as exc:  # noqa: BLE001 - fail closed; the message of exc could hold tool input
+        return f"guard error ({type(exc).__name__}) on a tracker call, blocked to be safe; {TRACKER_HOW}", []
+
 
 def check(payload):
     tool = payload.get("tool_name") or ""
-    prefix = next((p for p in PREFIXES if tool.startswith(p)), None)
-    if prefix is None:
-        return None, []
+    if not (isinstance(tool, str) and tool.startswith(PREFIXES)):
+        return check_tracker(payload)
+    prefix = next(p for p in PREFIXES if tool.startswith(p))
     short = tool[len(prefix):]
     if prefix == CONNECTOR:
         if short in AUTH_TOOLS:

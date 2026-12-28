@@ -168,7 +168,7 @@ class ShipGuardRedirectTest(HookCase):
                     "[[ a > b ]] && git status", "(( 3 > 2 )) && git status", "diff <(git log) <(git status)",
                     "cat <<< 'git push' > f", "cat <<'E' > f.md\ngit push\nE", "git diff 12>f", "exec 3>&1",
                     "{ git status; } >f 2>&1", "just ci &>f; tail f", "git log --format='%h > %s'"):
-            for key in ("sub-bash", "main-bash"):
+            for key in ("sub-wt-bash", "main-bash"):  # a lane may write `f` only in its worktree
                 with self.subTest(cmd=cmd, key=key):
                     self.assertAllowed(key, command=cmd)
 

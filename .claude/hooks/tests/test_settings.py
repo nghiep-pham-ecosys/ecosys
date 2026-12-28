@@ -56,10 +56,17 @@ class SettingsTest(unittest.TestCase):
         self.assertEqual(self.hook_matchers("clock-guard.py"), ["Write|Edit|MultiEdit|Bash"])
         self.assertEqual(self.hook_matchers("handover-guard.py"), ["Write|Edit|MultiEdit|NotebookEdit"])
         self.assertEqual(self.hook_matchers("claude-link-guard.py"), ["Bash|mcp__plugin_github_github__.*"])
-        self.assertEqual(self.hook_matchers("mail-guard.py"), ["mcp__claude_ai_Gmail__.*|mcp__gmail__.*"])
-        import re
-        for tool in ("mcp__claude_ai_Gmail__send_email", "mcp__gmail__send_message"):
-            self.assertTrue(re.fullmatch(self.hook_matchers("mail-guard.py")[0], tool), tool)
+        # mail-guard sees every tool of the Gmail and the tracker servers: the matcher names servers, never
+        # tools, so a tool that does not exist yet reaches the hook, which blocks what it does not know.
+        (matcher,) = self.hook_matchers("mail-guard.py")
+        prefixes = ("mcp__claude_ai_Gmail__", "mcp__gmail__", "mcp__claude_ai_Linear__", "mcp__claude_ai_Atlassian__",
+                    "mcp__linear__", "mcp__atlassian__", "mcp__plugin_acme_linear__", "mcp__plugin_acme_atlassian__")
+        for prefix in prefixes:
+            for short in ("send_email", "ListIssues", "getJiraIssue", "SomeNewTool", "authenticate"):
+                self.assertTrue(re.fullmatch(matcher, prefix + short), prefix + short)
+        self.assertEqual(len(matcher.split("|")), len(prefixes))
+        for tool in ("mcp__notion-ecosys__notion-search", "mcp__plugin_github_github__issue_write", "Bash"):
+            self.assertFalse(re.search(matcher, tool), tool)
         # notion-guard sees every tool of both Notion prefixes; the hook skips read tools and checks the rest,
         # so a new write tool is covered without a settings change.
         self.assertEqual(self.hook_matchers("notion-guard.py"), ["mcp__notion-ecosys__.*|mcp__claude_ai_Notion__.*"])

@@ -138,7 +138,7 @@ class ShipGuardLaneTest(HookCase):
             "python3 -m unittest tools/ship/tests/test_merge.py",
         ):
             with self.subTest(cmd=cmd):
-                self.assertAllowed("sub-bash", command=cmd)
+                self.assertAllowed("sub-wt-bash", command=cmd)
 
     # --- the stack merge tool is blocked for lanes in every form the merge tool is
     def test_block_lane_running_stack_merge_tool(self):
@@ -193,7 +193,7 @@ class ShipGuardLaneTest(HookCase):
             "python3 -m unittest tools/ship/tests/test_stack_merge.py",
         ):
             with self.subTest(cmd=cmd):
-                self.assertAllowed("sub-bash", command=cmd)
+                self.assertAllowed("sub-wt-bash", command=cmd)
 
     def test_pass_main_running_stack_merge_tool(self):
         for cmd in ("tools/ship/stack-merge --repo acme/demo 41 42",
@@ -271,7 +271,7 @@ class ShipGuardLaneTest(HookCase):
             "cat <<-\tEOF > docs/y.md\n\tgit push\n\tEOF",
         ):
             with self.subTest(cmd=cmd):
-                self.assertAllowed("sub-bash", command=cmd)
+                self.assertAllowed("sub-wt-bash", command=cmd)
 
     def test_block_heredoc_fed_to_shell(self):
         for cmd in (

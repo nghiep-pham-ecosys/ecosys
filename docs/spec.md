@@ -391,7 +391,7 @@ Each skill: `SKILL.md` ≤ ~150 lines, a description that names its triggers and
 
 | Hook | Rule |
 |---|---|
-| `ship-guard` (PreToolUse Bash) | commands run from inside `.tmp-session/wt/` (lanes): block `git push`, `git reset --hard`, `git clean -f`, `--no-verify`, `gh pr create/merge`, `gh workflow run`, write API calls. For everyone: block raw `gh pr merge` outside `tools/ship/merge`. |
+| `ship-guard` (PreToolUse Bash) | commands run from inside `.tmp-session/wt/` (lanes): block `git push`, `git reset --hard`, `git clean -f`, `--no-verify`, `gh pr create/merge`, `gh workflow run`, write API calls. For everyone: block raw `gh pr merge` outside `tools/ship/merge`. Subagents (also Write/Edit/MultiEdit/NotebookEdit): block writes in the main checkout and its child repos, outside `.tmp-session/wt/` and `.tmp-session/S<n>/`. |
 | `secret-path-guard` (PreToolUse Read/Edit/Write/Bash) | block `.env*`, `*.pem`, `*.key`, `*.sops.*` decryption, `~/.config/sops/**`, and the local denylist file |
 | `worktree-guard` | `git worktree add` only with an absolute path under `.tmp-session/wt/` |
 | `public-safe-guard` (PreToolUse Write/Edit/MultiEdit/NotebookEdit/Bash) | on files, commits, PR titles/bodies and issue text in **public** repos: block names in the local denylist (§10.2), also in a body, notes or message file of gh and git; block such a file that cannot be read |
@@ -399,12 +399,12 @@ Each skill: `SKILL.md` ≤ ~150 lines, a description that names its triggers and
 | `shell-guard` (PreToolUse Bash/Write) | block a merge tool call whose verdict or exit status is lost, a main-session `cd` into `.tmp-session/wt/`, git/gh against the org while `GH_TOKEN` is set, zsh word-split slips, `pgrep -f`/`pkill -f`, nested `flock`, background watchers without `timeout`, scratch files named after a standard module, `rm -r` of `.tmp-session` or a scratchpad |
 | `clock-guard` (PreToolUse Write/Edit/MultiEdit/Bash) | block a done-line time in the day's list later than the clock |
 | `claude-link-guard` (PreToolUse Bash, GitHub MCP tools) | block claude.ai links in commits, PR, issue and release text of **public** repos |
-| `mail-guard` (PreToolUse Gmail MCP tools) | block write tools of Google's Gmail MCP server; warn on write tools and connecting of the claude.ai Gmail connector (allowed only in the Pro Desktop session with Nghiep's approval) |
+| `mail-guard` (PreToolUse Gmail and day-job tracker MCP tools) | block write tools of Google's Gmail MCP server; warn on write tools and connecting of the claude.ai Gmail connector (allowed only in the Pro Desktop session with Nghiep's approval); block every Linear and Atlassian tool that is not on a list of exact read names |
 | `notion-guard` (PreToolUse Notion MCP tools, project server and claude.ai connector) | block a local-denylist term, a pay figure or a claude.ai link in the new text of any Notion tool that is not a read; the message names the category, never the text |
 | `lane-brief-guard` (PreToolUse Agent\|Task) | on a lane brief (`Task:`, `Worktree:` and a no-push `Ending:` line): block a Test command that is certainly missing in the target repo (just recipe, package.json script, no justfile, a `--justfile` form that fails the root check), a missing Test line, and a `feat`/`fix` brief without a `Checked:` line; warn on a command no README or CI holds |
 | `session-start-check` (SessionStart) | warn when a session starts inside a worktree |
 
-Each hook has tests built from real payload fixtures or synthetic workspaces (block cases and near-miss pass cases), run in `ecosys` CI. The working-rule hooks (shell, clock, link, mail, lane brief) fail open on an internal error; details in `.claude/hooks/README.md`.
+Each hook has tests built from real payload fixtures or synthetic workspaces (block cases and near-miss pass cases), run in `ecosys` CI. The working-rule hooks (shell, clock, link, mail, lane brief) fail open on an internal error, except the tracker part of `mail-guard`; details in `.claude/hooks/README.md`.
 
 `.claude/settings.json` (root):
 

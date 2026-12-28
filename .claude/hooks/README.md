@@ -4,7 +4,8 @@ PreToolUse hooks from spec §9.7. Each reads one JSON payload on stdin, exits 2 
 on stderr to block, and exits 0 to allow. The five guards in the first rows fail closed on bad input
 or a crash (workspace-boundary-guard fails open on a crash). The working-rule hooks below them
 (see [Working-rule hooks](#working-rule-hooks)) block bad input but fail open on a crash, with a note
-on stderr, because they guard habits from the lesson log, not secrets.
+on stderr, because they guard habits from the lesson log, not secrets. One part differs: the tracker rule of
+mail-guard fails closed.
 
 These hooks are **guardrails against agent mistakes, not a sandbox**. They read the command
 text before the shell runs it; they never run it. See [Limits](#limits) for what that cannot
@@ -12,7 +13,7 @@ see and which controls catch it instead.
 
 | Hook | Tools | Blocks |
 |---|---|---|
-| `ship-guard.py` | Bash, Write, Edit, MultiEdit, NotebookEdit | lanes: push in every form, `reset --hard`, `clean -f`, skipped hooks, git aliases, includes and injected git config, writes to git config and hooks, the merge tool, gh writes, computed command names and git subcommands, `xargs git/gh/sops/age`, unreadable text piped into a shell; everyone: `gh pr merge`, REST and GraphQL merges, `gh alias set/import`, writes to the gh config, computed gh subcommands, computed command names that could be git/gh/sops/age |
+| `ship-guard.py` | Bash, Write, Edit, MultiEdit, NotebookEdit | subagents: writes in the main checkout and its child repos (see [Lane writes](#lane-writes)); lanes: push in every form, `reset --hard`, `clean -f`, skipped hooks, git aliases, includes and injected git config, writes to git config and hooks, the merge tool, gh writes, computed command names and git subcommands, `xargs git/gh/sops/age`, unreadable text piped into a shell; everyone: `gh pr merge`, REST and GraphQL merges, `gh alias set/import`, writes to the gh config, computed gh subcommands, computed command names that could be git/gh/sops/age |
 | `worktree-guard.py` | Bash | `git worktree add/move` outside `.tmp-session/wt/` (also through a symlink, a same-line alias or `$PWD`) |
 | `secret-path-guard.py` | file tools, Bash | `.env*` (not `.env.example` or `*.sops.*`), `*.pem`/`*.key` and globs that can match them, `~/.config/sops/`, the local denylist, recursive readers started above those two folders, decryption (also behind a computed command name or in a command-valued environment variable), `xargs cat` of secret names |
 | `public-safe-guard.py` | Write, Edit, MultiEdit, NotebookEdit, Bash | a term from the local denylist going into a public repo, also from the body, notes or message file of a gh or git command; such a file that the hook cannot read (see [public-safe-guard](#public-safe-guard)) |
@@ -21,14 +22,15 @@ see and which controls catch it instead.
 | `clock-guard.py` | Write, Edit, MultiEdit, Bash | a done-line time (`✅ hh:mm` or `✅ hh:mx`) in the day's list or a weekly review, or today's `Finished...:` time in a review, later than the clock |
 | `handover-guard.py` | Write, Edit, MultiEdit, NotebookEdit | a handover file beside the day's list: `handover*.md`/`handoff*.md` in the workspace's `.tmp-session/` (not `wt/`, `review/`, `archive/`), `handover.md`/`handoff.md` at the workspace root (points at `.tmp-session/VIEC-HOM-NAY.md`) |
 | `claude-link-guard.py` | Bash, GitHub MCP tools | a claude.ai link in a commit, PR, issue or release text of a public repo |
-| `mail-guard.py` | Gmail MCP tools | write tools of Google's Gmail MCP server; warns (never blocks) on write tools and connecting of the claude.ai Gmail connector |
+| `mail-guard.py` | Gmail, Linear and Atlassian MCP tools | write tools of Google's Gmail MCP server; warns (never blocks) on write tools and connecting of the claude.ai Gmail connector; every tool of the day-job trackers (Linear, Atlassian) that is not on the list of exact read names |
 | `notion-guard.py` | Notion MCP tools (project server and claude.ai connector) | a local-denylist term, a pay figure or a claude.ai link in the new text of any Notion tool that is not a read; a create or move under an id that `private/ops/notion.yaml` does not list; a new inbox CC line that is neither a start nor an end line (see [notion-guard](#notion-guard)) |
 | `lane-brief-guard.py` | Agent, Task | a lane brief (`Task:`, `Worktree:` and a no-push `Ending:` line) whose Test command is certainly missing in the target repo or that has no Test line, or a `feat`/`fix` brief without a `Checked:` line; warns on a command no README or CI holds (see [lane-brief-guard](#lane-brief-guard)) |
 | `session-start-check.py` | SessionStart | never blocks; warns when a session starts inside a worktree, names each standing daily job without a numbered daily-start step or without one owner that matches the `just morning` skip table, warns when the study book or the listening list does not cover the next days, names each scheduled GitHub workflow without a row in `private/ops/automations.md`, and warns when the auto-memory index is over 6 KB |
 | `context-watch.py` | UserPromptSubmit | never blocks; warns once per 50k-token step when the main thread's last reply used 400k context tokens or more (input + cache write + cache read; `CONTEXT_WATCH_TOKENS` sets the threshold), with `/compact` or a new session as the fix (see [context-watch](#clock-guard-handover-guard-claude-link-guard-mail-guard-session-start-check-context-watch-session-title)) |
 | `session-title.py` | UserPromptSubmit | never blocks; names an untitled session `DD/MM/YYYY_S<n>` (`_pro` on Claude Desktop) from the header of the day's list when its date is today; at "bắt đầu ngày làm việc" with an old or missing list it adds one context line with today's `S<n>` and the seat's first step (see [session-title](#clock-guard-handover-guard-claude-link-guard-mail-guard-session-start-check-context-watch-session-title)) |
 
-Shared parsing lives in `_guardlib.py`. Tests: `python3 -m unittest discover -s tests -p 'test_*.py'`.
+Shared parsing lives in `_guardlib.py`, the folders and paths of a command in `_folders.py` (public-safe-guard and
+ship-guard). Tests: `python3 -m unittest discover -s tests -p 'test_*.py'`.
 
 ## How the parser reads a command
 
@@ -171,6 +173,37 @@ Shared parsing lives in `_guardlib.py`. Tests: `python3 -m unittest discover -s 
   (`cat`, `sed -n`, `ruff`, `mypy`, `shellcheck`, `python3 -m py_compile`, ...).
 - **git clone in lanes**: `-c`/`--config` values follow the lane config rules, and
   `--template`, `-u` and `--upload-pack` are blocked, also after `gh repo clone ... --`.
+
+## Lane writes
+
+ship-guard blocks a write of a subagent (payload with `agent_id`) in the main checkout, the child repos under `meta/`,
+`private/` and `projects/` included (ecosys#238; `_lanewrites.py`). The main session is not affected, also not with its
+shell in a worktree. Reads stay open.
+
+- **Open places.** `.tmp-session/wt/<worktree>/`, the session's scratch `.tmp-session/S<n>/` (lane briefs name it for
+  temporary files and drafts, `skills/core/references/issue-and-brief.md`), and every place outside the workspace that
+  the other guards allow: `/tmp`, the session scratchpad, `~/.cache`. The rest of `.tmp-session/` is closed: the day's
+  list, `review/`, `briefs/`, and a loose file in `wt/`.
+- **What counts as a write.** `file_path`/`notebook_path` of the file tools; in Bash the redirects and the programs of
+  `_guardlib.write_targets`: `tee`, `touch`, `truncate`, `rm`, `unlink`, `shred`, `chmod`, `chown`, `cp`, `mv` (the
+  source too), `install`, `ln`, `rsync`, `sed -i`, `perl -i`, `dd of=`. Words that are no files are left out: the mode of
+  `chmod`, the script of `sed`, option values, an rsync `host:path`.
+- **Real path.** A link in a worktree that points into the main checkout counts as the main checkout, also a link made
+  with `ln -s` on the line. `rm`, `unlink` and the source of `mv` change the link itself, so `rm <worktree>/link` passes.
+- **Folder.** A relative word is judged in the folder its command runs in: the payload cwd, moved by `cd`, `( )` and
+  `env -C`. A `cd` to a folder that exists, or that a `mkdir` on the line makes, counts as done; after a `cd` that may not
+  have run (a missing folder, an `if`, a pipe) the old folder counts too.
+- **A target the hook cannot work out.** One that starts with a value from outside the line (`$TMPDIR/x`,
+  `$(mktemp -d)/x`, `while read f`), or that is relative to such a folder, passes: it is nearly always scratch, and the
+  rule guards against a slip. A literal folder in front (`<main>/docs/$NAME.md`) decides. `S=/tmp/x; ... > $S/out.log`
+  is worked out. A replay of the 13,681 subagent calls of 2026-12-18 to 28 blocked 280: 275 in `review/` and a
+  backup folder of `.tmp-session/`, and 4 real slips in the main checkout or loose in `.tmp-session/`. The last one names a
+  scratch folder that is gone since.
+
+Limits: git commands that change the main checkout (`git -C <main> checkout -- .`, `apply`, `commit`, `stash`), `mkdir`,
+`find -delete` and `-exec rm {}`, `tar -C`, `unzip -d`, `curl -o`, `patch`, and files that a program writes (`python3 x.py`,
+`just`, a formatter) are not seen. Another lane's worktree is open: no payload field names the worktree of a lane.
+Tests: `tests/test_lane_writes.py`.
 
 ## public-safe-guard
 
@@ -414,6 +447,14 @@ from the main clone.
   Desktop session (both can run in WSL with these settings, and `CLAUDE_CODE_ENTRYPOINT` is `cli` in a
   Desktop-started CLI too), and the Pro session loads these hooks and uses the connector for drafts and, after
   Nghiep's yes, sends. So the Team-seat rule stays a warning, not a block. Reads pass silently.
+  **Day-job trackers** (ecosys#238): the Linear and Atlassian servers (`mcp__claude_ai_Linear__*`, `mcp__linear__*`,
+  `mcp__plugin_<x>_linear__*`, and the same for `Atlassian`) are read-only for the main session and lanes. A tool passes
+  only when its exact name is in `READ_TOOLS`; a write, a new name and a name in other letter case block. To allow a
+  new read tool, read what it does and add its name there and in the test. `authenticate` and `complete_authentication`
+  pass with a note. This part fails closed, also on a payload without a tool name; the settings hook entry itself is
+  not (a hook that cannot start does not block). Limits: the hook trusts the server that `executeRead` runs only
+  reads; a tracker server under another name (`linear-server`, `jira`) and a tracker API call from Bash are not covered.
+  Tests: `tests/test_tracker_guard.py`.
 - **session-start-check** (SessionStart, `startup|resume`): a session whose folder is inside `.tmp-session/wt/<lane>`
   or `.claude/worktrees/<name>` gets a note to start at the workspace root. It never blocks. It also prints one
   warning line for each standing daily job in the workspace automations file (`private/ops/automations.md`) that has
