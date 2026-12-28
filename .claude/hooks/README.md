@@ -15,7 +15,7 @@ see and which controls catch it instead.
 | `ship-guard.py` | Bash, Write, Edit, MultiEdit, NotebookEdit | lanes: push in every form, `reset --hard`, `clean -f`, skipped hooks, git aliases, includes and injected git config, writes to git config and hooks, the merge tool, gh writes, computed command names and git subcommands, `xargs git/gh/sops/age`, unreadable text piped into a shell; everyone: `gh pr merge`, REST and GraphQL merges, `gh alias set/import`, writes to the gh config, computed gh subcommands, computed command names that could be git/gh/sops/age |
 | `worktree-guard.py` | Bash | `git worktree add/move` outside `.tmp-session/wt/` (also through a symlink, a same-line alias or `$PWD`) |
 | `secret-path-guard.py` | file tools, Bash | `.env*` (not `.env.example` or `*.sops.*`), `*.pem`/`*.key` and globs that can match them, `~/.config/sops/`, the local denylist, recursive readers started above those two folders, decryption (also behind a computed command name or in a command-valued environment variable), `xargs cat` of secret names |
-| `public-safe-guard.py` | Write, Edit, MultiEdit, NotebookEdit, Bash | a term from the local denylist going into a public repo (see [public-safe-guard](#public-safe-guard)) |
+| `public-safe-guard.py` | Write, Edit, MultiEdit, NotebookEdit, Bash | a term from the local denylist going into a public repo, also from the body, notes or message file of a gh or git command; such a file that the hook cannot read (see [public-safe-guard](#public-safe-guard)) |
 | `workspace-boundary-guard.py` | file tools, Bash | paths in another project folder under `~/projects` (also through a symlink or a glob), and wide searches that would reach them (see [workspace-boundary-guard](#workspace-boundary-guard)) |
 | `shell-guard.py` | Bash, Write | a merge tool call whose VERDICT line or exit status is lost; a main-session `cd` that leaves the shell in a lane worktree; raw git and gh against the org while `GH_TOKEN` is set (the workspace tools drop it themselves); zsh word-split slips; `pgrep -f`/`pkill -f`; nested `flock`; background watchers without `timeout`; a jobs-check report cut by `head`, `tail` or `grep`; a raw `gh workflow run youtube-upload`; scratch files named after a standard module; `rm -r` of `.tmp-session` or a scratchpad (see [shell-guard](#shell-guard)) |
 | `clock-guard.py` | Write, Edit, MultiEdit, Bash | a done-line time (`✅ hh:mm` or `✅ hh:mx`) in the day's list or a weekly review, or today's `Finished...:` time in a review, later than the clock |
@@ -186,25 +186,46 @@ everyone, main session and lanes.
   folders outside the workspace) are not checked.
 - **File tools.** Write `content`, Edit `new_string`, MultiEdit `edits[].new_string`, NotebookEdit `new_source`, and
   the file name. Text that only leaves a file (`old_string`) is not checked.
-- **Bash.** Only when the command text holds a term. The command is blocked when it also writes a file in a public
+- **Bash.** When the command text holds a term, the command is blocked when it also writes a file in a public
   repo (the write targets ship-guard reads: redirects, `tee`, `cp/mv/install/ln/rsync`, `sed -i`, `dd of=`; `rm` and
-  `chmod` add no text), runs `git commit`, `commit-tree`, `tag`, `notes` or `merge` in a public repo (`git -C` and a
-  literal `cd` are followed), or sends text to a public repo with gh (`pr`/`issue` create, edit, comment, review,
-  close; `release`/`label` create, edit; a write `gh api repos/<owner>/<repo>/...`; any GraphQL mutation).
+  `chmod` add no text), runs `git commit`, `commit-tree`, `tag`, `notes` or `merge` in a public repo, or sends text
+  to a public repo with gh (`pr`/`issue` create, new, edit, comment, review, close, reopen, revert; `release`/`label`
+  create, edit; `discussion` create, edit, comment; a write `gh api repos/<owner>/<repo>/...`; any GraphQL mutation).
+- **Folder and repo of a command** (ecosys#239). After `cd <folder> &&` only the new folder counts, because the next
+  command runs only when the `cd` worked. After `;`, `||`, `&`, a new line, a closed `( )`, a `cd` in a pipe or behind
+  `!`, the old folders stay candidates, and one public candidate blocks. `env -C` and `git -C` replace the folder.
+  Variables set on the line and loop words are filled in. A folder or a repo name (`-R org/$r`, `gh api repos/$X`) that
+  the hook cannot work out counts as public; `{owner}/{repo}` is the repo of the folder. Names ignore case.
+- **Text files** (ecosys#239). When such a git or gh command for a public repo takes its text from a file, the hook
+  reads the file and blocks a term in it: git `-F`/`--file` (also `-aF x`, `-Fx`, `--fil x`), gh `--body-file`,
+  `--notes-file` and `-F`, gh api `--input` and `-F key=@file`, and `-`/`/dev/stdin` with `< file`. A variable
+  or a loop word may stand anywhere in the path (`/tmp/c$n.md`): every file of the loop is read. A file the hook cannot read blocks too, with or without a term: missing, a folder, over
+  5 MB or with null bytes, a path from a variable the line does not set, `$(mktemp)`, `<(...)`, stdin from a program, or
+  a file the same line writes with a program (`cp`, `python3 gen.py >`). A here-document, `echo` or `printf` on the
+  line passes: its text is in the command. The old content of a file that the line rewrites counts too, unless a
+  `echo`/`printf`/`cat <<` with `>` (not `>>`) surely replaces it before the command runs: its own statement, or joined
+  to it by `&&` alone. An option value that starts with a dash (`-c '- Fixed'`, `-b '-F x'`) is text; the options with
+  a value are listed per subcommand in the hook. The fix is always the same: write the file in an earlier command and give
+  its full path. The message names the file, never its text.
 - **Variable write targets** (ecosys#195). A target that starts with an expansion is resolved when its value is on the
   line: a variable assigned earlier on the same line (`S=/x; cat > $S/a.md`), each word of a loop variable, `$HOME`,
   `$CLAUDE_PROJECT_DIR`, `$PWD`, `$(pwd)` and `$(git rev-parse --show-toplevel)`. Any other leading expansion
   (`$TMPDIR`, a variable from the environment, `$(mktemp)`) can be any absolute path, so the target passes instead of
   being guessed as relative to the cwd. A target with a literal folder (`docs/$NAME.md`) is still checked.
 - **Open on a missing list, closed on a missing manifest.** A missing, unreadable or empty denylist allows the call
-  with a one-line notice on stderr (CI runners have no denylist). A missing or unreadable `repos.yaml` makes every
+  with a one-line notice on stderr (CI runners have no denylist), and no text file is read. The pre-push scan and the
+  merge tool are closed in that case: they refuse a public repo. A missing or unreadable `repos.yaml` makes every
   repo count as public.
 
 Limits: the whole command text is matched, so a term anywhere on a line that also commits or writes in a public repo
 blocks the line (split it). Text the hook cannot see gets through: `cp` or `mv` of a file whose content holds a term,
-`git commit -F file` or an editor message, `gh ... --body-file`, a term built by the shell (`"Ac""me"`), files
-written by a program the hook does not model (`python3 -c`). The pre-push denylist scan and `just denylist` are the
-backstops for those.
+an editor message or template (`git commit -t`), text from a substitution (`--body "$(cat file)"`, also inside a
+here-document) or from a variable set outside the line (`echo "$X"`), a term built by the shell (`"Ac""me"`), files written by a program the hook does not model
+(`python3 -c`, so a body file that such a program rewrites on the same line is judged by its old content alone), a term that is
+split over two lines, gh commands outside the list (`gh gist`, `gh repo edit`), a file sent with `gh ... --attach`, and a public repo named only by
+`GH_REPO` or a URL from inside a private repo. A loop variable that the line sets twice, and a
+loop over `*`, `{1..3}` or `$(ls)`, count as unknown and block. The backstops are the pre-push denylist scan (commits), `tools/ship/merge`
+(the live title and body of a PR) and `just denylist`. Issue text, comments and release notes have no backstop.
 
 ## notion-guard
 

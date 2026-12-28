@@ -459,6 +459,20 @@ What keeps names and links out of public repos.
   tools/ws/tests/test_prepush_audit.py PrePushTests test_refuses_a_denylist_hit_without_printing_the_term),
   ecosys#147; test lab-to-prod tests/test_validate.py test_real_public_list_holds_only_hashes
 
+### A gate that skips when its input is missing is an open gate
+- Why: the pre-push scan passed a public push when the denylist or gitleaks was missing, no tool read a PR body that
+  came from a file, and four documents promised a CI check that did not exist → each skip was written so that CI works
+  in a clone without the list, and the gate reused it.
+- How: let the check that runs everywhere skip, and let the gate before a public step refuse. In documents, name the
+  file that does the check.
+- Seen: ecosys#239, 2026-12-28
+- Guard: hook tools/ws/hooks/pre-push (refuses a public push without a usable denylist or gitleaks; test
+  tools/ws/tests/test_prepush_audit.py PrePushTests test_public_push_stops_without_a_usable_denylist,
+  test_public_push_stops_without_gitleaks); tool tools/ship/merge (refuses a public PR whose live title or body holds
+  a term, or without a usable denylist; test tools/ship/tests/test_merge.py test_public_pr_body_with_a_term_is_refused,
+  test_public_pr_is_refused_without_a_usable_denylist); hook .claude/hooks/public-safe-guard.py (reads body, notes and
+  message files; test .claude/hooks/tests/test_public_safe_guard.py test_block_text_file_with_a_term), ecosys#239
+
 ### Commit with the GitHub noreply address in every workspace repo
 - Why: a privacy review found the personal e-mail as author on a PR commit → identity came from the global git
   config; squash merges hide it on `main`, but PR commits stay readable on GitHub.

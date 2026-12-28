@@ -57,6 +57,10 @@ class GitSandbox(unittest.TestCase):
         os.environ.pop("CI", None)
         # Shims point at the checkout under test (in a lane worktree the default would be the main worktree).
         os.environ["WS_HOOK_ROOT"] = str(WS_DIR.parents[1])
+        # Never the real local denylist: a synthetic one for every tool a test runs.
+        self.denylist = self.tmp / "denylist.txt"
+        self.denylist.write_text("# synthetic\nacme-hidden-term\n")
+        os.environ["WS_DENYLIST"] = str(self.denylist)
         self.remotes = self.tmp / "remotes"
         self.remotes.mkdir()
         self.root = self.tmp / "ws"

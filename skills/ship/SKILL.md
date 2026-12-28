@@ -51,7 +51,8 @@ Read the lessons for "Shipping and CI" and "Verify and Done" before merging (`le
     before running the merge tool. A routine PR into a public repo gets the line from the orchestrator after it reads
     the diff.
 - Public repo: before pushing, re-read the diff, title and body for names, salaries, contact details and claude.ai
-  links (spec §10.2). The pre-push denylist scan is the guard; reading is the habit.
+  links (spec §10.2). The pre-push denylist scan (commits) and the merge tool (PR title and body)
+  are the guards; reading is the habit.
 
 ```
 docs: add org setup runbook
@@ -94,6 +95,9 @@ Only through `tools/ship/merge` (raw `gh pr merge` is denied in settings and blo
 - in a public repo, refuses a claude.ai link in the PR title or body, and in a commit message when the repo builds
   the squash message from the commits (`squash_merge_commit_message` is `COMMIT_MESSAGES`); with `PR_BODY` it only
   prints a note. Fix a title or body with `gh pr edit`; a commit needs a reword and a force-push, which Nghiep names;
+- in a public repo, refuses a title or body with a term from the local denylist, read live from GitHub on both reads,
+  and refuses every public PR when the denylist is missing, empty or unreadable. It names the title or the body's line
+  numbers, never the term;
 - reads the checks twice, about 20 s apart, so a run that starts late is not missed;
 - merges with `--squash --match-head-commit <sha>`, so a push that lands during the check is never merged unchecked.
 

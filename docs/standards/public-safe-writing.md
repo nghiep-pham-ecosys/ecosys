@@ -29,15 +29,18 @@ Examples in tests and docs use synthetic data only (`example.com`, `Example Co`,
 A public file must not list the names it is meant to block. Lesson from lab-to-prod PR #1: a banned-terms file in plaintext published every term it was meant to hide.
 
 - Keep the terms in the local denylist `~/.config/nghiep-pham-ecosys/denylist.txt` and in `private/ops/boundaries.md`.
-- Public CI checks only hashes of the terms and generic patterns (e-mail, phone, salary-like amounts).
+- Public CI does not check for the terms. It runs gitleaks; only `lab-to-prod` also checks its posts against a list of hashes. The denylist checks below run on this machine.
 - Tests of the checker use synthetic terms.
 
-## Checks before a push
+## Checks before a push and a merge
 
 1. `gitleaks` on the pushed commits (the shared pre-push hook) and on the whole history (CI).
-2. Denylist scan of the pushed commits and their messages (the shared pre-push hook `tools/ws/hooks/pre-push`, installed by `just ws-sync`). The hook `public-safe-guard` already blocks a denylisted term that an agent writes into a file, commit, PR or issue of a public repo.
+2. Denylist scan of the pushed commits and their messages (the shared pre-push hook `tools/ws/hooks/pre-push`, installed by `just ws-sync`). The hook `public-safe-guard` already blocks a denylisted term that an agent writes into a file, commit, PR or issue of a public repo, also from a body, notes or message file. It blocks such a file that it cannot read.
+   - No usable denylist (missing, empty, unreadable) or no gitleaks → the push to a public repo is refused. Nghiep restores the denylist; an agent never writes or reads it. `~/.local/bin/mise install` brings gitleaks back. `just ws-status` shows a missing denylist.
 3. Read the diff once with the question "would this be fine on a stranger's screen?".
-4. A PR that touches `profile` text, posts or project READMEs gets a reviewer-privacy pass.
+4. `tools/ship/merge` reads the live title and body of a public PR twice and refuses a denylisted term. The refusal names the title or the line numbers of the body, never the term. Fix it with `gh pr edit`; GitHub keeps the old text in the edit history of the PR, so tell Nghiep.
+5. Text of issues, comments and release notes has no second check after the hook: read it before it is sent.
+6. A PR that touches `profile` text, posts or project READMEs gets a reviewer-privacy pass.
 
 ## When something slips
 

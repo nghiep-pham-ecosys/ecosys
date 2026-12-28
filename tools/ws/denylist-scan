@@ -18,7 +18,9 @@ its commit message. Hits are printed as "<short sha>:path:line" and
 
 Exit code: 0 clean or skipped, 1 hits found, 2 usage or git error.
 When the denylist file is missing: silent exit 0 in CI (CI=true), a warning
-and exit 0 elsewhere.
+and exit 0 elsewhere, so `just ci` works in a clone without the list. The
+gates that must not pass without it check it themselves: the pre-push scan
+(_prepush.py) and tools/ship/merge.
 """
 
 from __future__ import annotations
@@ -30,18 +32,12 @@ import subprocess
 import sys
 from pathlib import Path
 
-DEFAULT_DENYLIST = Path.home() / ".config" / "nghiep-pham-ecosys" / "denylist.txt"
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from _denylist import DEFAULT_DENYLIST, hit_lines, load_terms  # noqa: E402
+
 BINARY_SNIFF = 8192
 MAX_BYTES = 20 * 1024 * 1024
-
-
-def load_terms(path: Path) -> list[str]:
-    terms = []
-    for raw in path.read_text(encoding="utf-8", errors="replace").splitlines():
-        term = raw.strip()
-        if term and not term.startswith("#"):
-            terms.append(term.casefold())
-    return terms
 
 
 def in_ci() -> bool:
@@ -121,10 +117,7 @@ def scan(paths: list[str], terms: list[str], reader) -> list[str]:
         if data is None or b"\0" in data[:BINARY_SNIFF]:
             continue
         text = data.decode("utf-8", errors="replace")
-        for lineno, line in enumerate(text.splitlines(), start=1):
-            folded = line.casefold()
-            if any(t in folded for t in terms):
-                hits.append(f"{shown}:{lineno}")
+        hits += [f"{shown}:{lineno}" for lineno in hit_lines(text, terms)]
     return hits
 
 

@@ -25,11 +25,14 @@ shims point at the tools of the checkout that installs them.
 - On each push, for the commits the push adds to the remote (`tools/ws/hooks/pre-push`, logic in `_prepush.py`):
   1. every author and committer e-mail is a GitHub noreply address (or `noreply@github.com`). The address is not
      printed;
-  2. gitleaks on the pushed range. When gitleaks is not installed or does not run, the scan is skipped with an install
-     hint (`~/.local/bin/mise install` in the root) and the other checks still run;
+  2. gitleaks on the pushed range. When gitleaks is not installed or does not run, a public repo refuses the push; a
+     private repo skips the scan with an install hint (`~/.local/bin/mise install` in the root) and the other checks
+     still run;
   3. public repos only: `denylist-scan --rev <sha>` on the files each commit changed, read at that commit, and on its
      message. A term added and removed inside the push is still caught. The scanner reads the denylist itself and
-     prints `sha:path:line` only.
+     prints `sha:path:line` only. A missing, empty or unreadable denylist refuses the push, also with `CI=true`
+     (ecosys#239). `denylist-scan` run by hand or by `just ci` still skips without the list, so a clone without it can
+     run the checks. `WS_DENYLIST` names another file (tests).
 - Any failure refuses the push. A missing shared scan (the root moved) refuses too: run `just ws-sync`.
 - Commits already on any remote-tracking ref are not checked again (they were checked when first pushed).
 - Allowed e-mails: `<id>+<login>@users.noreply.github.com`, `noreply@github.com` (commits made on github.com) and
@@ -39,6 +42,8 @@ shims point at the tools of the checkout that installs them.
   `.githooks/` once the repo adds one (`ws-status` shows the hook as stale until `ws-sync` runs).
 - Undo in one repo: `git -C <repo> config core.hooksPath .githooks` if the repo has a tracked `.githooks/`, otherwise
   `git -C <repo> config --unset core.hooksPath`; then delete `<git common dir>/ws-hooks/`. `ws-sync` installs it again.
+- `ws-status` prints a `denylist:` line under the table when the local denylist is missing, empty or unreadable and the
+  manifest has a public repo.
 - `ws-status` notes `no pre-push hook` or `pre-push hook stale` (the visibility, the root or the chain changed).
 
 ## Stale branches and worktrees
@@ -95,7 +100,7 @@ old run. Check their `main` with the local step in skill `ship` §4.
 Failures (exit 1): a repo missing, dirty, off its default branch, without commits or origin, upstream gone; CI
 workflows without a job for each of the repo's `required_checks` (default `ci-result` and `pr-title`; `ops` and `vault`
 list only `ci-result`, whose job also checks the PR title); `user.email` not a GitHub noreply
-address; the shared pre-push hook missing or stale; GitHub Actions disabled for the repo (`gh api
+address; the shared pre-push hook missing or stale; no usable local denylist (see above); GitHub Actions disabled for the repo (`gh api
 repos/<org>/<repo>/actions/permissions`).
 
 Warnings (exit 0): last fetch more than 24 h ago, no CI workflow at all, the Actions check skipped (`--no-gh` or no

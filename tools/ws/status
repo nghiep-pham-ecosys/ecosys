@@ -11,7 +11,8 @@ overlay rows "private-manifest". The NOTE column also flags: detached, not <defa
 upstream gone (the branch tracks a remote branch that no longer exists), no pre-push hook / pre-push hook stale
 (the shared hook ws-sync installs), merged and gone local branches, and leftover worktrees under .tmp-session/wt/ or
 .claude/worktrees/. Those branches and worktrees are listed under the table; `just ws-clean` removes the merged,
-clean ones.
+clean ones. A line "denylist: ..." says when the local denylist is missing, empty or unreadable while the manifest
+has a public repo: pushes and merges to public repos are then refused.
 
 --strict also audits each repo's setup: fetch age (warning past 24 h), a CI job for each of the repo's
 required_checks (default ci-result and pr-title) when the repo has workflows (no workflow is a warning),
@@ -23,8 +24,8 @@ branch (`success 3h (ci)`, `failure 2d (ci)`, `running 5m (ci)` while it is not 
 `?` when gh fails, `-` with --no-gh). One `gh run list -L 1` per repo, without GH_TOKEN and GITHUB_TOKEN.
 
 Exit code: 0 normally. With --strict, 1 on any failure: a repo missing, dirty, not on its default branch, without
-commits, without origin, with its upstream gone, or failing the setup audit. Warnings do not fail. 2 on a bad
-manifest.
+commits, without origin, with its upstream gone, or failing the setup audit; or no usable denylist (above).
+Warnings do not fail. 2 on a bad manifest.
 """
 
 from __future__ import annotations
@@ -36,7 +37,17 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import _auditlib as audit  # noqa: E402
+import _denylist  # noqa: E402
 import _wslib as ws  # noqa: E402
+
+
+def denylist_note(repos) -> str:
+    """What is wrong with the local denylist, or "" (also when no repo is public)."""
+    problem = _denylist.load().problem if any(r.visibility == "public" for r in repos) else ""
+    if not problem:
+        return ""
+    return (f"denylist: the local denylist is {problem}; pushes and merges to public repos are refused. "
+            f"{_denylist.RESTORE}")
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -70,10 +81,16 @@ def main(argv: list[str] | None = None) -> int:
     if details:
         print("\n" + details, flush=True)
 
+    note = denylist_note(manifest.repos)
+    if note:
+        print("\n" + note, flush=True)
+
     if not args.strict:
         return 0
-    failed = False
+    failed = bool(note)
     print("", file=sys.stderr)
+    if note:
+        print(f"strict: {note}", file=sys.stderr)
     for st in statuses:
         problems = list(st.problems)
         warnings: list[str] = []

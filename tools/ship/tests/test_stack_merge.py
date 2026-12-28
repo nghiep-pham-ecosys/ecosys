@@ -170,6 +170,12 @@ class CliTest(unittest.TestCase):
         with open(stub, "w") as f:
             f.write(FAKE_GH)
         os.chmod(stub, os.stat(stub).st_mode | stat.S_IXUSR)
+        denylist = os.path.join(self.dir, "denylist.txt")
+        with open(denylist, "w") as f:
+            f.write("# synthetic\nacme-hidden-term\n")
+        patch = mock.patch.dict(os.environ, {"WS_DENYLIST": denylist})
+        patch.start()
+        self.addCleanup(patch.stop)
 
     def tearDown(self):
         self.tmp.cleanup()

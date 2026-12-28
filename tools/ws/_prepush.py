@@ -6,11 +6,12 @@ For the commits each line would add to the remote, the scan runs:
 
 1. a noreply check: the author and committer e-mail of every pushed commit is a
    GitHub noreply address (or noreply@github.com / noreply@anthropic.com);
-2. gitleaks on the pushed range (skipped with an install hint when gitleaks is
-   not installed; the other checks still run);
+2. gitleaks on the pushed range. When gitleaks is not installed, a public repo
+   refuses the push and a private repo skips this scan with an install hint;
 3. the denylist scan (tools/ws/denylist-scan --rev) on the files each commit
    changed and on its message, for public repos only. The scanner reads the
-   denylist itself and prints locations, never the terms.
+   denylist itself and prints locations, never the terms. A missing, empty or
+   unreadable list refuses the push, whatever CI says.
 
 Any failure refuses the push (exit 1). Stdlib only: the hook may run under any
 python3 on PATH.
@@ -25,6 +26,8 @@ import subprocess
 import sys
 from dataclasses import dataclass
 from pathlib import Path
+
+import _denylist
 
 ZERO_SHA = re.compile(r"^0+$")
 # <id>+<login>@users.noreply.github.com (or the older <login>@...); bot logins carry [bot].
@@ -159,13 +162,14 @@ def run_gitleaks(ranges: list[list[str]], out=sys.stderr) -> bool | None:
 
 
 def run_denylist(commits: list[str], out=sys.stderr) -> int:
-    """Exit code of denylist-scan --rev over the commits (0 clean or skipped, 1 hits, 2 error)."""
+    """Exit code of denylist-scan --rev over the commits (0 clean, 1 hits, 2 error).
+
+    The scanner itself exits 0 without a list, so main() checks the list first.
+    """
     if not commits:
         return 0
     cmd = [sys.executable, str(SCANNER)]
-    denylist = os.environ.get("WS_DENYLIST")
-    if denylist:
-        cmd += ["--denylist", denylist]
+    cmd += ["--denylist", str(_denylist.local_path())]
     for sha in commits:
         cmd += ["--rev", sha]
     proc = subprocess.run(cmd, capture_output=True, text=True)
@@ -180,7 +184,8 @@ def main(argv: list[str], stdin_text: str, out=sys.stderr) -> int:
 
     parser = argparse.ArgumentParser(prog="pre-push", description="Shared pre-push scan of the workspace repos.")
     parser.add_argument("--visibility", choices=("public", "private"), default="public",
-                        help="private skips the denylist scan (default: public)")
+                        help="private skips the denylist scan and only warns without gitleaks "
+                             "(default: public)")
     parser.add_argument("remote", nargs="?", default="origin")
     parser.add_argument("url", nargs="?", default="")
     args = parser.parse_args(argv)
@@ -204,15 +209,25 @@ def main(argv: list[str], stdin_text: str, out=sys.stderr) -> int:
         failures.append("e-mail")
 
     leaks = run_gitleaks(ranges, out=out)
-    if leaks is None:
+    if leaks is None and args.visibility == "public":
+        print(f"pre-push: gitleaks not found, and a public repo is never pushed without the secret scan. "
+              f"To push, {GITLEAKS_HINT}.", file=out)
+        failures.append("gitleaks missing")
+    elif leaks is None:
         print(f"pre-push: gitleaks not found; secret scan skipped. To {GITLEAKS_HINT}.", file=out)
     elif not leaks:
         failures.append("gitleaks")
 
     if args.visibility == "public":
-        code = run_denylist(commits, out=out)
-        if code != 0:
-            failures.append("denylist" if code == 1 else "denylist scan error")
+        problem = _denylist.load().problem
+        if problem:
+            print(f"pre-push: the local denylist is {problem}, and a public repo is never pushed without "
+                  f"the denylist scan. {_denylist.RESTORE}.", file=out)
+            failures.append(f"denylist {problem}")
+        else:
+            code = run_denylist(commits, out=out)
+            if code != 0:
+                failures.append("denylist" if code == 1 else "denylist scan error")
     if failures:
         print(f"pre-push: push refused ({', '.join(failures)}) for {len(commits)} commit(s)", file=out)
         return 1

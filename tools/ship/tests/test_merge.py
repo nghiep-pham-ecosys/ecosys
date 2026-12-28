@@ -23,6 +23,10 @@ sys.path.insert(0, SHIP)
 
 import _provenance as prov  # noqa: E402
 import _shiplib as lib  # noqa: E402
+import _denylist  # noqa: E402  (tools/ws, on sys.path through _provenance)
+
+TERM = "acme-hidden-term"  # synthetic
+LISTED = _denylist.Denylist(terms=(TERM, "globex widgets"))
 
 REPO = "acme/demo"
 SHA = "a" * 40
@@ -124,6 +128,7 @@ class MergeTest(unittest.TestCase):
         out = io.StringIO()
         kw.setdefault("repo", REPO)
         kw.setdefault("visibility", lambda repo: prov.Visibility(prov.PUBLIC, "public in a test"))
+        kw.setdefault("denylist", lambda: LISTED)
         code = lib.merge(7, runner=gh, sleep=sleeps.append, out=out, **kw)
         return code, gh, sleeps, out.getvalue()
 
@@ -421,6 +426,7 @@ class GuardTest(unittest.TestCase):
         out = io.StringIO()
         kw.setdefault("repo", REPO)
         kw.setdefault("visibility", lambda repo: prov.Visibility(prov.PUBLIC, "public in a test"))
+        kw.setdefault("denylist", lambda: LISTED)
         kw.setdefault("required_lookup", lambda repo: prov.RequiredChecks(None, "no required_checks in a test"))
         code = lib.merge(7, runner=gh, sleep=clock.sleep, clock=clock, out=out, **kw)
         return code, gh, clock, out.getvalue()
@@ -669,6 +675,7 @@ class GuardTest(unittest.TestCase):
         clock = FakeClock()
         code = lib.merge(7, repo=REPO, runner=gh, sleep=clock.sleep, clock=clock, out=probe,
                          wait=True, poll_seconds=30,
+                         denylist=lambda: LISTED,
                          visibility=lambda repo: prov.Visibility(prov.PUBLIC, "public in a test"),
                          required_lookup=lambda repo: prov.RequiredChecks(None, "none in a test"))
         text = probe.getvalue()
@@ -708,6 +715,58 @@ class GuardTest(unittest.TestCase):
                 code, _, _, text = self.go([pr(body=f"Provenance: own work\n{bare}")])
                 self.assertEqual(code, lib.EXIT_REFUSED, text)
                 self.assertIn("PR body holds a claude.ai link", text)
+
+    # --- denylisted terms (ecosys#239) ------------------------------------
+
+    def refused_for_a_term(self, views, place, secret_text="", **kw):
+        code, gh, clock, text = self.go(views, **kw)
+        self.assertEqual(code, lib.EXIT_REFUSED, text)
+        self.assertIn(f"PR {place} holds a term from the local denylist", text)
+        self.assertNotIn(TERM, text.lower())
+        if secret_text:
+            self.assertNotIn(secret_text, text)
+        self.assertEqual(gh.merge_calls, [])
+        return clock
+
+    def test_public_pr_title_with_a_term_is_refused(self):
+        self.refused_for_a_term([pr(title=f"docs: about {TERM.upper()} plans")], "title", "plans")
+
+    def test_public_pr_body_with_a_term_is_refused(self):
+        body = f"What and why.\r\n\r\nProvenance: own work\r\n\r\nWe met {TERM} again.\r\n{TERM}"
+        self.refused_for_a_term([pr(body=body)], "body (line 5, 6)", "We met")
+
+    def test_term_in_the_provenance_line_is_not_quoted(self):
+        # check_body quotes a bad provenance value, which would print the term.
+        self.refused_for_a_term([pr(body=f"Provenance: notes of {TERM} staff")], "body (line 1)", "staff")
+
+    def test_term_added_before_the_second_read_is_refused(self):
+        self.refused_for_a_term([pr(), pr(title=f"docs: {TERM}")], "title")
+        self.refused_for_a_term([pr(), pr(body=f"Provenance: own work\n{TERM}")], "body (line 2)")
+
+    def test_term_is_not_waited_on(self):
+        busy = green() + [run("slow", status="QUEUED")]
+        clock = self.refused_for_a_term([pr(statusCheckRollup=busy, title=TERM)], "title", wait=True)
+        self.assertEqual(clock.sleeps, [])
+
+    def test_normal_text_near_a_term_merges(self):
+        body = "Provenance: own work\nacme hidden terms, a globex widget, Example Co and the denylist."
+        code, _, _, text = self.go([pr(title="fix: acme-hidden list", body=body)])
+        self.assertEqual(code, lib.EXIT_OK, text)
+
+    def test_private_repo_needs_no_denylist_and_allows_a_term(self):
+        def unread():
+            raise AssertionError("a private repo must not read the denylist")
+
+        code, _, _, text = self.go([pr(body=TERM)], visibility=self.private, denylist=unread)
+        self.assertEqual(code, lib.EXIT_OK, text)
+
+    def test_public_pr_is_refused_without_a_usable_denylist(self):
+        for problem in ("missing", "empty", "unreadable"):
+            with self.subTest(problem=problem):
+                code, gh, _, text = self.go([pr()], denylist=lambda: _denylist.Denylist(problem=problem))
+                self.assertEqual(code, lib.EXIT_REFUSED, text)
+                self.assertIn(f"VERDICT: REFUSED acme/demo#7: the local denylist is {problem}", text)
+                self.assertEqual(gh.merge_calls, [])
 
     def test_private_repo_allows_a_link(self):
         code, _, _, text = self.go([pr(body=f"Notes {LINK}")], visibility=self.private)
@@ -844,6 +903,12 @@ class CliTest(unittest.TestCase):
         with open(stub, "w") as f:
             f.write(STUB)
         os.chmod(stub, os.stat(stub).st_mode | stat.S_IXUSR)
+        self.denylist = os.path.join(self.dir, "denylist.txt")
+        with open(self.denylist, "w") as f:
+            f.write(f"# synthetic\n{TERM}\n")
+        patch = mock.patch.dict(os.environ, {"WS_DENYLIST": self.denylist})
+        patch.start()
+        self.addCleanup(patch.stop)
 
     def tearDown(self):
         self.tmp.cleanup()
@@ -941,6 +1006,20 @@ class CliTest(unittest.TestCase):
         self.assertEqual(proc.returncode, 1, proc.stdout + proc.stderr)
         self.assertIn("PR body holds a claude.ai link", proc.stdout)
         self.assertFalse([c for c in calls if c[:2] == ["pr", "merge"]])
+
+    def test_cli_refuses_public_pr_with_a_denylisted_term(self):
+        proc, calls = self.cli(pr(body=f"Provenance: own work\nabout {TERM}"))
+        self.assertEqual(proc.returncode, 1, proc.stdout + proc.stderr)
+        self.assertIn("PR body (line 2) holds a term from the local denylist", proc.stdout)
+        self.assertNotIn(TERM, proc.stdout + proc.stderr)
+        self.assertFalse([c for c in calls if c[:2] == ["pr", "merge"]])
+
+    def test_cli_refuses_public_pr_without_a_denylist_file(self):
+        os.unlink(self.denylist)
+        proc, calls = self.cli(pr(), env_extra={"CI": "true"})
+        self.assertEqual(proc.returncode, 1, proc.stdout + proc.stderr)
+        self.assertIn("the local denylist is missing", proc.stdout)
+        self.assertEqual(calls, [])
 
     def test_cli_wait_merges_a_green_pr(self):
         proc, calls = self.cli(pr(), "--wait", "--timeout", "5", "--poll-seconds", "1")
