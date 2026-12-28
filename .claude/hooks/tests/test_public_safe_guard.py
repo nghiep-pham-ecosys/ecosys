@@ -300,6 +300,121 @@ class PublicSafeGuardTest(unittest.TestCase):
             with self.subTest(target=target):
                 self.blocked("main-bash", command=f"echo '{TERM}' > {target}")
 
+    # ------------------------------------------------------------ text files of git and gh (ecosys#239)
+
+    def text_file(self, name, text, folder=None):
+        path = os.path.join(folder or self.tmp, name)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write(text)
+        self.addCleanup(lambda: os.path.exists(path) and os.unlink(path))
+        return path
+
+    def text_commands(self, path):
+        gh = "-R example-org/ecosys"
+        return [
+            f"gh pr create {gh} --title x --body-file {path}",
+            f"gh pr create {gh} --title x --body-file={path}",
+            f"gh pr create {gh} --title x -F {path}",
+            f"gh pr create {gh} --title x -dF {path}",
+            f"gh pr edit 3 {gh} -F{path}",
+            f"gh pr comment 3 {gh} --body-file '{path}'",
+            f"gh pr review 3 {gh} -cF {path}",
+            f"gh issue create {gh} --title x --body-file {path}",
+            f"gh issue comment 3 {gh} -F {path}",
+            f"gh release create v1 {gh} --notes-file {path}",
+            f"gh release edit v1 {gh} -F {path}",
+            f"gh api repos/example-org/ecosys/issues/3/comments -F body=@{path}",
+            f"gh api repos/example-org/ecosys/issues/3/comments --field=body=@{path}",
+            f"gh api -X POST repos/example-org/ecosys/issues --input {path}",
+            f"gh api graphql -F query=@{path}",
+            f"gh pr create {gh} --title x --body-file - < {path}",
+            f"gh pr create {gh} --title x --body-file /dev/stdin < {path}",
+            f"env -u GH_TOKEN gh pr create {gh} --title x --body-file {path}",
+            f"B={path}; gh pr create {gh} --title x --body-file \"$B\"",
+            f"git commit -F {path}",
+            f"git commit -aF {path}",
+            f"git commit --file={path}",
+            f"git commit --fil {path}",
+            f"git -C {self.lane} commit -q -F {path}",
+            f"env -C {self.root} git commit -F {path}",
+            f"git tag -a v1 -F {path}",
+        ]
+
+    def test_block_text_file_with_a_term(self):
+        path = self.text_file("body.md", f"# Notes\n\nWe met {TERM.upper()} today.\n")
+        for command in self.text_commands(path):
+            with self.subTest(command=command):
+                err = self.blocked("main-bash", command=command)
+                self.assertIn("holds a term from the local denylist", err)
+                self.assertNotIn("We met", err)
+
+    def test_pass_text_file_without_a_term(self):
+        path = self.text_file("body.md", f"# Notes\n\n{NEAR_MISS}, Example Co and AcmeWidgets.\n\nRefs demo#7\n")
+        for command in self.text_commands(path):
+            with self.subTest(command=command):
+                self.allowed("main-bash", command=command)
+
+    def test_pass_text_file_with_a_term_to_a_private_repo(self):
+        path = self.text_file("body.md", TERM)
+        for command in (f"gh pr create -R example-org/ops --title x --body-file {path}",
+                        f"git -C private/ops commit -F {path}",
+                        f"git -C {self.ops_lane} commit -F {path}",
+                        "git -C private/ops commit -F /nowhere/msg.txt"):
+            with self.subTest(command=command):
+                self.allowed("main-bash", command=command)
+
+    def test_block_text_file_the_hook_cannot_read(self):
+        binary = os.path.join(self.tmp, "body.bin")
+        with open(binary, "wb") as fh:
+            fh.write(b"a\0b")
+        self.addCleanup(os.unlink, binary)
+        clean = self.text_file("clean.md", "fine\n")
+        gh = "gh pr create -R example-org/ecosys --title x --body-file"
+        for command in (f"{gh} {self.tmp}/absent.md", f"{gh} {self.tmp}", f"{gh} {binary}",
+                        f'{gh} "$SOMEWHERE/body.md"', f"{gh} $(mktemp)", f"{gh} <(cat {clean})",
+                        f"cat {clean} | {gh} -", f"{gh} -", f"python3 gen.py > {clean}; {gh} {clean}",
+                        f"cp other.md {clean} && {gh} {clean}", "git commit -F absent.txt"):
+            with self.subTest(command=command):
+                err = self.blocked("main-bash", command=command)
+                self.assertIn("earlier command", err)
+
+    def test_masks_a_term_in_the_name_of_the_text_file(self):
+        path = self.text_file("ok.md", "fine\n", folder=os.path.join(self.tmp, "x"))
+        os.rename(path, os.path.join(self.tmp, "x", "real.md"))
+        os.symlink(os.path.join(self.tmp, "x", "absent"), path)
+        self.blocked("main-bash", command=f"git commit -F {path}")  # a dangling link cannot be read
+        self.blocked("main-bash", command="git commit -F globex-internal.md")
+
+    def test_pass_text_that_stands_on_the_line(self):
+        new = os.path.join(self.tmp, "new.md")
+        gh = "gh pr create -R example-org/ecosys --title x --body-file"
+        for command in (f"cat > {new} <<'EOF'\nfine\nEOF\n{gh} {new}", f"echo fine > {new} && {gh} {new}",
+                        f"printf 'a\\nb' | tee {new}; {gh} {new}", f"{gh} - <<'EOF'\nfine\nEOF",
+                        f"echo fine | {gh} -", f"{gh} - <<< fine", "git commit -F - <<'EOF'\nfix: x\nEOF"):
+            with self.subTest(command=command):
+                self.allowed("main-bash", command=command)
+        self.blocked("main-bash", command=f"cat > {new} <<'EOF'\n{TERM}\nEOF\n{gh} {new}")
+
+    def test_pass_option_values_that_look_like_a_file_option(self):
+        for command in ('git commit -m "-F is an option"', 'git commit -am "-F x"', "git commit -SABCDEF12 -m x",
+                        'git commit --message "--file x"', 'git commit -m x -- -F', "git commit --fixup HEAD",
+                        'gh pr create -R example-org/ecosys --title "-F x" --body "--body-file y"',
+                        "gh pr create -R example-org/ecosys -a someone -l F -t x -b y",
+                        "gh api repos/example-org/ecosys/issues -f body=@someone -F number=3",
+                        "gh pr list -R example-org/ecosys", "git log -F --grep x", "grep -F x README.md"):
+            with self.subTest(command=command):
+                self.allowed("main-bash", command=command)
+
+    def test_escaped_term_in_a_json_body_file(self):
+        body = json.dumps({"body": TERM}).replace("A", "\\u0041")
+        path = self.text_file("body.json", body)
+        self.blocked("main-bash", command=f"gh api repos/example-org/ecosys/issues --input {path}")
+
+    def test_missing_denylist_reads_no_text_file(self):
+        self.allowed("main-bash", denylist=os.path.join(self.tmp, "absent.txt"),
+                     command="git commit -F /nowhere/msg.txt")
+
 
 if __name__ == "__main__":
     unittest.main()

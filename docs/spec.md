@@ -394,7 +394,7 @@ Each skill: `SKILL.md` ≤ ~150 lines, a description that names its triggers and
 | `ship-guard` (PreToolUse Bash) | commands run from inside `.tmp-session/wt/` (lanes): block `git push`, `git reset --hard`, `git clean -f`, `--no-verify`, `gh pr create/merge`, `gh workflow run`, write API calls. For everyone: block raw `gh pr merge` outside `tools/ship/merge`. |
 | `secret-path-guard` (PreToolUse Read/Edit/Write/Bash) | block `.env*`, `*.pem`, `*.key`, `*.sops.*` decryption, `~/.config/sops/**`, and the local denylist file |
 | `worktree-guard` | `git worktree add` only with an absolute path under `.tmp-session/wt/` |
-| `public-safe-guard` (PreToolUse Write/Edit/MultiEdit/NotebookEdit/Bash) | on files, commits, PR titles/bodies and issue text in **public** repos: block names in the local denylist (§10.2) |
+| `public-safe-guard` (PreToolUse Write/Edit/MultiEdit/NotebookEdit/Bash) | on files, commits, PR titles/bodies and issue text in **public** repos: block names in the local denylist (§10.2), also in a body, notes or message file of gh and git; block such a file that cannot be read |
 | `workspace-boundary-guard` (PreToolUse Read/Grep/Glob/Edit/Write/MultiEdit/NotebookEdit/Bash) | block paths in another project folder under `~/projects` (outside the workspace root) and searches started at `/`, `/home`, `~` or `~/projects` |
 | `shell-guard` (PreToolUse Bash/Write) | block a merge tool call whose verdict or exit status is lost, a main-session `cd` into `.tmp-session/wt/`, git/gh against the org while `GH_TOKEN` is set, zsh word-split slips, `pgrep -f`/`pkill -f`, nested `flock`, background watchers without `timeout`, scratch files named after a standard module, `rm -r` of `.tmp-session` or a scratchpad |
 | `clock-guard` (PreToolUse Write/Edit/MultiEdit/Bash) | block a done-line time in the day's list later than the clock |
@@ -442,7 +442,7 @@ Child repos get a short `CLAUDE.md` that says what the repo is and imports nothi
 ### 10.2 Public-safe rule (MUST)
 
 - Public repos (`ecosys`, `.github`, `lab-to-prod`, public projects) contain no employer names from the job search, recruiter names, salaries, application outcomes, contact details, internal names from current or past clients, or claude.ai links.
-- **Enforcement:** a local denylist `~/.config/nghiep-pham-ecosys/denylist.txt` (never committed) feeds the pre-push hook and `public-safe-guard`. Public CI checks only **hashes** and generic patterns (e-mail, phone, salary-like amounts). Lesson from lab-to-prod PR #1: a public file that lists the names it is meant to hide defeats its purpose.
+- **Enforcement:** a local denylist `~/.config/nghiep-pham-ecosys/denylist.txt` (never committed) feeds the pre-push hook, `public-safe-guard` and `tools/ship/merge` (the live title and body of a public PR). A push or merge to a public repo is refused without a usable denylist; `ws-status` reports a missing one. Public CI does not check for the names: it runs gitleaks, and only `lab-to-prod` also checks its posts against a **hashed** list. Lesson from lab-to-prod PR #1: a public file that lists the names it is meant to hide defeats its purpose.
 - Before a repo goes from private to public: a full-history gitleaks scan plus a denylist scan, and an ADR note.
 
 ### 10.3 Day-job boundary (MUST)

@@ -60,9 +60,6 @@ class PrePushTests(GitSandbox):
         os.environ["GIT_COMMITTER_EMAIL"] = NOREPLY
         self.make_remote("alpha")
         self.clone = self.clone_into_ws("alpha")
-        self.denylist = self.tmp / "denylist.txt"
-        self.denylist.write_text(f"# synthetic\n{TERM}\n")
-        os.environ["WS_DENYLIST"] = str(self.denylist)
         self.gitleaks_log = self.tmp / "gitleaks.log"
         self.gitleaks = exe(self.tmp / "bin" / "gitleaks",
                             f'[ "$1" = version ] && exit 0; echo "$@" >> "{self.gitleaks_log}"; exit 0')
@@ -143,8 +140,44 @@ class PrePushTests(GitSandbox):
         self.assertEqual(proc.returncode, 0, proc.stderr)
         self.assertTrue(self.gitleaks_log.exists())
 
-    def test_missing_gitleaks_is_skipped_with_a_hint_and_other_checks_run(self):
+    def test_public_push_stops_without_a_usable_denylist(self):
         self.install()
+        self.commit("a.txt", "hello\n")
+        for problem, ci in (("missing", ""), ("missing", "true"), ("empty", ""), ("unreadable", "")):
+            with self.subTest(problem=problem, ci=ci):
+                if problem == "missing":
+                    self.denylist.unlink(missing_ok=True)
+                elif problem == "empty":
+                    self.denylist.write_text("# only a comment\n\n")
+                else:
+                    if os.geteuid() == 0:
+                        self.skipTest("root reads every file")
+                    self.denylist.chmod(0)
+                os.environ["CI"] = ci
+                proc = self.push()
+                self.assertNotEqual(proc.returncode, 0)
+                self.assertIn(f"the local denylist is {problem}", proc.stderr)
+                self.assertIn(f"push refused (denylist {problem})", proc.stderr)
+
+    def test_private_push_needs_no_denylist(self):
+        self.install("private")
+        self.denylist.unlink()
+        self.commit("a.txt", "hello\n")
+        proc = self.push()
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertNotIn("denylist", proc.stderr)
+
+    def test_public_push_stops_without_gitleaks(self):
+        self.install()
+        os.environ["WS_GITLEAKS"] = str(self.tmp / "absent")
+        self.commit("a.txt", "hello\n")
+        proc = self.push()
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertIn("push refused (gitleaks missing)", proc.stderr)
+        self.assertIn("mise install", proc.stderr)
+
+    def test_private_push_without_gitleaks_skips_with_a_hint_and_other_checks_run(self):
+        self.install("private")
         os.environ["WS_GITLEAKS"] = str(self.tmp / "absent")
         self.commit("a.txt", "hello\n")
         proc = self.push()
@@ -160,7 +193,7 @@ class PrePushTests(GitSandbox):
         exe(self.gitleaks, "echo 'No version is set for shim' >&2; exit 1")
         self.commit("a.txt", "hello\n")
         proc = self.push()
-        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertNotEqual(proc.returncode, 0)
         self.assertIn("gitleaks not found", proc.stderr)
 
     def test_gitleaks_finding_refuses(self):
@@ -563,6 +596,25 @@ class StatusHygieneTests(HygieneSandbox):
         proc = self.status_cli("--no-gh", "--strict")
         self.assertIn("user.email is not a GitHub noreply address", proc.stderr)
         self.assertNotIn("person@example.com", proc.stderr)
+
+    def test_reports_a_missing_or_empty_denylist(self):
+        self.workflow({"ci-result": None, "title": "pr-title"})
+        self.ready()
+        self.assertNotIn("denylist", self.status_cli("--no-gh").stdout)
+        self.denylist.write_text("# only a comment\n")
+        self.assertIn("denylist: the local denylist is empty", self.status_cli("--no-gh").stdout)
+        self.denylist.unlink()
+        proc = self.status_cli("--no-gh")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertIn("denylist: the local denylist is missing", proc.stdout)
+        proc = self.status_cli("--no-gh", "--strict")
+        self.assertEqual(proc.returncode, 1)
+        self.assertIn("strict: denylist: the local denylist is missing", proc.stderr)
+
+    def test_no_denylist_note_when_every_repo_is_private(self):
+        self.denylist.unlink()
+        r = ws.Repo("alpha", "projects/alpha", "private", "lab", "main")
+        self.assertNotIn("denylist", self.status_cli("--no-gh", repos=[r]).stdout)
 
     def test_strict_uses_required_checks_from_the_manifest(self):
         self.workflow({"validate": None})

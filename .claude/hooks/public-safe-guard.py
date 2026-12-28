@@ -17,6 +17,16 @@ into a public repo (repos.yaml visibility public):
     review, close; release and label create/edit; a write `gh api
     repos/<owner>/<repo>/...` call), or sends a GraphQL mutation.
 
+Text files (ecosys#239). When one of those git or gh commands goes to a
+public repo and takes its text from a file (git `-F`/`--file`; gh
+`--body-file`, `--notes-file`, `-F`; gh api `--input` and `-F key=@file`),
+the hook reads that file and blocks when it holds a term. A file that it
+cannot read blocks too, term or not: a missing file, a path it cannot work
+out, stdin (`-`) from a program, a file over 5 MB or with null bytes, or a
+file that the same line makes with a program whose output the hook cannot
+see. Text the line itself holds (a here-document, echo, printf) is part of
+the command text, which is checked anyway.
+
 Variable write targets (ecosys#195). A target whose folder starts with an
 expansion is resolved when the hook can see its value: a variable assigned
 earlier on the same line (`S=/x; cat > $S/a.md`), a loop variable (each
@@ -40,6 +50,7 @@ notice. A missing or unreadable repos.yaml makes every repo count as public.
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import subprocess
@@ -68,6 +79,16 @@ GH_TEXT_SUBS = {
 READ_METHODS = {"GET", "HEAD"}
 ENTRY_RE = re.compile(r"^\s*-\s*\{(.*)\}\s*(?:#.*)?$")
 REPO_ENDPOINT_RE = re.compile(r"^repos/[^/]+/([^/]+)(?:/|$)")
+# Options with a value, per command: a value such as `-b "-F x"` is text, not a file option.
+GIT_VALUE_LETTERS = {"commit": "mCct", "commit-tree": "mp", "tag": "mu", "notes": "mCc", "merge": "msX"}
+GH_VALUE_LETTERS = {
+    ("pr", "create"): "aBbHlmprtTR", ("pr", "edit"): "BbtmR", ("pr", "comment"): "bR", ("pr", "review"): "bR",
+    ("issue", "create"): "ablmptTR", ("issue", "edit"): "btmR", ("issue", "comment"): "bR",
+    ("release", "create"): "ntR", ("release", "edit"): "ntR",
+}
+TEXT_LONGS = {"--message", "--body", "--title", "--notes", "--comment", "--subject"}
+STDIN_RE = re.compile(r"^(?:-|/dev/stdin|/dev/fd/\d+|/proc/(?:self|thread-self|\d+)/fd/\d+)$")
+MAX_TEXT_FILE = 5 * 1024 * 1024
 UNKNOWN = "(repos.yaml unreadable, so every repo counts as public)"
 
 
@@ -275,8 +296,12 @@ def _gh_api_target(args, manifest):
         return None
     endpoint = g.normalize_endpoint(str(req["endpoint"] or ""))
     if endpoint == "graphql":
-        values = " ".join(str(f) for f in req["fields"]).lower()
-        return "GitHub (a GraphQL mutation)" if "mutation" in values else None
+        values = [str(f).partition("=")[2].lower() for f in req["fields"]]
+        if any("mutation" in v for v in values):
+            return "GitHub (a GraphQL mutation)"
+        # A query in a file may be a mutation: check_text_files reads the file.
+        from_file = req["input"] is not None or any(v.startswith("@") for v in values)
+        return "GitHub (GraphQL text from a file)" if from_file else None
     m = REPO_ENDPOINT_RE.match(endpoint)
     return public_by_name(m.group(1), manifest) if m else None
 
@@ -297,18 +322,186 @@ def _gh_target(core, gh, folders, manifest):
     return None
 
 
+# ---------------------------------------------------------------- text files of git and gh
+
+
+def file_values(args, value_letters, is_file_long) -> list:
+    """The values of -F (also `-aF x`, `-Fx`) and of the long file options."""
+    out = []
+    k = 0
+    while k < len(args):
+        word, tok = args[k], str(args[k])
+        following = args[k + 1] if k + 1 < len(args) else None
+        k += 1
+        if tok == "--":
+            break
+        if tok.startswith("--"):
+            name, eq, val = tok.partition("=")
+            if is_file_long(name):
+                out.append(g.sub_word(word, val) if eq else following)
+                k += 0 if eq else 1
+            elif name in TEXT_LONGS and not eq:
+                k += 1
+        elif tok.startswith("-"):
+            for i, ch in enumerate(tok[1:], start=2):
+                if ch == "F" or ch in value_letters:
+                    rest = tok[i:]
+                    if ch == "F":
+                        # gh takes `-F=x` as `x`; git takes it as `=x`, a name nobody uses
+                        out.append(g.sub_word(word, rest.removeprefix("=")) if rest else following)
+                    k += 0 if rest else 1
+                    break
+                if ch in "Su":  # git: `-S<key>`, `-u<mode>`: the rest is the value
+                    break
+    return [w for w in out if w is not None]
+
+
+def git_text_files(sub, args) -> list:
+    return file_values(args, GIT_VALUE_LETTERS[sub], lambda name: len(name) > 4 and g.long_opt(name, "--file"))
+
+
+def gh_text_files(gh) -> list:
+    group, sub, args = str(gh[0]), gh[1], gh[2]
+    if group != "api":
+        return file_values(args, GH_VALUE_LETTERS.get((group, str(sub)), "bR"),
+                           lambda name: name in ("--body-file", "--notes-file"))
+    req = g.gh_api_request(args)
+    out = [req["input"]] if req["input"] is not None else []
+    # gh reads `@file` only for -F/--field; for -f/--raw-field the text is literal.
+    for field in file_values(args, "XHfqtp", lambda name: name == "--field"):
+        _key, eq, val = str(field).partition("=")
+        if eq and val.startswith("@"):
+            out.append(g.sub_word(field, val[1:]))
+    return out
+
+
+def env_folders(info, folders, project) -> list:
+    """`folders`, then the folder that `env -C dir` or `env --chdir=dir` moves to."""
+    words = info["raw"][:len(info["raw"]) - len(info["core"])]
+    out = list(folders)
+    if "env" not in info["wrappers"]:
+        return out
+    for k, word in enumerate(words):
+        tok = str(word)
+        value = None
+        if tok in ("-C", "--chdir") and k + 1 < len(words):
+            value = words[k + 1]
+        elif tok.startswith("--chdir="):
+            value = g.sub_word(word, tok[len("--chdir="):])
+        elif tok.startswith("-C") and len(tok) > 2:
+            value = g.sub_word(word, tok[2:])
+        if value is not None:
+            for folder in folders:
+                out += [p for p in g.write_paths(value, folder, project, env=info["env"]) if p not in out]
+    return out
+
+
+def shows_text(info) -> bool:
+    """True when what the command writes stands on the line: echo, printf, or cat/tee of a
+    here-document, a here-string or such a command."""
+    core = info["core"]
+    base = os.path.basename(str(core[0])) if core else ""
+    words = [w for w in g.plain_words(core)[1:] if not str(w).startswith("-")]
+    if base in ("echo", "printf"):
+        return not any(getattr(w, "spans", ()) for w in words)
+    if base not in ("cat", "tee") or base == "cat" and words:
+        return False
+    if any(str(t).startswith("<<") for t in core):
+        return True
+    return info["feed"] is not None and not info["feed"][1] and not any(str(t) == "<" for t in core)
+
+
+def line_writers(infos, cwds, project) -> dict:
+    """{real path: [command that writes it on this line]}."""
+    out: dict = {}
+    for info, folders in zip(infos, cwds):
+        core = info["core"]
+        if core and os.path.basename(str(core[0])) in NO_TEXT_WRITERS:
+            continue
+        for target in g.write_targets(info):
+            for folder in env_folders(info, folders, project):
+                for path in g.write_paths(target, folder, project, env=info["env"]):
+                    out.setdefault(os.path.realpath(path), []).append(info)
+    return out
+
+
+def read_text(path):
+    """The text of a regular file, or None when the hook cannot read it as text."""
+    try:
+        if not os.path.isfile(path) or os.path.getsize(path) > MAX_TEXT_FILE:
+            return None
+        with open(path, "rb") as fh:
+            data = fh.read()
+    except (OSError, ValueError):
+        return None
+    return None if b"\0" in data else data.decode("utf-8", errors="replace")
+
+
+def json_text(text: str) -> str:
+    """The text plus, for a JSON request body, its strings without \\u escapes."""
+    try:
+        return text + "\n" + json.dumps(json.loads(text), ensure_ascii=False)
+    except (ValueError, RecursionError):
+        return text
+
+
+def stdin_source(info):
+    """The word after `<`, None when the text stands on the line, "" when a program makes it."""
+    core = info["core"]
+    if any(str(t).startswith("<<") for t in core):
+        return None
+    for k, tok in enumerate(core[:-1]):
+        if str(tok) == "<":
+            return core[k + 1]
+    feed = info["feed"]
+    return None if feed is not None and not feed[1] else ""
+
+
+def check_text_files(words, info, folders, writers, terms, project, what):
+    """A block reason for the text files of one command that goes to a public repo, else None."""
+    how = ("write the text to a file in an earlier command and give its full path, so the hook can check it "
+           "before it goes public (a private repo is named with git -C <full path> or gh -R)")
+    for word in words:
+        if STDIN_RE.match(str(word)):
+            word = stdin_source(info)
+            if word is None:
+                continue
+            if not str(word):
+                return f"{what} takes its text from a program through stdin, which the hook cannot read; {how}"
+        shown = mask(str(word), terms)
+        if getattr(word, "procsub", False) or getattr(word, "globs", False):
+            paths = []
+        else:
+            paths = [p for f in folders for p in g.write_paths(word, f, project, env=info["env"])]
+        seen = False
+        for path in dict.fromkeys(paths):
+            made = writers.get(os.path.realpath(path), [])
+            if not all(shows_text(w) for w in made):
+                return (f"{what} takes its text from {shown}, which this same line writes with a program whose "
+                        f"output the hook cannot see; {how}")
+            text = read_text(path)
+            if text is None and os.path.lexists(path):
+                return f"{what} takes its text from {shown}, which the hook cannot read as a text file; {how}"
+            if text is not None and has_term(json_text(text), terms):
+                return f"{what} takes its text from {shown}, which holds a term from the local denylist; {HOW}"
+            seen = seen or bool(made) or text is not None
+        if not seen:
+            return f"{what} takes its text from {shown}, which the hook cannot find or read; {how}"
+    return None
+
+
 def check_bash(payload, terms, project, cwd):
     command = (payload.get("tool_input") or {}).get("command") or ""
-    if not has_term(command, terms):
-        return None
+    in_command = has_term(command, terms)
     home = g.home_dir()
     manifest = load_manifest(project)
     infos = g.command_infos(command)
     cwds = g.track_cwds(infos, cwd, project, home)
+    writers = None
     for info, folders in zip(infos, cwds):
         core = info["core"]
         base = os.path.basename(str(core[0])) if core else ""
-        if base not in NO_TEXT_WRITERS:
+        if in_command and base not in NO_TEXT_WRITERS:
             for target in g.write_targets(info):
                 for folder in folders:
                     for path in g.write_paths(target, folder, project, home, info.get("env")):
@@ -318,16 +511,36 @@ def check_bash(payload, terms, project, cwd):
                                     f"{mask(path, terms)} in public repo {mask(name, terms)}; {HOW}")
         parts = g.git_parts(core)
         if parts and str(parts[0]) in GIT_TEXT_SUBS:
-            dirs = [g.expand_path(str(d), f, project, home) for d in parts[2] for f in folders] or folders
+            here = env_folders(info, folders, project)
+            dirs = [g.expand_path(str(d), f, project, home) for d in parts[2] for f in here] or here
             for d in dirs:
                 vis, _root, name = repo_of(d, manifest)
-                if vis == "public":
+                if vis != "public":
+                    continue
+                if in_command:
                     return (f"this command holds a term from the local denylist and runs git {parts[0]} "
                             f"in public repo {mask(name, terms)}; {HOW}")
+                files = git_text_files(str(parts[0]), parts[1])
+                if files:
+                    writers = line_writers(infos, cwds, project) if writers is None else writers
+                    reason = check_text_files(files, info, list(dict.fromkeys([*here, *dirs])), writers, terms, project,
+                                              f"git {parts[0]} in public repo {mask(name, terms)}")
+                    if reason:
+                        return reason
+                break
         gh = g.gh_parts(core)
         if gh:
-            name = _gh_target(core, gh, folders, manifest)
-            if name:
+            here = env_folders(info, folders, project)
+            name = _gh_target(core, gh, here, manifest)
+            if name and not in_command:
+                files = gh_text_files(gh)
+                if files:
+                    writers = line_writers(infos, cwds, project) if writers is None else writers
+                    reason = check_text_files(files, info, here, writers, terms, project,
+                                              f"gh to {mask(name, terms)} (public)")
+                    if reason:
+                        return reason
+            elif name:
                 return (f"this command holds a term from the local denylist and sends text to "
                         f"public repo {mask(name, terms)} with gh; {HOW}")
     return None

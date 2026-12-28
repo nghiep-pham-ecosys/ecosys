@@ -3,7 +3,8 @@
 
 A PR into a public repo (repos.yaml; unlisted repos count as public) must also
 carry exactly one valid `Provenance:` line in its body (skills/ship/SKILL.md §1)
-and no claude.ai link in its title or body.
+and neither a claude.ai link nor a term of the local denylist in its title or
+body. Without a usable local denylist it is refused.
 
 Required checks: --require, else `required_checks` of the repo in repos.yaml,
 else ci-result and pr-title.
@@ -38,8 +39,8 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
             "Squash-merge a PR after two reads, some seconds apart, both show it "
             "open, not a draft, free of conflicts and fully green. The merge pins "
             "the head commit with --match-head-commit. A PR into a public repo also "
-            "needs exactly one valid 'Provenance:' line in its body and no "
-            "claude.ai link in its title or body."
+            "needs exactly one valid 'Provenance:' line in its body, and no "
+            "claude.ai link and no term of the local denylist in its title or body."
         ),
     )
     parser.add_argument("number", type=int, help="PR number")

@@ -8,7 +8,11 @@ ready, free of conflicts and fully green. The merge pins the head commit with
 A PR into a public repo must also carry one `Provenance:` line in its body
 (_provenance.py, ecosys#138) and no claude.ai link in its title or body, nor in
 a commit message when the repo builds the squash message from the commits;
-private repos skip those checks (ecosys#142).
+private repos skip those checks (ecosys#142). Its title and body, as GitHub holds
+them at each read, must hold no term of the local denylist (ecosys#239): the body
+becomes the squash commit on main, and no other scan sees a body that came from a
+file or from the web page. A missing, empty or unreadable denylist refuses too. The
+reasons name the title or the body's line numbers, never the term or the text.
 
 The required checks come from --require, else from `required_checks` in
 repos.yaml, else DEFAULT_REQUIRED. With wait=True the tool polls while the only
@@ -35,6 +39,8 @@ from typing import Callable, Sequence, TextIO
 
 import _provenance
 from _provenance import ws as _wslib  # tools/ws/_wslib.py; _provenance puts tools/ws on sys.path
+
+import _denylist  # noqa: E402  (tools/ws/_denylist.py)
 
 PR_FIELDS = (
     "number,title,url,isDraft,state,mergeable,mergeStateStatus,"
@@ -99,6 +105,7 @@ Sleeper = Callable[[float], None]
 Clock = Callable[[], float]
 VisibilityLookup = Callable[[str], _provenance.Visibility]
 RequiredLookup = Callable[[str], _provenance.RequiredChecks]
+DenylistLookup = Callable[[], _denylist.Denylist]
 
 
 class GhError(Exception):
@@ -217,11 +224,13 @@ def latest_checks(entries: Sequence[dict]) -> list[Check]:
     return sorted(result, key=lambda c: (c.name, c.workflow, c.kind))
 
 
-def assess(pr: dict, required: Sequence[str], provenance: bool = False) -> Assessment:
+def assess(pr: dict, required: Sequence[str], provenance: bool = False,
+           terms: Sequence[str] = ()) -> Assessment:
     """Return every reason that blocks a merge of this PR (empty means ready).
 
     With provenance=True (a public repo) the PR body must pass the provenance
-    rule in _provenance.check_body.
+    rule in _provenance.check_body, and its title and body must hold none of
+    the denylist `terms`.
     """
     sha = str(pr.get("headRefOid") or "")
     checks = latest_checks(pr.get("statusCheckRollup") or [])
@@ -270,8 +279,27 @@ def assess(pr: dict, required: Sequence[str], provenance: bool = False) -> Asses
             raws = ", ".join(c.raw for c in found)
             reasons.append(f"required check '{name}' did not succeed ({raws})")
     if provenance:
-        reasons.extend(_provenance.check_body(str(pr.get("body") or "")))
+        body = str(pr.get("body") or "")
+        hits = denylist_reasons(pr, terms)
+        # A provenance reason may quote its line, so it waits until the body is clean.
+        if not _denylist.hit_lines(body, terms):
+            reasons.extend(_provenance.check_body(body))
         reasons.extend(link_reasons(pr))
+        reasons.extend(hits)
+    return out
+
+
+def denylist_reasons(pr: dict, terms: Sequence[str]) -> list[str]:
+    """A denylisted term in the PR title or body: the place only, never the text."""
+    out = []
+    for where in ("title", "body"):
+        lines = _denylist.hit_lines(str(pr.get(where) or ""), terms)
+        if lines:
+            place = where if where == "title" else f"body (line {', '.join(map(str, lines))})"
+            out.append(
+                f"PR {place} holds a term from the local denylist; rewrite it in public-safe words "
+                f"(docs/standards/public-safe-writing.md) with gh pr edit <n> --{where} ..."
+            )
     return out
 
 
@@ -438,6 +466,7 @@ def merge(
     timeout: float = DEFAULT_WAIT_TIMEOUT,
     poll_seconds: float = DEFAULT_POLL_SECONDS,
     clock: Clock = time.monotonic,
+    denylist: DenylistLookup = _denylist.load,
 ) -> int:
     """Check the PR twice and squash-merge it. Return an exit code.
 
@@ -496,9 +525,16 @@ def merge(
 
         vis = visibility(repo)
         provenance = vis.is_public
+        terms: Sequence[str] = ()
         if provenance:
-            say(f"{repo}: {vis.source}; the PR body needs one 'Provenance:' line "
-                "and no claude.ai link")
+            say(f"{repo}: {vis.source}; the PR body needs one 'Provenance:' line, "
+                "no claude.ai link and no denylisted term")
+            listed = denylist()
+            if listed.problem:
+                verdict("REFUSED", target, f"the local denylist is {listed.problem}, so the PR title and "
+                        f"body cannot be checked for a public repo; {_denylist.RESTORE}")
+                return EXIT_REFUSED
+            terms = listed.terms
         else:
             say(f"{repo}: {vis.source}; provenance check skipped")
         required, source = resolve_required(repo, required, required_lookup)
@@ -556,7 +592,7 @@ def merge(
         wait_sha = ""  # the head seen on the first look; a push while waiting refuses
         while True:
             first_pr = read_pr(runner, sleep, number, repo, retry_seconds)
-            first = assess(first_pr, required, provenance)
+            first = assess(first_pr, required, provenance, terms)
             if wait and first.sha:
                 if not wait_sha:
                     wait_sha = first.sha
@@ -586,7 +622,7 @@ def merge(
 
             sleep(wait_seconds)
             second_pr = read_pr(runner, sleep, number, repo, retry_seconds)
-            second = assess(second_pr, required, provenance)
+            second = assess(second_pr, required, provenance, terms)
             if second.sha != first.sha:
                 verdict(
                     "REFUSED", target,
