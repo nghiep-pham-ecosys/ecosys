@@ -140,12 +140,15 @@ class SessionTitleTest(HookCase):
 class DayStartWarningTest(HookCase):
     PROMPT = "Bắt đầu ngày làm việc"
 
-    def write_index(self, *numbers):
+    def write_index(self, *numbers, today_row=None):
         folder = os.path.join(self.root, "private", "ops", "sessions")
         os.makedirs(folder, exist_ok=True)
         with open(os.path.join(folder, "README.md"), "w", encoding="utf-8") as fh:
             fh.write("S98 in the text is no row.\n\n| # | Date | Title |\n|---|---|---|\n")
             fh.writelines(f"| S{n} | 2026-03-01 | Example, after S99 |\n" for n in numbers)
+            if today_row:
+                date = dt.datetime.strptime(day(), "%d/%m/%Y").date().isoformat()
+                fh.write(f"| S{today_row} | {date} | Example |\n")
 
     def warning(self, prompt=PROMPT, title=None, **kw):
         """The additionalContext of the output, which must hold nothing else; None when the hook is silent."""
@@ -162,7 +165,7 @@ class DayStartWarningTest(HookCase):
         self.write_index(8, 9)
         self.write(day(-1))
         text = self.warning()
-        self.assertIn(f"still belongs to S9, {day(-1)}; today is {day()}. The next session number is S10.", text)
+        self.assertIn(f"still belongs to S9, {day(-1)}; today is {day()}. Today's session number is S10.", text)
         self.assertIn("This is the CC Team session: open the new day's list", text)
         self.assertNotIn("Pro session", text)
 
@@ -170,9 +173,30 @@ class DayStartWarningTest(HookCase):
         self.write_index(8)  # S9 was never closed: no index row
         self.write(day(-1))
         text = self.warning(entrypoint="claude-desktop")
-        self.assertIn("The next session number is S10.", text)
+        self.assertIn("Today's session number is S10.", text)
         self.assertIn("First message the CC Team session to open the day", text)
         self.assertNotIn("This is the CC Team session", text)
+
+    def test_a_day_that_has_a_number_keeps_it(self):
+        self.write_index(8, 9, today_row=10)
+        self.assertIn("Today's session number is S10.", self.warning())
+        self.write(day(-1))
+        self.assertIn("Today's session number is S10.", self.warning())
+
+    def test_header_with_two_dates_follows_the_title(self):
+        def header(first, second):
+            with open(self.list, "w", encoding="utf-8") as fh:
+                fh.write(f"# Việc hôm nay · sau {first} · T2 {second} · S9\n")
+        header(day(-1), day())
+        self.assertIn("sessionTitle", self.run_hook(payload={"prompt": self.PROMPT}))
+        self.assertIsNone(self.warning(title="my own name"))
+        header(day(), day(-1))
+        self.assertIn(f"still belongs to S9, {day(-1)};", self.warning())
+
+    def test_impossible_date_is_unreadable(self):
+        for date in ("99/99/2026", "30/02/2026", "01/01/0000"):
+            self.write(date)
+            self.assertIn("has no readable date in its header", self.warning(), date)
 
     def test_a_titled_session_still_gets_the_warning(self):
         self.write(day(-1))
@@ -204,7 +228,7 @@ class DayStartWarningTest(HookCase):
         self.write_index(9)
         text = self.warning()
         self.assertIn("is missing; today is", text)
-        self.assertIn("The next session number is S10.", text)
+        self.assertIn("Today's session number is S10.", text)
 
     def test_malformed_header(self):
         for data in (b"", b"\xff\xfe\x00 not utf-8\n", "# Việc hôm nay\n".encode()):
@@ -214,15 +238,15 @@ class DayStartWarningTest(HookCase):
 
     def test_no_index_gives_no_number(self):
         self.write(day(-1))
-        self.assertNotIn("next session number", self.warning())
+        self.assertNotIn("session number is", self.warning())
         self.write_index()
-        self.assertNotIn("next session number", self.warning())
+        self.assertNotIn("session number is", self.warning())
 
     def test_a_worktree_uses_the_list_and_index_of_the_root(self):
         self.write_index(9)
         self.write(day(-1))
         text = self.warning(project=os.path.join(self.root, ".tmp-session/wt/S9-lane"))
-        self.assertIn("The next session number is S10.", text)
+        self.assertIn("Today's session number is S10.", text)
 
 
 if __name__ == "__main__":

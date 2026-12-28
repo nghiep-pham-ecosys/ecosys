@@ -12,7 +12,8 @@ Chat with Nghiep in Vietnamese. Files in public repos stay in English.
 
 - Every working session has a number `S<n>`, counted across all agents (Claude Code, Kiro). The next number is the
   last row of the index in `private/ops/sessions/README.md` plus one. A session still open in
-  `.tmp-session/VIEC-HOM-NAY.md` keeps its number.
+  `.tmp-session/VIEC-HOM-NAY.md` keeps its number on the same day only; a list from an earlier day that was never
+  closed counts as used, so the next number is the one the warning of `just morning` names.
 - The number goes in the header of the day's list, the log title, the index row, the memory block heading and every inbox
   line of the session (`CC · S<n> · ...`).
 - One working day = one number (Nghiep, 2026-11-25). `daily-start` opens it in the morning; a later "bắt đầu session

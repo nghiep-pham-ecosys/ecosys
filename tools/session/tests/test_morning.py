@@ -479,10 +479,12 @@ class DayListWarningTest(CliCase):
         super().setUp()
         self.cmds = build_workspace(self.root)
 
-    def write_index(self, *numbers):
+    def write_index(self, *numbers, today_row=None):
         path = self.root / dl.INDEX_REL
         path.parent.mkdir(parents=True, exist_ok=True)
         rows = "".join(f"| S{n} | 2026-03-01 | example | Agent | Example, after S99 |\n" for n in numbers)
+        if today_row:
+            rows += f"| S{today_row} | {MONDAY.isoformat()} | example | Agent | Example |\n"
         path.write_text("# Session logs\n\nS98 in the text is no row.\n\n| # | Date | Slug | Agent | Title |\n"
                         "|---|---|---|---|---|\n" + rows, encoding="utf-8")
 
@@ -513,13 +515,27 @@ class DayListWarningTest(CliCase):
         self.write_list(self.OLD)
         self.assertIn("; hôm nay là S9.", self.run_morning(cmds=self.cmds)[0])
 
+    def test_a_day_that_has_a_number_keeps_it(self):
+        self.write_index(7, 8, today_row=9)
+        self.assertWarns(self.run_morning(cmds=self.cmds), "CẢNH BÁO: chưa có danh sách ngày; hôm nay là S9.")
+        self.write_list(self.OLD)
+        self.assertIn("; hôm nay là S9.", self.run_morning(cmds=self.cmds)[0])
+
+    def test_header_with_two_dates_uses_the_one_before_the_number(self):
+        self.write_index(8)
+        self.write_list("# Việc hôm nay · sau 01/03/2026 · T2 02/03/2026 · S9")
+        self.assertTrue(self.run_morning(cmds=self.cmds)[0].startswith("Gom sáng"))
+        self.write_list("# Việc hôm nay · trước 02/03/2026 · CN 01/03/2026 · S8")
+        self.assertIn("còn của S8 01/03/2026; hôm nay là S9.", self.run_morning(cmds=self.cmds)[0])
+
     def test_missing_list(self):
         self.write_index(9, 10)
         self.assertWarns(self.run_morning(cmds=self.cmds), "CẢNH BÁO: chưa có danh sách ngày; hôm nay là S11.")
 
     def test_malformed_header(self):
         self.write_index(8)
-        for header in ("", "# Việc hôm nay", "# Việc hôm nay · T2 99/99/2026", "Việc 02/03/2026 · S9"):
+        for header in ("", "# Việc hôm nay", "# Việc hôm nay · T2 99/99/2026", "# Việc hôm nay · T2 30/02/2026 · S8",
+                       "Việc 02/03/2026 · S9"):
             with self.subTest(header=header):
                 self.write_list(header)
                 self.assertWarns(self.run_morning("--fresh", cmds=self.cmds),

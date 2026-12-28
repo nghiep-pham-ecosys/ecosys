@@ -23,9 +23,11 @@ LIST_NAME = "VIEC-HOM-NAY.md"
 WT_MARKERS = (os.path.join(".tmp-session", "wt"), os.path.join(".claude", "worktrees"))
 STATUS_MARKS = ("✅", "🔄", "⏳", "⛔", "🙋")
 HEADER_DATE = re.compile(r"^#\s.*?(\d{2})/(\d{2})/(\d{4})")
+# The date right before the session number is the list's own: the title rule of .claude/hooks/session-title.py.
+HEADER_DATED = re.compile(r"^#\s.*?\b(\d{2})/(\d{2})/(\d{4})\s*·\s*S\d+\b")
 HEADER_NUMBER = re.compile(r"^#\s.*?·\s*S(\d+)\b")
 INDEX_REL = Path("private") / "ops" / "sessions" / "README.md"
-INDEX_ROW = re.compile(r"^\|\s*S(\d+)\s*\|", re.M)  # a row of the session index: `| S9 | 2026-03-02 | ...`
+INDEX_ROW = re.compile(r"^\|\s*S(\d+)\s*\|[ \t]*([\d-]*)", re.M)  # index row: `| S9 | 2026-03-02 | ...`
 
 
 @dataclass(frozen=True)
@@ -160,8 +162,9 @@ def insert(lines: list[str], block: Block, line: str, create: bool) -> list[str]
 
 
 def header_date(lines: list[str]) -> dt.date | None:
+    """The date of the list header: the one right before `· S<n>`, else the first; None when it is no real date."""
     for ln in lines[:5]:
-        m = HEADER_DATE.match(_bare(ln))
+        m = HEADER_DATED.match(_bare(ln)) or HEADER_DATE.match(_bare(ln))
         if m:
             try:
                 return dt.date(int(m.group(3)), int(m.group(2)), int(m.group(1)))
@@ -175,20 +178,24 @@ def header_number(lines: list[str]) -> int | None:
     return next((int(m.group(1)) for ln in lines[:5] if (m := HEADER_NUMBER.match(_bare(ln)))), None)
 
 
-def next_number(root: Path, list_number: int | None) -> int | None:
-    """The next session number, or None without a readable index row. The index gets its row only when a session
-    ends, so the number of an old list that was never closed counts too."""
+def day_number(root: Path, list_number: int | None, today: dt.date) -> int | None:
+    """The session number of `today`, or None without a readable index row. One day has one number: a row dated today
+    names it. Else it is the next one; the index gets its row only when a session ends, so the number of an old list
+    that was never closed counts as used."""
     try:
         text = (root / INDEX_REL).read_text(encoding="utf-8", errors="replace")
     except OSError:
         return None
-    used = [int(n) for n in INDEX_ROW.findall(text)]
-    return max([*used, list_number or 0]) + 1 if used else None
+    rows = [(int(n), day) for n, day in INDEX_ROW.findall(text)]
+    if not rows:
+        return None
+    of_today = [n for n, day in rows if day == today.isoformat()]
+    return max(of_today) if of_today else max(list_number or 0, *(n for n, _ in rows)) + 1
 
 
 def stale_warning(root: Path, today: dt.date) -> str | None:
     """One Vietnamese line when the day's list of this workspace is missing or its header date is not `today`, with
-    the next session number and what each seat does; None when the list is today's. Reads only."""
+    today's session number and what each seat does; None when the list is today's. Reads only."""
     try:
         text = (root / ".tmp-session" / LIST_NAME).read_text(encoding="utf-8-sig", errors="replace")
     except OSError:
@@ -202,8 +209,8 @@ def stale_warning(root: Path, today: dt.date) -> str | None:
             state = "không đọc được ngày của danh sách ngày"
         else:
             state = f"danh sách ngày còn của {f'S{number} ' if number else ''}{date:%d/%m/%Y}"
-    following = next_number(root, number)
-    opening = f"; hôm nay là S{following}" if following else ""
+    current = day_number(root, number, today)
+    opening = f"; hôm nay là S{current}" if current else ""
     return (f"CẢNH BÁO: {state}{opening}. Ghế Team: mở danh sách mới trước. "
             f"Ghế Pro: nhờ phiên CC Team mở, chờ rồi mới gom.")
 
