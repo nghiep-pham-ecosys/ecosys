@@ -165,7 +165,8 @@ class CliCase(unittest.TestCase):
         for key in ("just", "claude", "gh"):
             if key in cmds:
                 argv += [f"--{key}", cmds[key]]
-        env = {**os.environ, "MORNING_TEST_LOG": str(self.log), ml.ENTRYPOINT_VAR: entrypoint}
+        env = {**os.environ, "MORNING_TEST_LOG": str(self.log), ml.ENTRYPOINT_VAR: entrypoint,
+               "HOME": str(self.root / "home")}  # never the real ~/.claude
         proc = subprocess.run([*argv, *args], capture_output=True, text=True, env=env, timeout=60)
         self.assertEqual(proc.returncode, 0, proc.stderr)
         return proc.stdout.splitlines()
@@ -205,7 +206,8 @@ class FullRunTest(CliCase):
         self.assertNotIn("x@example.com", self.text + self.out_file().read_text(encoding="utf-8"))
 
     def test_sessions(self):
-        self.assertEqual(self.line("1. Lịch:"), "1. Lịch: cửa sổ CC 17:00-19:30, 2 việc (sessions.yaml)")
+        self.assertTrue(self.line("1. Lịch:").startswith(
+            "1. Lịch: cửa sổ CC 17:00-19:30, 2 việc (sessions.yaml) · Workflow: "))
 
     def test_ws(self):
         line = self.line("3. Repo:")
@@ -392,7 +394,8 @@ class NaPathTest(CliCase):
         stub(self.root / "tools" / "board" / "export", "raise SystemExit(3)\n")
         os.environ["MORNING_TEST_LOG"] = str(self.log)
         try:
-            ctx = ml.Context(root=self.root, today=MONDAY, now=NOW, seat="team", python=sys.executable)
+            ctx = ml.Context(root=self.root, today=MONDAY, now=NOW, seat="team", python=sys.executable,
+                             home=self.root / "home")
             sections = {s.key: s for s in ml.gather(ctx, timeouts={"ws": 0.5})}
         finally:
             del os.environ["MORNING_TEST_LOG"]

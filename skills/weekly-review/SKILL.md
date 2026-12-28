@@ -27,6 +27,7 @@ less. The draft does the counting so he only decides.
 | Content published vs planned | the lab-to-prod calendar and its published posts |
 | Automations | `private/ops/automations.md`; red runs: `gh run list --status failure` on repos with scheduled workflows |
 | Plan-limit hits (with the account), agent hours actually spent | the week's session logs `private/ops/sessions/*.md` (start and end times) |
+| Workflow runs of the week, against `agent.workflows_per_week` | the `Workflow:` part and the per-day list of Sunday's `.tmp-session/morning-<date>.md` (`just morning --fresh` counts again); the total includes runs Nghiep asked for and ultracode runs, the session logs tell them apart |
 | Hours the calendar already commits per area | next week's events via Notion Calendar (Claude Code: server `notion-ecosys`; Claude Chat: its Notion connector; either way only after `notion-get-self` names the `workspace` in `private/ops/notion.yaml`), mapped to areas in `private/ops/plan/routine.yaml` (refresh the file when blocks changed) |
 | Last week's decisions | the previous `private/ops/reviews/YYYY-Www.md` |
 

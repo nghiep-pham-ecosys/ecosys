@@ -25,6 +25,29 @@ With today's list nothing extra is printed.
   file line says how many (`+N dòng chỉ có trong file`).
 - It is checked on every run, also when the stored summary is reused, and is never written to the morning file.
 
+## `just morning`: the Workflow runs of the week
+
+The Team seat prints how many multi-agent Workflow runs the ISO week has had so far, next to `agent.workflows_per_week` of
+`private/ops/plan/capacity.yaml` (ops#389). The morning file has the runs per day with their status.
+
+```
+Workflow: 1 lượt tuần này / trần 5 (gồm lượt anh yêu cầu và ultracode; wf_*.json)
+```
+
+- It takes no line of its own: it joins the `1. Lịch` line, or the shortest line when that one would pass 170
+  characters. Only when no line has room does it get its own.
+- Source: `~/.claude/projects/<project>/<session>/workflows/wf_*.json`, one file per run. Claude Code writes the file
+  when the run ends, so a run still going is not counted yet. Killed and failed runs count.
+- Week: Monday 00:00 to Sunday 24:00, Asia/Ho_Chi_Minh, by the start of the run: `startTime` in the file, else its
+  `timestamp` (the end of the run), else the mtime of the file.
+- The limit leaves out runs Nghiep asked for and runs under ultracode. The files do not show that, so the line gives the
+  total and says what it includes. A total above the limit is a reason to look, not proof that the limit was passed.
+- Only this workspace counts: the root, its worktrees and its subfolders. For a project folder that could also be a
+  sibling (`<root>-x`), the `cwd` of the session decides.
+- A missing folder, an unreadable file or a session that cannot be placed gives `n/a (<reason>)`, never a number that is
+  too low. A file last modified before the week is not opened. A missing limit prints `trần n/a (<reason>)`.
+- Only the start time and the status are kept. Prompts, scripts and results are never printed or stored.
+
 ## The seat of `just morning` and `just slots`
 
 `detect_seat` of `_morninglib.py` decides for both tools, first match wins. The header names the source in brackets:
