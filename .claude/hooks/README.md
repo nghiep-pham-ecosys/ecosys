@@ -181,9 +181,9 @@ ship-guard blocks a write of a subagent (payload with `agent_id`) in the main ch
 shell in a worktree. Reads stay open.
 
 - **Open places.** `.tmp-session/wt/<worktree>/`, the session's scratch `.tmp-session/S<n>/` (lane briefs name it for
-  temporary files and drafts, `skills/core/references/issue-and-brief.md`), and every place outside the workspace that
-  the other guards allow: `/tmp`, the session scratchpad, `~/.cache`. The rest of `.tmp-session/` is closed: the day's
-  list, `review/`, `briefs/`, and a loose file in `wt/`.
+  temporary files and drafts, `skills/core/references/issue-and-brief.md`), `.tmp-session/review/` (pages and drafts for
+  Nghiep to read), and every place outside the workspace that the other guards allow: `/tmp`, the session scratchpad,
+  `~/.cache`. The rest of `.tmp-session/` is closed: the day's list, `briefs/`, and a loose file in `wt/`.
 - **What counts as a write.** `file_path`/`notebook_path` of the file tools; in Bash the redirects and the programs of
   `_guardlib.write_targets`: `tee`, `touch`, `truncate`, `rm`, `unlink`, `shred`, `chmod`, `chown`, `cp`, `mv` (the
   source too), `install`, `ln`, `rsync`, `sed -i`, `perl -i`, `dd of=`. Words that are no files are left out: the mode of
@@ -196,8 +196,8 @@ shell in a worktree. Reads stay open.
 - **A target the hook cannot work out.** One that starts with a value from outside the line (`$TMPDIR/x`,
   `$(mktemp -d)/x`, `while read f`), or that is relative to such a folder, passes: it is nearly always scratch, and the
   rule guards against a slip. A literal folder in front (`<main>/docs/$NAME.md`) decides. `S=/tmp/x; ... > $S/out.log`
-  is worked out. A replay of the 13,681 subagent calls of 2026-12-18 to 28 blocked 280: 275 in `review/` and a
-  backup folder of `.tmp-session/`, and 4 real slips in the main checkout or loose in `.tmp-session/`. The last one names a
+  is worked out. A replay of the 13,681 subagent calls of 2026-12-18 to 28, with `review/` open, blocks 21: 16 in a
+  backup folder of `.tmp-session/`, 4 real slips in the main checkout or loose in `.tmp-session/`, and one that names a
   scratch folder that is gone since.
 
 Limits: git commands that change the main checkout (`git -C <main> checkout -- .`, `apply`, `commit`, `stash`), `mkdir`,

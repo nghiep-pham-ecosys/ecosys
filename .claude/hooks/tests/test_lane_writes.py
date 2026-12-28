@@ -68,7 +68,7 @@ class LaneWritesTest(unittest.TestCase):
                 self.assertEqual(code, 2)
                 self.assertIn(REASON, err)
         for path in ("<main>/projects/acme-pub/a.py", "<main>/private/ops/a.yaml", "<main>/meta/notes/a.md",
-                     "docs/a.md", "<main>/.tmp-session/VIEC-HOM-NAY.md", "<main>/.tmp-session/review/topic/a.md",
+                     "docs/a.md", "<main>/.tmp-session/VIEC-HOM-NAY.md", "<main>/.tmp-session/backup/a.md", "<main>/.tmp-session/review",
                      "<main>/.tmp-session/wt/loose.md", "<main>/.tmp-session/S1", "<main>/.tmp-session/Sx/a.md",
                      "<main>/.tmp-session/wt/s1-lane-a/../../../docs/a.md", "<lane>/main-docs/a.md",
                      "<main>/.claude/worktrees/x/a.md"):
@@ -76,6 +76,12 @@ class LaneWritesTest(unittest.TestCase):
                 code, err = self.file_call("Write", path)
                 self.assertEqual(code, 2, path)
                 self.assertIn(REASON, err)
+
+    def test_the_review_folder_is_open(self):
+        for path in ("<main>/.tmp-session/review/a.md", "<main>/.tmp-session/review/topic/a.md"):
+            with self.subTest(path=path):
+                self.assertEqual(self.file_call("Write", path), (0, ""))
+                self.assertEqual(self.run_guard("Bash", {"command": self.fill(f"echo x > {path}; rm {path}")}), (0, ""))
 
     def test_a_link_is_named_with_its_real_path(self):
         _code, err = self.file_call("Write", "<lane>/main-docs/a.md")
@@ -119,7 +125,7 @@ class LaneWritesTest(unittest.TestCase):
         self.blocks("echo x > <main>/projects/acme-pub/a", "echo x > <main>/private/ops/a", "echo x > <main>/meta/a",
                     "echo x > <main>/.git/info/exclude", "echo x >> <main>/.tmp-session/VIEC-HOM-NAY.md",
                     "echo x > <main>/private/wt/x/a", "echo x > <main>/docs/S1/a",
-                    "rm <main>/.tmp-session/review/topic/a", "rm -rf <main>/.tmp-session/wt",
+                    "rm -rf <main>/.tmp-session/review", "rm <main>/.tmp-session/backup/a", "rm -rf <main>/.tmp-session/wt",
                     "rm -rf <main>/.tmp-session/*", "rm -rf <main>/.tmp-session/wt/*", "rm -rf <main>")
 
     def test_the_folder_of_a_command_is_followed(self):

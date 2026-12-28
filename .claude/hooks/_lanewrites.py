@@ -7,7 +7,8 @@ agent_id) into the main checkout is blocked, except
 
 - below `.tmp-session/wt/<worktree>/`;
 - below `.tmp-session/S<n>/`, the session's scratch, where lane briefs put temporary files and
-  drafts (skills/core/references/issue-and-brief.md, "Scratch").
+  drafts (skills/core/references/issue-and-brief.md, "Scratch");
+- below `.tmp-session/review/`, where lanes put the pages and drafts that Nghiep reads.
 
 Other places are not this rule's business: /tmp, the session scratchpad, tool caches in the
 home folder. workspace-boundary-guard covers the other folders under ~/projects.
@@ -36,7 +37,7 @@ import _guardlib as g  # noqa: E402
 from _folders import fill_words, place, unsure_loop_names, uses_plain_variable  # noqa: E402
 
 SCRATCH = ".tmp-session"
-SESSION_RE = re.compile(r"S[0-9]+")
+OPEN_RE = re.compile(r"S[0-9]+|review")  # the lane places in .tmp-session/ besides wt/
 REMOTE_RE = re.compile(r"[\w.-]+(?:@[\w.-]+)?:")  # rsync host:path
 FUNCTION_RE = re.compile(r"[\w-]+\s*\(\)\s*\{|\bfunction\s")
 POSITION_RE = re.compile(r"\$(?:\{([1-9])\}|([1-9]))")
@@ -207,7 +208,7 @@ def in_main_checkout(real: str, root: str, made=()) -> bool:
     parts = os.path.relpath(real, root).split(os.sep)
     if parts[0] != SCRATCH or len(parts) < 3:
         return True
-    if SESSION_RE.fullmatch(parts[1]):
+    if OPEN_RE.fullmatch(parts[1]):
         return False
     # A file beside the worktrees is in none of them; `cp x <worktree>` names the folder itself.
     return parts[1] != "wt" or len(parts) == 3 and not (os.path.isdir(real) or real in made)

@@ -391,7 +391,7 @@ Each skill: `SKILL.md` ≤ ~150 lines, a description that names its triggers and
 
 | Hook | Rule |
 |---|---|
-| `ship-guard` (PreToolUse Bash) | commands run from inside `.tmp-session/wt/` (lanes): block `git push`, `git reset --hard`, `git clean -f`, `--no-verify`, `gh pr create/merge`, `gh workflow run`, write API calls. For everyone: block raw `gh pr merge` outside `tools/ship/merge`. Subagents (also Write/Edit/MultiEdit/NotebookEdit): block writes in the main checkout and its child repos, outside `.tmp-session/wt/` and `.tmp-session/S<n>/`. |
+| `ship-guard` (PreToolUse Bash) | commands run from inside `.tmp-session/wt/` (lanes): block `git push`, `git reset --hard`, `git clean -f`, `--no-verify`, `gh pr create/merge`, `gh workflow run`, write API calls. For everyone: block raw `gh pr merge` outside `tools/ship/merge`. Subagents (also Write/Edit/MultiEdit/NotebookEdit): block writes in the main checkout and its child repos, outside `.tmp-session/wt/`, `.tmp-session/S<n>/` and `.tmp-session/review/`. |
 | `secret-path-guard` (PreToolUse Read/Edit/Write/Bash) | block `.env*`, `*.pem`, `*.key`, `*.sops.*` decryption, `~/.config/sops/**`, and the local denylist file |
 | `worktree-guard` | `git worktree add` only with an absolute path under `.tmp-session/wt/` |
 | `public-safe-guard` (PreToolUse Write/Edit/MultiEdit/NotebookEdit/Bash) | on files, commits, PR titles/bodies and issue text in **public** repos: block names in the local denylist (§10.2), also in a body, notes or message file of gh and git; block such a file that cannot be read |
