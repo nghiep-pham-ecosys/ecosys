@@ -26,7 +26,7 @@ see and which controls catch it instead.
 | `lane-brief-guard.py` | Agent, Task | a lane brief (`Task:`, `Worktree:` and a no-push `Ending:` line) whose Test command is certainly missing in the target repo or that has no Test line, or a `feat`/`fix` brief without a `Checked:` line; warns on a command no README or CI holds (see [lane-brief-guard](#lane-brief-guard)) |
 | `session-start-check.py` | SessionStart | never blocks; warns when a session starts inside a worktree, names each standing daily job without a numbered daily-start step or without one owner that matches the `just morning` skip table, warns when the study book or the listening list does not cover the next days, names each scheduled GitHub workflow without a row in `private/ops/automations.md`, and warns when the auto-memory index is over 6 KB |
 | `context-watch.py` | UserPromptSubmit | never blocks; warns once per 50k-token step when the main thread's last reply used 400k context tokens or more (input + cache write + cache read; `CONTEXT_WATCH_TOKENS` sets the threshold), with `/compact` or a new session as the fix (see [context-watch](#clock-guard-handover-guard-claude-link-guard-mail-guard-session-start-check-context-watch-session-title)) |
-| `session-title.py` | UserPromptSubmit | never blocks; names an untitled session `DD/MM/YYYY_S<n>` (`_pro` on Claude Desktop) from the header of the day's list when its date is today (see [session-title](#clock-guard-handover-guard-claude-link-guard-mail-guard-session-start-check-context-watch-session-title)) |
+| `session-title.py` | UserPromptSubmit | never blocks; names an untitled session `DD/MM/YYYY_S<n>` (`_pro` on Claude Desktop) from the header of the day's list when its date is today; at "bắt đầu ngày làm việc" with an old or missing list it adds one context line with today's `S<n>` and the seat's first step (see [session-title](#clock-guard-handover-guard-claude-link-guard-mail-guard-session-start-check-context-watch-session-title)) |
 
 Shared parsing lives in `_guardlib.py`. Tests: `python3 -m unittest discover -s tests -p 'test_*.py'`.
 
@@ -446,16 +446,23 @@ from the main clone.
   input's `scratchpad_dir`, else `<tmp>/context-watch-<uid>/` (mode 700), one file per session id. The tail's first
   line is dropped only when the tail starts inside a line. A missing or unreadable transcript or bad input is silent;
   it always exits 0 and the scan takes a few ms. Tests: `tests/test_context_watch.py`, synthetic transcripts.
-- **session-title** (UserPromptSubmit, ecosys#208): reads the first line of `.tmp-session/VIEC-HOM-NAY.md` at the
+- **session-title** (UserPromptSubmit, ecosys#208, ecosys#235): reads the first line of `.tmp-session/VIEC-HOM-NAY.md` at the
   workspace root (also from a worktree below `.tmp-session/wt/` or `.claude/worktrees/`). When its date is today in
   Asia/Ho_Chi_Minh it prints `hookSpecificOutput.sessionTitle` = `DD/MM/YYYY_S<n>`, with `_pro` when
-  `CLAUDE_CODE_ENTRYPOINT` is `claude-desktop`. It is silent whenever the input has a non-empty `session_title`
+  `CLAUDE_CODE_ENTRYPOINT` is `claude-desktop`. It sets no title when the input has a non-empty `session_title`
   (set by `--name`, `/rename` or a hook), so it never replaces a title and a resumed session keeps its old one. A
-  missing, old or malformed list or bad input is silent; it always exits 0. On the first prompt of the day the list
+  missing, old or malformed list gives no title, bad input is silent, and it always exits 0. On the first prompt of the day the list
   is still yesterday's, so the title comes with the first prompt after the new list is written. Known gap: on
   2026-12-25 a Claude Desktop session kept the title the app had made (likely sent as `session_title`; not confirmed),
-  so the Pro session renames itself with a tool call (skill `daily-start` §0). Tests: `tests/test_session_title.py`,
-  synthetic lists.
+  so the Pro session renames itself with a tool call (skill `daily-start` §0).
+  Day-start warning (ecosys#235): when the prompt contains "bắt đầu ngày làm việc" (any case, with or without
+  diacritics, composed or decomposed Unicode, any spacing) and the list is missing, has no readable header date or is
+  not dated today, the hook adds an English `additionalContext` line: the `S<n>` and date the list still has, today's
+  `S<n>` (the row dated today in the index `private/ops/sessions/README.md`, else the highest of the index rows and the
+  old header, plus 1; left out without the index) and the first step of the seat (CC Team opens the list; Pro asks CC
+  Team to open it, waits, sets its title, then gathers). In a header with two dates the one right before `· S<n>` counts, as for the title; an
+  impossible date is unreadable. A session that already has a title gets the warning too. Any other prompt gets none.
+  Tests: `tests/test_session_title.py`, synthetic lists.
 - **settings.json** also asks before the `Workflow` tool (lanes are `lane` subagents, ecosys#184).
 
 Limits: these hooks read text, like the others. A merge run through a script, `bash -c`, `$(...)` capture or

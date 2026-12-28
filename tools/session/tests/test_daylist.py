@@ -156,6 +156,9 @@ class TestInsert(Fixture):
     def test_header_date(self):
         self.assertEqual(dl.header_date(SAMPLE.splitlines()), dt.date(2026, 3, 2))
         self.assertIsNone(dl.header_date(["# no date"]))
+        self.assertIsNone(dl.header_date(["# List · 99/99/2026 · S9"]))
+        two = "# List · after 01/03/2026 · T2 02/03/2026 · S9"
+        self.assertEqual(dl.header_date([two]), dt.date(2026, 3, 2))
 
 
 class TestMissing(Fixture):
