@@ -1301,3 +1301,294 @@ dates whose guard is still text only, unless `tools/lessons/known-gaps.yaml` lis
 - How: run `git fetch` in the main clone and `git cat-file -t <sha>` before sending the brief.
 - Seen: S46, 2026-12-27
 - Guard: text
+
+## Session S47 (2026-12-28)
+
+### Open the day before gathering anything
+- Why: the Pro session loaded the skill, saw yesterday's list and still gathered mail and pages first, because the skill said only 'before the report'.
+- How: do `daily-start` section 0 first: session number, day list, title.
+- Seen: ecosys#235, 2026-12-28
+- Guard: hook .claude/hooks/session-title.py
+
+### Read the merge verdict before any cleanup
+- Why: a merge was refused, the background task still ended with exit 0, and the next call removed the worktree and the local branch.
+- How: put `grep -q 'VERDICT: MERGED' <log> || exit 1` in front of the cleanup.
+- Seen: commerce-connector#10, 2026-12-28
+- Guard: text
+
+### Edit the PR text before the push, not right after it
+- Why: a push and an edit in the same second start two pr-title runs; one is cancelled and GitHub blocks the merge while every tool shows green.
+- How: if a merge is refused with green checks, look for a cancelled required check on the same commit and run it again.
+- Seen: commerce-connector#3, 2026-12-28
+- Guard: text
+
+### Look for adapted third-party code before the first push of a public branch
+- Why: a stemmer adapted from another project was pushed as own work, so the review could no longer come before the first push.
+- How: run reviewer-privacy and write the derived Provenance line, or use a pinned package.
+- Seen: ai-engineering-lab#13, 2026-12-28
+- Guard: tool tools/ship/merge (refuses the line at merge time only)
+
+### Never change the directory of the main session into a lane worktree
+- Why: one `cd` moved the whole session, and every push was blocked for about 15 min.
+- How: use absolute paths and `git -C`.
+- Seen: S47, 2026-12-28
+- Guard: hook .claude/hooks/ship-guard.py (blocks the push; not every form of the `cd`)
+
+### Ask for the edit itself before a lane changes guard hooks or settings
+- Why: the permission check denied the first guard write of a lane whose issue was approved.
+- How: get the yes for the named files in the session chat before the brief.
+- Seen: ecosys#237, 2026-12-28
+- Guard: text
+
+### Do not reserve a later migration number for a parallel lane
+- Why: the runner refuses a gap, so every database test of that branch would fail.
+- How: both lanes use the next number; the branch that merges second renames its file.
+- Seen: commerce-connector#7, 2026-12-28
+- Guard: test commerce-connector tests/test_migrate.py
+
+### Run the whole suite after merging main into parallel sibling work
+- Why: two modules had a file with the same name; each passed alone, and together the import took the wrong one.
+- Seen: claude-for-everyone-vi#27, 2026-12-28
+- Guard: test claude-for-everyone-vi tests/test_ten_file.py
+
+### Replay stored agent commands against a new guard before shipping it
+- Why: 13,681 recorded calls showed false blocks that hand-written cases had missed.
+- How: test private and public forms, and run the hook tests once outside the worktree folder.
+- Seen: ecosys#238, ecosys#239, 2026-12-28
+- Guard: test .claude/hooks/tests/test_lane_writes.py
+
+### Compare an option table of a guard with the help text of the tool
+- Why: `-c` was missing for one subcommand, so a comment was read as a file name.
+- How: one test per entry, from `<tool> <subcommand> --help`.
+- Seen: ecosys#239, 2026-12-28
+- Guard: text
+
+### Run the unmodified copy first in a mutation run
+- Why: a wrong test argument made all 195 mutants look caught; the real run had 14 survivors.
+- How: use `python3 -B`, and a target text that occurs exactly once.
+- Seen: ecosys#239, 2026-12-28
+- Guard: text
+
+### Run a test alone against the mutation of its own rule
+- Why: an end-to-end test still passed with the whole budget switched off, because a unit test failed first and hid it.
+- Seen: commerce-connector#6, 2026-12-28
+- Guard: text
+
+### Give each rule of an ADR a test that fails without the rule
+- Why: four rules were in the code and in the ADR, and removing them broke no test.
+- How: list the rules, break them one by one, and let an independent reviewer look for the rest.
+- Seen: commerce-connector#6, 2026-12-28
+- Guard: text
+
+### Remove a duplicate guard or test each one alone
+- Why: two identical guards hid each other: removing one failed no test.
+- Seen: ai-engineering-lab#10, 2026-12-28
+- Guard: text
+
+### Prove order in a concurrency test with events, not seconds
+- Why: four lock tests failed because the machine stood still, and it looked like a lock bug.
+- How: use a barrier or an event; measure seconds only when the deadline itself is under test. Do not run timing tests beside heavy jobs.
+- Seen: commerce-connector#5, 2026-12-28
+- Guard: test commerce-connector tests/test_tokens.py
+
+### Sample the machine while a long test series runs
+- Why: a cancelled statement in the database log does not say what it waited for; 5 of 6 failures could only be guessed.
+- How: record blocking processes and `/proc/pressure` each second, and keep the full output of each run.
+- Seen: commerce-connector#5, 2026-12-28
+- Guard: text
+
+### Move the position last in an iterator that can be retried
+- Why: the cursor moved before the page was checked, so a retry skipped 25 of 60 items without an error.
+- How: compare the whole result after an error on the first, a middle and the last page with a run without errors.
+- Seen: commerce-connector#6, 2026-12-28
+- Guard: test commerce-connector tests/test_shopify_client.py
+
+### Find the code that sends an event before you rely on it
+- Why: a shop platform sends no delete event for a product that is deleted without the trash; the code, the document and the test all assumed one.
+- How: read the platform source for each way of deleting: what the event means, what it carries and how its delivery id is built.
+- Seen: commerce-connector#3, commerce-connector#7, 2026-12-28
+- Guard: test commerce-connector tests/test_worker.py
+
+### Let an overlap check cover every id that can lead to the row
+- Why: the check compared only the event's own id, so a slow read of a variation brought a deleted product back.
+- Seen: commerce-connector#7, 2026-12-28
+- Guard: test commerce-connector tests/test_worker.py
+
+### Give a database loop that closes rows a fixed limit per call
+- Why: rows closed in the same transaction stay in the index, so each search walks past them again: 50,000 rows took 110 s, and with a limit of 100 a call took 10 ms.
+- Seen: commerce-connector#2, 2026-12-28
+- Guard: test commerce-connector tests/test_router_functions.py
+
+### Check the row count of a maintenance job under row level security
+- Why: without a tenant the job matches no row and still reports success.
+- How: set the tenant for each step and check the count before the old state is removed.
+- Seen: commerce-connector#5, 2026-12-28
+- Guard: text
+
+### Put one client-side deadline over all database work of a request
+- Why: server timeouts do not help when the server is silent; four such connections stopped the intake.
+- How: cover connect, statements and commit, and test it with a proxy that goes silent.
+- Seen: commerce-connector#3, 2026-12-28
+- Guard: test commerce-connector tests/test_intake.py
+
+### Order concurrent reads by a database sequence, not by a clock
+- Why: a clock can step back, and two reads can share a time.
+- Seen: commerce-connector#4, 2026-12-28
+- Guard: text
+
+### Test model promotion with a real registry and load the promoted model
+- Why: a broad `except` hid an error, so every new model was promoted, and mocks hid that it could not be loaded.
+- Seen: hcmc-aqi-mlops#4, 2026-12-28
+- Guard: test hcmc-aqi-mlops tests/test_evaluate.py
+
+### Check how much of a gain rests on a few rows
+- Why: 6 of 5,285 test rows carried most of a 12.5% gain; without them it was 4.7%.
+- How: compute the gain again without the largest errors and state both numbers.
+- Seen: hcmc-aqi-mlops#5, 2026-12-28
+- Guard: text
+
+### Print the sizes and a constant baseline next to each ratio or error
+- Why: a ratio of 1 hid vanishing and exploding values, and a book's model lost against a constant guess (0.42 against 0.40).
+- How: for a language model use the counts of single, pair and triple tokens from the same text.
+- Seen: S47, 2026-12-28
+- Guard: text
+
+### Count how often a safety mechanism acts before you say that it helps
+- Why: gradient clipping acted in 0 of 1,000 steps with the settings of a book, so on and off gave the same result.
+- Seen: S47, 2026-12-28
+- Guard: text
+
+### Say it when an experiment changed after its first result
+- Why: a note showed only the second design of an experiment.
+- How: name the first try and the reason for the change.
+- Seen: S47, 2026-12-28
+- Guard: text
+
+### Compare at a boundary with whole numbers
+- Why: `abs(0.16 - 0.15) <= 0.01` is false in floating point, and a rate came out as 0.218 instead of 0.325.
+- Seen: S47, 2026-12-28
+- Guard: text
+
+### Name the edition next to a chapter number
+- Why: a book site had new numbers and had already repaired the mistake that a note reported.
+- How: check the current text too before you say that a book is wrong.
+- Seen: S47, 2026-12-28
+- Guard: text
+
+### Open a page before you link to it
+- Why: a known community site answered with gambling content; status 200 is not enough.
+- Seen: S47, 2026-12-28
+- Guard: text
+
+### Print 'no error' when an expected exception does not come
+- Why: a check stayed silent, and the text nearly described an error that never happened.
+- Seen: S47, 2026-12-28
+- Guard: text
+
+### Look at one still frame of each layout of a generated video
+- Why: all automated gates passed while one frame showed a wrong molecule and one line a wrong fact.
+- How: read the spoken text as a teacher of the subject.
+- Seen: S47, 2026-12-28
+- Guard: text
+
+### Test a cut-off or refused model answer with text that holds the right value
+- Why: filler text hid that the stop reason was never checked.
+- Seen: claude-for-everyone-vi#26, 2026-12-28
+- Guard: text
+
+### Compare mock errors with the real SDK
+- Why: a mock and a wrapper can refuse what the API accepts; a wrapper then warns, it does not block.
+- Seen: claude-for-everyone-vi#20, 2026-12-28
+- Guard: text
+
+### List every input of a number that CI must compute again
+- Why: one input could not be published, and this was found only after the criterion was written.
+- Seen: ai-engineering-lab#11, 2026-12-28
+- Guard: text
+
+### Describe the released version in the tagged commit
+- Why: a package index freezes the README of the release; a later correction needs a new version.
+- Seen: process-sim-lab#29, 2026-12-28
+- Guard: ci process-sim-lab .github/workflows/release.yml
+
+### Start `ros2 launch` from a script with SIGINT switched on
+- Why: a shell lets background commands ignore SIGINT, so an old simulator kept running and mixed its clock with the next run.
+- How: `setsid env --default-signal=INT ros2 launch …`, stop the saved process id with SIGINT, then check that the group is empty.
+- Seen: physic-ai-for-everyone#10, 2026-12-28
+- Guard: test physic-ai-for-everyone lessons/04-gazebo-world/run.sh
+
+### Give each ROS container its own fixed domain id
+- Why: two runs heard each other's topics; an id built from text gave 804, which is out of range.
+- How: use a number from 0 to 232 and a separate Gazebo partition.
+- Seen: physic-ai-for-everyone#11, 2026-12-28
+- Guard: text
+
+### Check 'no contact' in a simulator with a case that must touch
+- Why: Gazebo reports no contact between two links of one joint, so the check was always green.
+- Seen: physic-ai-for-everyone#10, 2026-12-28
+- Guard: text
+
+### Accept or reject a simulation run by a rule set before the result
+- Why: an overloaded machine gave an error of 324 cm instead of about 25 cm.
+- How: set the limits for real-time factor and gaps first, and keep the rejected runs.
+- Seen: S47, 2026-12-28
+- Guard: text
+
+### Do not sample a simulated sensor in step with the controller
+- Why: at 100 Hz with a 100 Hz controller the accelerometer read nearly 0 while the robot accelerated at 1 m/s².
+- Seen: physic-ai-for-everyone#11, 2026-12-28
+- Guard: test physic-ai-for-everyone lessons/05-simulated-sensors
+
+### Repeat a new simulation test, also with less than one CPU
+- Why: two tests passed at first and failed only in a series at 0.8 CPU.
+- How: compare with the simulated truth, not with wall time.
+- Seen: physic-ai-for-everyone#11, 2026-12-28
+- Guard: text
+
+### Stop a process by the id you saved at its start
+- Why: a `ps | grep | kill` line also matched its own shell.
+- Seen: S47, 2026-12-28
+- Guard: text
+
+### Compare each exercise and settings file with graded material before a lane writes it
+- Why: two exercises, one sentence and one settings line of a public plan matched open graded questions; it was found only when the provenance line needed the words 'none match'.
+- How: name the comparison as a 'Done when' line in the brief of each lesson.
+- Seen: physic-ai-for-everyone#16, 2026-12-28
+- Guard: text
+
+### Judge a navigation run with the true pose, not with the success flag of the planner
+- Why: one run 'reached' its goal 0.33 m away with a tolerance of 0.25 m, because the localization was off.
+- Seen: physic-ai-for-everyone#16, 2026-12-28
+- Guard: text
+
+### Give ROS 2 command line tools and lifecycle starts a time limit and a second try
+- Why: the map saver failed once with its default of 2 s, and one start of the navigation servers never became active.
+- Seen: physic-ai-for-everyone#16, 2026-12-28
+- Guard: text
+
+### Tell a reviewer that downloads files the absolute target folder
+- Why: a failed `mkdir` made the `cd` skip, and 14 third-party files landed in the root of a public checkout.
+- How: write `curl -o <absolute path>` in the brief, and run `git status` after each agent.
+- Seen: S47, 2026-12-28
+- Guard: text
+
+### Give a test about order between processes a wide database limit
+- Why: one of 20 runs failed because a checkpoint stalled the commits for more than 3 s.
+- How: a test about the limit itself sets its own small one.
+- Seen: commerce-connector#16, 2026-12-28
+- Guard: text
+
+### Count patience for your own request gap per request, not per read
+- Why: a read with many pages used up its patience on our own gap and would have started again for ever.
+- Seen: commerce-connector#16, 2026-12-28
+- Guard: test commerce-connector tests/test_woocommerce_client.py
+
+### Ask for a second answer before a 404 means 'does not exist'
+- Why: a shop platform sends the same 404 for objects that it cannot load, and for products with a deleted key.
+- Seen: commerce-connector#16, 2026-12-28
+- Guard: test commerce-connector tests/test_woocommerce_client.py
+
+### Catch ArithmeticError next to ValueError when JSON numbers become Decimal
+- Why: `decimal.InvalidOperation` is no ValueError, so a number with a huge exponent left the error handling.
+- Seen: commerce-connector#16, 2026-12-28
+- Guard: test commerce-connector tests/test_woocommerce_client.py
