@@ -1549,3 +1549,46 @@ dates whose guard is still text only, unless `tools/lessons/known-gaps.yaml` lis
 - Why: a `ps | grep | kill` line also matched its own shell.
 - Seen: S47, 2026-12-28
 - Guard: text
+
+### Compare each exercise and settings file with graded material before a lane writes it
+- Why: two exercises, one sentence and one settings line of a public plan matched open graded questions; it was found only when the provenance line needed the words 'none match'.
+- How: name the comparison as a 'Done when' line in the brief of each lesson.
+- Seen: physic-ai-for-everyone#16, 2026-12-28
+- Guard: text
+
+### Judge a navigation run with the true pose, not with the success flag of the planner
+- Why: one run 'reached' its goal 0.33 m away with a tolerance of 0.25 m, because the localization was off.
+- Seen: physic-ai-for-everyone#16, 2026-12-28
+- Guard: text
+
+### Give ROS 2 command line tools and lifecycle starts a time limit and a second try
+- Why: the map saver failed once with its default of 2 s, and one start of the navigation servers never became active.
+- Seen: physic-ai-for-everyone#16, 2026-12-28
+- Guard: text
+
+### Tell a reviewer that downloads files the absolute target folder
+- Why: a failed `mkdir` made the `cd` skip, and 14 third-party files landed in the root of a public checkout.
+- How: write `curl -o <absolute path>` in the brief, and run `git status` after each agent.
+- Seen: S47, 2026-12-28
+- Guard: text
+
+### Give a test about order between processes a wide database limit
+- Why: one of 20 runs failed because a checkpoint stalled the commits for more than 3 s.
+- How: a test about the limit itself sets its own small one.
+- Seen: commerce-connector#16, 2026-12-28
+- Guard: text
+
+### Count patience for your own request gap per request, not per read
+- Why: a read with many pages used up its patience on our own gap and would have started again for ever.
+- Seen: commerce-connector#16, 2026-12-28
+- Guard: test commerce-connector tests/test_woocommerce_client.py
+
+### Ask for a second answer before a 404 means 'does not exist'
+- Why: a shop platform sends the same 404 for objects that it cannot load, and for products with a deleted key.
+- Seen: commerce-connector#16, 2026-12-28
+- Guard: test commerce-connector tests/test_woocommerce_client.py
+
+### Catch ArithmeticError next to ValueError when JSON numbers become Decimal
+- Why: `decimal.InvalidOperation` is no ValueError, so a number with a huge exponent left the error handling.
+- Seen: commerce-connector#16, 2026-12-28
+- Guard: test commerce-connector tests/test_woocommerce_client.py
