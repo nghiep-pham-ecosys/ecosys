@@ -2,7 +2,9 @@
 
 PreToolUse hooks from spec §9.7. Each reads one JSON payload on stdin, exits 2 with a reason
 on stderr to block, and exits 0 to allow. The five guards in the first rows fail closed on bad input
-or a crash (workspace-boundary-guard fails open on a crash). The working-rule hooks below them
+or a crash (workspace-boundary-guard fails open on a crash), and four of them (`ship-guard`, `worktree-guard`,
+`secret-path-guard`, `public-safe-guard`) also when they cannot start (see [When a guard cannot start](#when-a-guard-cannot-start)).
+The working-rule hooks below them
 (see [Working-rule hooks](#working-rule-hooks)) block bad input but fail open on a crash, with a note
 on stderr, because they guard habits from the lesson log, not secrets. One part differs: the tracker rule of
 mail-guard fails closed.
@@ -14,6 +16,7 @@ see and which controls catch it instead.
 | Hook | Tools | Blocks |
 |---|---|---|
 | `ship-guard.py` | Bash, Write, Edit, MultiEdit, NotebookEdit | subagents: writes in the main checkout and its child repos (see [Lane writes](#lane-writes)); lanes: push in every form, `reset --hard`, `clean -f`, skipped hooks, git aliases, includes and injected git config, writes to git config and hooks, the merge tool, gh writes, computed command names and git subcommands, `xargs git/gh/sops/age`, unreadable text piped into a shell; everyone: `gh pr merge`, REST and GraphQL merges, `gh alias set/import`, writes to the gh config, computed gh subcommands, computed command names that could be git/gh/sops/age |
+| `ship-guard.py` (asks) | Bash | never blocks here: in the main session a stop point of ADR 0003 opens the permission prompt (see [Stop points](#stop-points)) |
 | `worktree-guard.py` | Bash | `git worktree add/move` outside `.tmp-session/wt/` (also through a symlink, a same-line alias or `$PWD`) |
 | `secret-path-guard.py` | file tools, Bash | `.env*` (not `.env.example` or `*.sops.*`), `*.pem`/`*.key` and globs that can match them, `~/.config/sops/`, the local denylist, recursive readers started above those two folders, decryption (also behind a computed command name or in a command-valued environment variable), `xargs cat` of secret names |
 | `public-safe-guard.py` | Write, Edit, MultiEdit, NotebookEdit, Bash | a term from the local denylist going into a public repo, also from the body, notes or message file of a gh or git command; such a file that the hook cannot read (see [public-safe-guard](#public-safe-guard)) |
@@ -204,6 +207,43 @@ Limits: git commands that change the main checkout (`git -C <main> checkout -- .
 `find -delete` and `-exec rm {}`, `tar -C`, `unzip -d`, `curl -o`, `patch`, and files that a program writes (`python3 x.py`,
 `just`, a formatter) are not seen. Another lane's worktree is open: no payload field names the worktree of a lane.
 Tests: `tests/test_lane_writes.py`.
+
+## Stop points
+
+`_ownerstops.py`, used by `ship-guard` (ecosys#237). ADR 0003 lists actions that need Nghiep's yes each time. Lanes are
+blocked from them. For the main session `ship-guard` answers `ask`, and Claude Code shows the permission prompt, also in
+auto mode. The rule reads the parsed command, so it sees the forms that a permission prefix misses:
+`env -u GH_TOKEN gh ...`, `gh repo -R x delete`, `bash -c '...'`, `$(...)`.
+
+| Asks for | Does not ask for |
+|---|---|
+| `gh repo create/fork/delete/archive/unarchive/rename/edit`, `repo sync --force`, deploy keys, autolinks, secrets, variables, `workflow enable/disable`, `auth login/refresh`, SSH and GPG keys, `codespace create` | reads, `repo clone`, `auth status/switch` |
+| a write `gh api` call, or `curl`/`wget` to the GitHub API, to an endpoint that is not on the routine list; a `DELETE` of anything but a label, an assignee, a reviewer, a lock or a reaction | issues, comments, PRs, labels, milestones, statuses, workflow dispatches and reruns, new git refs |
+| a GraphQL mutation that is not on the routine list | board fields and items, issues, comments, PRs, reviews |
+| `git push` with force, `+ref`, `:ref`, `--delete`, `--mirror`, `--prune`, a ref from `git -c remote.*.push`, or an argument from outside the line | a normal push, also with a variable set on the same line |
+| `git branch -D` while merging the branch into `origin/HEAD` would still change something; `git update-ref -d`; `git clean -f` | the same after a (squash) merge, on a line that runs the merge tool first, or for a branch that does not exist; `git branch -d` |
+| `rm`, `unlink`, `shred`, `find -delete` or `find -exec rm` outside `.tmp-session/`, `/tmp`, `/var/tmp`, `/dev/shm` and `~/.cache`, or with a path the hook cannot read | `git rm`, `__pycache__`, `node_modules` and tool caches |
+| `gh issue/release/run/project/label/gist delete`, `gh issue transfer`, `pr close --delete-branch`, `gist create`, `release create` without `--draft`, `release edit`, `project edit --visibility`, a workflow run with `mode=reply` | closing, `release create --draft`, a run with `mode=list` or `event=daily` |
+
+An unknown write asks: a new endpoint or mutation of the daily work goes on the routine list in `_ownerstops.py`, with a
+test. Replayed on 7,263 main-session commands of six days (2026-12-29), the rule asked 122 times.
+
+Not seen: a stop point behind a launcher the parser does not know (`uv run`, `parallel`), inside a script, a `just`
+recipe or a library; `rm` in a line whose `cd` failed or ran in a subshell; other deletes (`git reset --hard`,
+`git stash drop`, `mv` over a file, `rsync --delete`, Python); an MCP tool; money, messages and forms on the web. The
+merge tool started from inside another program by a lane is not refused by the tool itself. Tests:
+`tests/test_owner_stops.py`.
+
+## When a guard cannot start
+
+By default Claude Code lets a call through when a hook ends with an exit code other than 0 or 2, has no file or runs into
+its timeout. The four entries above carry `"onFailure": "block"` in `settings.json` (Claude Code 2.1.295 or later; checked
+on the hooks page on 2026-12-29), so such a failure blocks the call. An older Claude Code does not know the field:
+unverified what it does with it.
+
+Way back when a broken guard blocks every Bash call: Nghiep types
+`! git -C ~/projects/nghiep-pham-ecosys restore .claude` in the prompt (a `!` line does not pass the hooks), or removes the
+`onFailure` field by hand.
 
 ## public-safe-guard
 
@@ -528,7 +568,8 @@ from the main clone.
 - **settings.json** also asks before the `Workflow` tool (lanes are `lane` subagents, ecosys#184).
 
 Limits: these hooks read text, like the others. A merge run through a script, `bash -c`, `$(...)` capture or
-`cd tools/ship && ./merge` is not checked for its verdict; a `cd` through a variable is not followed; `just`
+`cd tools/ship && ./merge` is not checked for its verdict; with an appended log (`merge 3 >> m.log`, `tee -a`) an old
+`VERDICT: MERGED` in the file can pass the grep of a later merge, so give each merge its own log; a `cd` through a variable is not followed; `just`
 recipes are not seen by the GH_TOKEN rule (the `ws-*` and `board-export` recipes drop the token in their tools;
 run others as `env -u GH_TOKEN just ...`); a time written by a program
 that does not name the file in the command is not seen; a handover file written through Bash is not seen.
@@ -671,9 +712,10 @@ Known false positives (the guards err on the side of blocking):
 
 The backstops, which act on the effect instead of the text:
 
-- **settings.json permissions.** `deny` rules (`Bash(gh pr merge*)`, `Bash(sops -d*)`,
-  `Bash(age -d*)`, the GitHub MCP merge tool, secret `Read` paths) and `ask` rules
-  (`Bash(git push*)`, `gh api -X POST`, `gh workflow run`) are enforced by Claude Code itself.
+- **settings.json permissions.** The `deny` and `ask` rules are enforced by Claude Code itself. They match the start of
+  the command text only, so `env -u GH_TOKEN gh ...` passes them; the hooks read the parsed command.
+  `tests/test_settings.py` holds the `ask` rules and the Bash rules of `deny` as they are. `git push` is on the allow
+  list; the forced and deleting forms ask through `ship-guard`.
 - **Branch rulesets on public repos.** Rules such as required pull requests, required checks
   and no force push are enforced by GitHub, so they stop a bad push or merge whatever client
   sent it.
