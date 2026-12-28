@@ -12,7 +12,8 @@ the sections it owns, and the seat and Saturday/Sunday skips come from the SKIPS
 tool or file prints one n/a line): tools/ws/status --ci, gh search prs (merged since yesterday), tools/board/export
 --stdout, tools/jobs/check --section closures|followups|prep, private/ops/learn/deadlines.py --days 14,
 check_sohoc.py --days 2 and check_listening.py --through <tomorrow>, lab-to-prod tools/post_status.py --days
-<days of the week so far, at least 3> --fetch, today's rows of private/ops/plan/sessions.yaml, and `just pending-cleanup` in nghiep-motion-studio.
+<days of the week so far, at least 3> --fetch, today's rows of private/ops/plan/sessions.yaml, `just pending-cleanup` in nghiep-motion-studio,
+and the Workflow runs of the ISO week (~/.claude/projects/*/*/workflows/wf_*.json) against agent.workflows_per_week.
 The first line is a warning when the day's list (.tmp-session/VIEC-HOM-NAY.md) is missing or not dated today; it is
 checked on every run, also when the stored summary is reused, and is never written to the file (ecosys#235).
 Connectors (calendar, day-job trackers, Gmail) are never called: one `kết nối:` line names what the session calls.

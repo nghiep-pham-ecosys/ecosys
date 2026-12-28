@@ -88,6 +88,7 @@ class Context:
     gh: list[str] | None = None     # gh command prefix; None = not found
     just: list[str] | None = None   # just command prefix; None = not found
     env: dict | None = None
+    home: Path | None = None        # holds .claude/projects; None = the user's home
 
     @property
     def weekend(self) -> bool:
@@ -341,6 +342,32 @@ def src_sessions(ctx: Context) -> Section:
         detail += [f"  - {i}" for i in items]
     return Section("sessions", 1, f"{label}: cửa sổ {'; '.join(parts)} ({source})", "\n".join(detail), source)
 
+
+def src_workflows(ctx: Context) -> Section:
+    """Workflow runs of the ISO week next to `workflows_per_week` (ops#389). The files do not show which runs Nghiep
+    asked for or that ran under ultracode (the limit leaves those out), so the line gives the total and says so."""
+    import _workflowlib as wl  # here, not at the top: _workflowlib and _tokenslib import this module
+    label, source = "Workflow", "wf_*.json"
+    runs = wl.week_runs(ctx.root, ctx.today, ctx.home)
+    limit, why = wl.weekly_limit(ctx.root)
+    cap_text = f"trần {limit}" if limit is not None else f"trần n/a ({why})"
+    if runs.problems:
+        reason = "; ".join(runs.problems) + (f"; đọc được {runs.total} lượt" if runs.total else "")
+        line = f"{label}: n/a ({reason}) / {cap_text} ({source})"
+    else:
+        line = f"{label}: {runs.total} lượt tuần này / {cap_text} (gồm lượt anh yêu cầu và ultracode; {source})"
+    sunday = runs.monday + dt.timedelta(days=6)
+    detail = [f"Tuần {runs.monday:%d/%m}–{sunday:%d/%m}, giờ Việt Nam, tính theo giờ bắt đầu; {cap_text}."]
+    detail += [f"- Không đọc được: {p}" for p in runs.problems]
+    for day, statuses in runs.per_day.items():
+        if day > ctx.today and not statuses:
+            continue  # a day still to come; with an older --today, later days with runs stay in the list
+        count = str(sum(statuses.values()))
+        if runs.problems:
+            count = f"n/a (đọc được {count})"
+        states = ", ".join(f"{k} {v}" for k, v in sorted(statuses.items()))
+        detail.append(f"- {WEEKDAY_VI[day.weekday()]} {day:%d/%m}: {count}" + (f" ({states})" if states else ""))
+    return Section("workflows", 1, line, "\n".join(detail), source)
 
 
 def parse_ws_table(text: str) -> list[dict]:
@@ -698,6 +725,7 @@ def gather(ctx: Context, timeouts: dict | None = None) -> list[Section]:
     t = {**TIMEOUTS, **(timeouts or {})}
     states = plan(ctx.seat, ctx.today)
     sources = [("sessions", 1, None, lambda: src_sessions(ctx)),
+               ("workflows", 1, None, lambda: src_workflows(ctx)),
                ("ws", 3, None, lambda: src_ws(ctx, t["ws"])),
                ("merged", 3, None, lambda: src_merged(ctx, t["merged"])),
                ("board", 3, None, lambda: src_board(ctx, t["board"])),
@@ -743,10 +771,24 @@ def cap(lines: list[str], tail: str, limit: int = MAX_LINES) -> list[str]:
     return lines + [tail[:LINE_WIDTH]]
 
 
+def section_lines(sections: list[Section]) -> list[str]:
+    """One line per section. The Workflow count takes no line of its own, because a Team weekday already fills
+    MAX_LINES: it joins the `1. Lịch` line, else the shortest line, that keeps the result within LINE_WIDTH."""
+    shown = [(s, f"{s.section}. {s.line}" if s.section else s.line) for s in sections if s.key != "workflows"]
+    lines = [text for _, text in shown]
+    for extra in (s for s in sections if s.key == "workflows"):
+        order = sorted(range(len(lines)), key=lambda i: (shown[i][0].key != "sessions", len(lines[i])))
+        host = next((i for i in order if len(lines[i]) + 3 + len(extra.line) <= LINE_WIDTH), None)
+        if host is None:
+            lines.append(extra.line)
+        else:
+            lines[host] += f" · {extra.line}"
+    return lines
+
+
 def summary_lines(ctx: Context, sections: list[Section], file_label: str) -> list[str]:
     lines = [header_line(ctx), *skip_lines(ctx.seat, ctx.today)]
-    for s in sections:
-        lines.append(f"{s.section}. {s.line}" if s.section else s.line)
+    lines += section_lines(sections)
     lines.append(connector_line(ctx.seat, ctx.today))
     for extra in (chrome_line(ctx.seat, ctx.today), session_line(ctx.seat, ctx.today)):
         if extra:
