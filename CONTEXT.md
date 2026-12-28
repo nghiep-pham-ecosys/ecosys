@@ -31,12 +31,12 @@ merge it, and `just ws-workspace` writes a gitignored local VS Code workspace th
 | `ops` | private | `private/ops` | ecosys | job pipeline, plans, capacity, deadlines, session logs, memory, private lessons |
 | `vault` | private | `private/vault` | profile | profile facts, stories, drafts, research notes |
 | `lab-to-prod` | public | `projects/lab-to-prod` | content | content lab: calendar, posts, blog, render and publish workflows |
-| `claude-for-everyone-vi` | private | `projects/claude-for-everyone-vi` | learn | learning material project |
-| `physic-ai-for-everyone` | private | `projects/physic-ai-for-everyone` | lab | Physical AI side project |
+| `claude-for-everyone-vi` | public | `projects/claude-for-everyone-vi` | learn | learning material project |
+| `physic-ai-for-everyone` | public | `projects/physic-ai-for-everyone` | lab | Physical AI side project |
 | `nghiep-motion-studio` | public | `projects/nghiep-motion-studio` | lab | motion studio side project |
 | `process-sim-lab` | public | `projects/process-sim-lab` | lab | chemical process and equipment simulation with an agent interface |
 | `d2l-notes` | private | `projects/d2l-notes` | learn | Dive into Deep Learning study notes and executed code, English and Vietnamese |
-| `ple-harness` | private | `projects/ple-harness` | lab | agent harness for the Kaggle PLE engineering benchmark |
+| `ple-harness` | public | `projects/ple-harness` | lab | agent harness for the Kaggle PLE engineering benchmark |
 | `hcmc-aqi-mlops` | public | `projects/hcmc-aqi-mlops` | lab | MLOps learning project: PM2.5 forecast for Ho Chi Minh City with Airflow, MLflow, FastAPI and Grafana |
 | `ai-engineering-lab` | public | `projects/ai-engineering-lab` | lab | small, tested LLM systems with climate, materials and chemistry data (ADR 0004, ADR 0005) |
 | `commerce-connector` | public | `projects/commerce-connector` | lab | multi-tenant connector: orders and stock from online shops into one common model |

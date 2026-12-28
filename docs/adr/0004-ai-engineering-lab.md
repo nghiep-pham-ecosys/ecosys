@@ -143,7 +143,8 @@ ai-engineering-lab/
   - small: Qwen3 8B on the local GPU, fallback a small Groq model;
   - large: a large Groq model, fallback Gemini Flash Lite, then Gemma;
   - judge: a Groq model from a different family than the generator;
-  - embeddings and reranker: local (bge-m3, bge-reranker-v2-m3).
+  - embeddings and reranker: local (bge-m3, bge-reranker-v2-m3). Changed for project 2 on 2026-12-28: two smaller models,
+    because the laptop has 7.9 GB of RAM (ADR 0002 of `ai-engineering-lab`, accepted by Nghiep).
 - CI and cloud routines only replay recorded responses (cassettes). `core/` raises an error when a replay misses.
   No model key is stored in CI.
 - Free-tier keys are created by Nghiep after a yes (ADR 0003) and live outside the repo.
