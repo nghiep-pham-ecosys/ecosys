@@ -26,7 +26,7 @@ Each rule names what enforces it. A rule without a guard is a ritual step with a
 |---|---|---|
 | 1 | Start sessions at the workspace root. Read `CONTEXT.md`, then the target repo's `CLAUDE.md`. | ritual: `session` start; hook `session-start-check` warns in a worktree |
 | 2 | Plan within the area budgets and WIP limits of `private/ops/plan/capacity.yaml`. | ritual + capacity check: `weekly-review` |
-| 3 | Lanes work only in worktrees under `.tmp-session/wt/`, created with an absolute path. | hook `worktree-guard` |
+| 3 | Lanes work only in worktrees under `.tmp-session/wt/`, created with an absolute path, never in the main checkout. | hooks `worktree-guard`, `ship-guard` |
 | 4 | Subagents never push, merge, open PRs, run workflows or call write APIs. | hook `ship-guard` |
 | 5 | Merge only through `tools/ship/merge`. | hook `ship-guard` + settings deny `gh pr merge` |
 | 6 | No paid API or paid service without an explicit yes, with the monthly cost stated first (P5). | ritual: ADR 0003 approvals |
@@ -41,6 +41,7 @@ Each rule names what enforces it. A rule without a guard is a ritual step with a
 | 15 | Write done-line times from the clock, never estimated. | hook `clock-guard` |
 | 16 | No claude.ai links in commits, PRs or issues of public repos; public commits carry only `Co-Authored-By`. | hook `claude-link-guard` |
 | 17 | Personal mail stays in the Pro session; the claude.ai Gmail connector writes only there, with Nghiep's yes. | hook `mail-guard` (blocks the Gmail MCP server's writes, warns on the connector) + settings deny; settings `ask` for `Workflow` |
+| 18 | The day-job trackers are read-only here. | hook `mail-guard` |
 
 A lesson that keeps coming back becomes a guard (P7, `lessons` §4), then this table gets one line for it.
 

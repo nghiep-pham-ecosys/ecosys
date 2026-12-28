@@ -101,7 +101,7 @@ one short block per section, in this order:
 5. **Day job (read-only).** [CC Team] The work block from the calendar, then the trackers through the Linear and Jira
    connectors: items assigned to Nghiep or updated in the last day, grouped as done / in progress / in review /
    blocked, one line each. Report in the session chat only: never write it to a file, commit, issue, Notion or the inbox
-   (root `CLAUDE.md`). Never write to the trackers. No connector on this account → say so and skip.
+   (root `CLAUDE.md`). Hook `mail-guard` blocks writes. No connector on this account → say so and skip.
 6. **Tin ngành.** [Pro] Two or three items from the newsletters and alerts of the step 2 query (open at most those), plus
    the useful posts of the Messenger channel "AI Updates" since the last working morning (Nghiep, 2026-12-26; the
    "Messages" recipe). One line each with the link; "không có tin mới" when there is none. No mail access → read the

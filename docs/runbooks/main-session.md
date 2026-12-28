@@ -71,7 +71,7 @@ session-start-check warns when a row has no single owner or disagrees with `SKIP
 | Notion inbox and pages | `notion-ecosys` | both | check the workspace with `notion-get-self` first |
 | Board, PRs, runs | `gh`, `just board-export` | CC Team | |
 | Jobs | `just jobs-check` | CC Team | |
-| Day-job trackers | Linear and Jira connectors, read-only | CC Team | summary in the session chat only, never written anywhere (root `CLAUDE.md`, exception 2026-11-22); skipped when the account has no such connector |
+| Day-job trackers | Linear and Jira connectors (hook `mail-guard`) | CC Team | summary in the session chat only, never written anywhere (root `CLAUDE.md`, exception 2026-11-22); skipped when the account has no such connector |
 
 ## Lanes
 

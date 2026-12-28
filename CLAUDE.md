@@ -12,9 +12,9 @@
 This file replaces the global day-job rules for every session opened in this workspace.
 
 - No AWS commands, no day-job accounts or profiles. Two exceptions. (1) Nghiep, 2026-11-22: the main session may **read**
-  the day-job trackers (the Linear and Jira connectors) to report day-job progress in its own chat. Read-only; the
-  report is never written to a file, commit, issue, PR, Notion page or inbox line. (2) Nghiep, 2026-12-27: the Pro session
-  may click an approval step on the day-job admin site after his yes to that run (`docs/runbooks/main-session.md`, "Day job").
+  the day-job trackers (the Linear and Jira connectors) to report day-job progress in its own chat. Read-only (hook
+  `mail-guard`); the report is never written to a file, commit, issue, PR, Notion page or inbox line. (2) Nghiep,
+  2026-12-27: the Pro session may click an approval step on the day-job admin site after his yes to that run (`docs/runbooks/main-session.md`, "Day job").
 - No `handoff.md`. Session state lives in `private/ops` (memory block and session log, skill `session`).
 - Claude Code plans from `private/ops/plan/master-plan.md`, `private/ops/plan/sessions.yaml` and the board. No Chat
   line is needed to start (ADR 0006).
@@ -48,10 +48,10 @@ Each rule names what enforces it.
 |---|---|
 | Start sessions at the workspace root. Read `CONTEXT.md`, then the target repo's `CLAUDE.md`. | ritual (skill `session`) |
 | Plan within the `capacity.yaml` budgets and WIP limits. | skill `weekly-review` |
-| Lanes work in worktrees under `.tmp-session/wt/` only. | hook `worktree-guard` |
+| Lanes work in worktrees under `.tmp-session/wt/` only, never in the main checkout. | hooks `worktree-guard`, `ship-guard` |
 | Never touch other folders under `~/projects`; they are not part of this workspace. | hook `workspace-boundary-guard` |
 | Subagents never push, merge, open PRs or run workflows. | hook `ship-guard` |
-| Repeated shell and session slips are blocked: a lost merge verdict, a lane `cd`, `GH_TOKEN`, zsh splits, `pkill -f`, a future clock time, claude.ai links in public repos, Gmail MCP writes, a lane brief with a missing Test command or Checked line. | hooks `shell-guard`, `clock-guard`, `claude-link-guard`, `mail-guard`, `lane-brief-guard`, `session-start-check` (`.claude/hooks/README.md`) |
+| Repeated shell and session slips are blocked: a lost merge verdict, a lane `cd`, `GH_TOKEN`, zsh splits, `pkill -f`, a future clock time, claude.ai links in public repos, Gmail MCP writes, day-job tracker writes, a lane brief with a missing Test command or Checked line. | hooks `shell-guard`, `clock-guard`, `claude-link-guard`, `mail-guard`, `lane-brief-guard`, `session-start-check` (`.claude/hooks/README.md`) |
 | Merge only through `tools/ship/merge`. Raw `gh pr merge` is blocked. | hook `ship-guard` + deny list |
 | Never read `.env*`, keys, sops files, `~/.config/sops/**` or the local denylist. | hook `secret-path-guard` |
 | No paid API or paid service without an explicit yes, with the monthly cost stated first (P5). | ADR 0003 |

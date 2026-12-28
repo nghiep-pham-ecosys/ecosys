@@ -169,7 +169,8 @@ class ShipGuardLaneR3Test(HookCase):
         self.allowed(["git commit -F - <<'MSG'\nfeat: x\n\nUse `git push` later; $(not run)\nMSG",
                       "cat > docs/x.md <<EOF\nRun \\`git push\\` later\nEOF",
                       "git status # what's next", 'git commit -m "fix #12: don\'t"', "echo $(( $a + 1 ))",
-                      "(( i++ ))", "echo $((1<<2))", "echo $((1<<2)); cat > f <<'E'\ngit push\nE"])
+                      "(( i++ ))", "echo $((1<<2))", "echo $((1<<2)); cat > f <<'E'\ngit push\nE"],
+                     key="sub-wt-bash")
 
     # A3
     def test_block_computed_command_words(self):

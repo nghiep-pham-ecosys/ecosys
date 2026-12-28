@@ -28,6 +28,11 @@ arguments through xargs, pipe text the guard cannot read into a shell,
 or run a command whose name, or whose git/gh subcommand, is computed by
 the shell ($(...), backticks, $VAR, globs).
 
+Subagents (payload with agent_id) may not write in the main checkout, child
+repos included: file tools and the write targets of a Bash line, by real
+path. Their worktree, .tmp-session/S<n>/<lane>/ and every place outside the
+workspace stay open. The rule and its reasons: _lanewrites.py (ecosys#238).
+
 Everyone: no raw `gh pr merge`, no merge through `gh api` (PUT
 .../pulls/<n>/merge, POST .../merges, GraphQL mergePullRequest,
 enablePullRequestAutoMerge or mergeBranch, GraphQL from a file or stdin,
@@ -59,6 +64,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import _guardlib as g  # noqa: E402
+import _lanewrites  # noqa: E402
 
 NAME = "ship-guard"
 FILE_TOOLS = {"Write", "Edit", "MultiEdit", "NotebookEdit"}
@@ -624,6 +630,8 @@ def _check_file_tool(payload, project, cwd):
             path = g.expand_path(val, cwd, project, home)
             lane = g.is_lane(payload, [], cwd, project) or g.is_under(path, g.wt_root(project))
             reason = _protected_reason(_protected_kind(path, home), path, lane)
+            if not reason and g.is_subagent(payload):
+                reason = _lanewrites.file_tool_reason(path, project)
             if reason:
                 return reason
     return None
@@ -646,6 +654,8 @@ def check(payload):
     infos = g.command_infos(command)
     lane = g.is_lane(payload, infos, cwd, project)
     reason = _check_bash(command, infos, lane, project, cwd)
+    if not reason and g.is_subagent(payload):
+        reason = _lanewrites.bash_reason(command, cwd, project)
     if reason and lane and reason.startswith("lanes may not"):
         reason += _main_session_hint(payload, infos, cwd, project)
     return reason
