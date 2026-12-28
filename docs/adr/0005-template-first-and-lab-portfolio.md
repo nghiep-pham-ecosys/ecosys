@@ -67,6 +67,9 @@
 | `platform-lab` | public | lab | planned (no repo yet) | when another lab is paused or done |
 | `nghiep-motion-studio` | public | lab | paused (spec only) | — |
 
+The table shows the day of the decision. Today's visibility is in `repos.yaml`: `physic-ai-for-everyone` is public
+(checked 2026-12-28).
+
 - Spec §2.2 lets a new side project into `lab` only when another one is paused.
   - ADR 0004's stated exception to §2.2 is extended: `lab` WIP grows without a pause, one repo at a time. It is 2 now,
     3 from 2026-W52, and 4 in 2027-Q1. The WIP limit of 4 was set on 2026-11-16.

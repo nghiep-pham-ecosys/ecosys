@@ -42,10 +42,14 @@ any trial and error. Each recipe says how to prove the step worked.
 
 ### Post an approved comment
 
-Only a draft Nghiep approved, as it is, on someone else's post. The steps worked 11 of 11 times on 2026-12-24; these
-scripts were rewritten from them and have **not run on LinkedIn yet**. Prove them on the first post, one step at
-a time, and correct them here. After that, use one `browser_batch` per post. A thrown error stops the batch: do not
-work around it, and never click by screen position.
+Only a draft Nghiep approved, as it is, on someone else's post. The scripts worked on 5 of 5 posts on 2026-12-28, with the
+corrections below; the longer climb in `up` is written down from that run, so watch it on the first post. Use one `browser_batch` per post. A thrown error stops the batch: do not work around it, and never click by
+screen position.
+
+- A post below the screen: the editor appears only after a real scroll. After step 1, use `find` for the Comment button and
+  `scroll_to` (or `scroll`), wait 2 s, then run step 2. `scrollIntoView` in a script is not enough.
+- Two posts on one page: reload the page between them, because the cursor stays in the comment that was just sent.
+- Keep the head in `sessionStorage` for the next pages of the same site, so it is not copied again.
 
 Each script is `(()=>{ <head> <one step> })()`. `KEY` = the first sentence of the post; `LEN`, `START`, `END` = length,
 first and last 30 characters of the approved draft, whitespace collapsed to single spaces. Keep them synchronous:
@@ -58,7 +62,9 @@ const n=s=>s.replace(/\s+/g,' ').trim(),die=m=>{throw new Error(m)};
 const feeds=e=>(e.innerText.match(/(^|\n)Feed post(?=\n|$)/g)||[]).length;
 const btns=(e,f)=>[...e.querySelectorAll('button')].filter(f),opener=b=>/^comment$/i.test(b.getAttribute('aria-label')||'');
 const has=e=>n(e.textContent).includes(KEY);
-const up=e=>{while(e&&!(feeds(e)===1&&btns(e,opener).length))e=feeds(e)>1?null:e.parentElement;return e};
+const up=e=>{while(e&&!(feeds(e)===1&&btns(e,opener).length))e=feeds(e)>1?null:e.parentElement;
+  // the first match can leave the editor out: go on while the parent still holds only this post
+  while(e&&e.parentElement&&!e.parentElement.matches('main')&&feeds(e.parentElement)===1)e=e.parentElement;return e};
 const posts=[...new Set([...document.querySelectorAll('main *')].filter(e=>has(e)&&![...e.children].some(has)).map(up))];
 if(posts.length!==1||!posts[0])die('post not found exactly once');
 const post=posts[0],ed=document.activeElement;
