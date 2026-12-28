@@ -1592,3 +1592,23 @@ dates whose guard is still text only, unless `tools/lessons/known-gaps.yaml` lis
 - Why: `decimal.InvalidOperation` is no ValueError, so a number with a huge exponent left the error handling.
 - Seen: commerce-connector#16, 2026-12-28
 - Guard: test commerce-connector tests/test_woocommerce_client.py
+
+### Find the rows without a time before you offer a filter by time
+- Why: drafts have no creation time in GMT, so they disappeared from a list that looked whole.
+- Seen: commerce-connector#16, 2026-12-28
+- Guard: test commerce-connector tests/test_woocommerce_client.py
+
+### Check that the server obeyed each sort order that a proof depends on
+- Why: only the lists by id were checked; a list by update lost a row without an error.
+- Seen: commerce-connector#16, 2026-12-28
+- Guard: test commerce-connector tests/test_woocommerce_client.py
+
+### Test a tolerance against the smallest failure that it must still catch
+- Why: a brief asked for one hour of tolerance, and the known failure was a fall of 99 s.
+- Seen: commerce-connector#16, 2026-12-28
+- Guard: test commerce-connector tests/test_woocommerce_client.py
+
+### Treat two answers that disagree about one object as an error, never as a delete
+- Why: a variation was live by its id but missing from the list, and it was marked as gone.
+- Seen: commerce-connector#16, 2026-12-28
+- Guard: test commerce-connector tests/test_readers.py
