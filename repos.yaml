@@ -25,3 +25,4 @@ repos:
   - { name: ple-harness,            path: projects/ple-harness,              visibility: public,  area: lab,     default_branch: main }
   - { name: hcmc-aqi-mlops,         path: projects/hcmc-aqi-mlops,           visibility: public,  area: lab,     default_branch: main }
   - { name: ai-engineering-lab,     path: projects/ai-engineering-lab,       visibility: public,  area: lab,     default_branch: main }
+  - { name: commerce-connector,     path: projects/commerce-connector,       visibility: public,  area: lab,     default_branch: main }
