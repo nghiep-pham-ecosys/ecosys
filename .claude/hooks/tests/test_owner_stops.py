@@ -5,6 +5,7 @@ import sys
 import tempfile
 import time
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
@@ -202,8 +203,12 @@ class OwnerStopsTest(unittest.TestCase):
                     "F=$(mktemp --suffix=.md); rm -f $F", "bash -c 'S=/tmp/x; rm -rf $S'", 'D=/tmp/x; rm -rf "${D:?}"/a',
                     "M=list; gh workflow run c.yml -f mode=$M", "B=$(git branch --show-current); git push -u origin $B",
                     "for * in a; do ls $x; done", "ls $'a\\0b'")
-        self.passes('cd "$(git rev-parse --show-toplevel)" && rm -rf .tmp-session/a' if os.path.basename(PROJECT) == "ecosys"
-                    else "ls", cwd=PROJECT)
+        go = 'cd "$(git rev-parse --show-toplevel)" && rm -rf '
+        with mock.patch.object(_ownerstops, "_git", return_value=MAIN):
+            self.passes(go + ".tmp-session/a", cwd=MAIN + "/docs")
+            self.asks(go + "docs", cwd="/tmp/x")
+        with mock.patch.object(_ownerstops, "_git", return_value=None):
+            self.asks(go + "a", cwd="/tmp/x")
         self.asks("cd $'a\\0b'; rm c")
 
     def test_many_loops_stay_fast(self):
