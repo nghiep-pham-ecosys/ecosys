@@ -35,7 +35,7 @@ Each rule names what enforces it. A rule without a guard is a ritual step with a
 | 9 | Nothing from the day job or clients comes in except ways of working (§10.3). | denylist + reviewer-privacy pass |
 | 10 | Never state live status from memory. Check it live in the same turn, or label it *unverified*. | ritual: `session` start step 2 |
 | 11 | Never read secrets: `.env*`, keys, sops decryption, the denylist file. | hook `secret-path-guard` + settings deny |
-| 12 | Repo transfer, delete, archive, visibility change, new token or OAuth app: only with Nghiep's yes for that item. The same for a forced push and for deletes outside `.tmp-session/`. | hook `ship-guard` asks in the main session and blocks lanes; settings `ask`/`deny`; the web: ritual |
+| 12 | Repo transfer, delete, archive, visibility change, new token or OAuth app: only with Nghiep's yes for that item. The same for a forced push and for deletes outside `.tmp-session/`. | hook `ship-guard` asks in the main session and blocks lanes (not a delete whose path it cannot read); settings `ask`/`deny`; the web: ritual |
 | 13 | Never touch other folders under `~/projects`; they are not part of this workspace. | hook `workspace-boundary-guard` |
 | 14 | Gate cleanup on the merge verdict; keep the main session's shell out of lane worktrees; run raw git and gh without `GH_TOKEN` (the ship, ws and board tools drop it themselves); no `pgrep -f`, nested `flock`, untimed background watchers or stdlib-named scratch files. | hook `shell-guard` (+ a main-session hint in `ship-guard`) |
 | 15 | Write done-line times from the clock, never estimated. | hook `clock-guard` |

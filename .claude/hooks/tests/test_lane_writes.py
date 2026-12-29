@@ -167,6 +167,10 @@ class LaneWritesTest(unittest.TestCase):
                     "f(){ sed -i \"$2\" \"$1\"; }; f <lane>/a s/a/b/",
                     "W=<lane>\npython3 - <<'E'\nimport sys\nW=sys.argv[1]\nE\necho x > $W/a")
 
+    def test_a_command_that_is_logged_with_the_same_text(self):
+        self.blocks("ls\nrm -rf <main>/docs\ncat >> <tmp>/log <<'E'\nrm -rf <main>/docs\nE")
+        self.passes("ls\ncat >> <tmp>/log <<'E'\nrm -rf <main>/docs\nE")
+
     def test_everyday_lane_commands_pass(self):
         self.passes(
             "env -C <lane> python3 -m pytest -q", "env -C <lane> uv sync --cache-dir ~/.cache/uv",

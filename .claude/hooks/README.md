@@ -228,7 +228,7 @@ auto mode. The rule reads the parsed command, so it sees the forms that a permis
 
 An unknown write asks: a new endpoint or mutation of the daily work goes on the routine list in `_ownerstops.py`, with a
 test. A variable is judged with every value that the line gives it. Replayed on 7,012 main-session commands of six
-days (2026-12-29), the rule asked 57 times, 32 of them for deletes; on 13,794 subagent
+days (2026-12-29), the rule asked 57 times, 32 of them for deletes; on 13,811 subagent
 commands it blocked none.
 
 Not seen: a stop point behind a launcher the parser does not know (`uv run`, `parallel`), inside a script, a `just`

@@ -71,7 +71,7 @@ class OwnerStopsTest(unittest.TestCase):
         code, out, _ = run("sub-bash", f"gh repo delete {R} --yes")
         self.assertEqual((code, out), (2, ""))
 
-    def test_lanes_are_blocked_from_every_stop_point(self):
+    def test_lanes_are_blocked_where_the_main_session_is_asked(self):
         # The forms that no other rule of ship-guard sees for a lane (ecosys#254).
         for cmd in ("rm -rf ~/notes", "rm -rf /mnt/d/Example", "find ~/notes -delete", 'rm -rf "$HOME/notes"', "D=~/notes; rm -rf $D",
                     "git branch -D open", "git update-ref -d refs/heads/x", "bash -c 'rm -rf ~/notes'",
@@ -228,6 +228,10 @@ class OwnerStopsTest(unittest.TestCase):
             self.asks(go + "a", cwd="/tmp/x")
         self.asks('cd /tmp/x; rm -rf "$DIR"', 'cd /tmp/x && find "$DIR" -delete', "cd /tmp/x && rm -rf $(cat list)")
         self.passes("W=/tmp/x\npython3 - \"$W\" <<'E'\nimport sys\nW=sys.argv[1]\nE\nrm -rf \"$W/a\"")
+        for cmd in ("git push --force origin x", "rm -rf ~/notes"):  # run and then logged with the same text
+            log = f"cat >> /tmp/log <<'E'\n{cmd}\nE"
+            self.asks(f"ls\n{cmd}\n{log}", f"{log}\n{cmd}", f"{log}\n{cmd}\n{log}", f"cat <<'A' <<'B'\nx\nA\ny\nB\n{cmd}\n{log}")
+            self.passes(log, f"ls\n{log}\n{log}")
         self.asks("bash <<'E'\nrm -rf docs\nE", "W=docs\ncat <<'E'\nW=/tmp/x\nE\nrm -rf $W")
         self.passes("cd /tmp/x && rm -rf run-$N", 'cd /tmp/x && rm -rf "$PWD/a"')
         self.asks("cd $'a\\0b'; rm c")

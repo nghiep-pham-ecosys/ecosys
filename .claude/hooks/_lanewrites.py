@@ -247,9 +247,17 @@ def readable(command: str) -> str:
     The text of a here-document that no shell reads goes: `W=argv[1]` in a `python3 - <<'E'`
     must not count as a new value of the line's own `W`. When the line defines a function, its
     `$1` is a value the hook does not know (the shared reader takes it as empty)."""
+    pos = 0
     for kind, body, quoted in g._prepass_full(command)[1]:
+        # Search after the `<<` of this body: the same text can stand before it as a real command.
+        at = command.find("\n" + body + "\n", max(command.find("<<", pos), pos))
+        if at < 0:
+            continue
         if kind != "shell" and body.strip() and (quoted or not re.search(r"\$\(|`", body)):
-            command = command.replace("\n" + body + "\n", "\n", 1)
+            command = command[:at] + command[at + len(body) + 1:]
+            pos = at
+        else:
+            pos = at + len(body)
     return POSITION_RE.sub(r"${ARG_\1\2}", command) if FUNCTION_RE.search(command) else command
 
 
