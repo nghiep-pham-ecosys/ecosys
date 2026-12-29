@@ -413,6 +413,20 @@ class StaleBranchTests(HygieneSandbox):
         b = self.stale()["feat/9-ws"]
         self.assertEqual(b.state, "gone")  # reported, never deleted
 
+    def test_branch_with_a_diff_that_is_not_utf8_is_judged(self):
+        for name, merge in (("feat/10-latin", True), ("feat/11-latin", False)):
+            git(self.clone, "checkout", "-q", "-b", name, "origin/main")
+            (self.clone / f"{name[5:]}.txt").write_bytes(b"45\xb0 " + name.encode() + b"\n")
+            git(self.clone, "add", ".")
+            git(self.clone, "commit", "-q", "-m", f"work on {name}")
+            git(self.clone, "push", "-q", "-u", "origin", name)
+            git(self.clone, "checkout", "-q", "main")
+            if merge:
+                self.squash_merge_on_remote(name)
+        stale = self.stale()
+        self.assertEqual(stale["feat/10-latin"].state, "merged")
+        self.assertNotIn("feat/11-latin", stale)
+
     def test_merged_pr_lookup_is_limited_to_the_default_branch(self):
         log = self.tmp / "gh.log"
         bindir = self.tmp / "ghbin"

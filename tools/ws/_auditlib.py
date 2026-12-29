@@ -92,7 +92,7 @@ def _patch_ids(path: Path, text: str) -> list[tuple[str, str]]:
     if not text.strip():
         return []
     proc = subprocess.run(["git", "patch-id", "--verbatim"], cwd=str(path), input=text,
-                          capture_output=True, text=True, env=ws.gh_env())
+                          capture_output=True, text=True, errors="surrogateescape", env=ws.gh_env())
     if proc.returncode != 0:
         return []
     return [(parts[0], parts[1] if len(parts) > 1 else "") for parts in
@@ -104,18 +104,21 @@ def squash_merged(path: Path, tip: str, base: str) -> bool:
 
     Two checks: the verbatim patch id of the branch diff matches a commit C on base, and the files the branch
     changed are byte-identical in C and at the tip (`git diff --quiet C tip -- <files>`).
+    A diff may hold bytes that are not UTF-8: surrogateescape carries them through without loss.
     """
     mb = ws.git(path, "merge-base", base, tip)
     if mb.code != 0 or not mb.out:
         return False
     diff = subprocess.run(["git", "diff", "--no-color", "--no-ext-diff", mb.out, tip],
-                          cwd=str(path), capture_output=True, text=True, env=ws.gh_env())
+                          cwd=str(path), capture_output=True, text=True, errors="surrogateescape",
+                          env=ws.gh_env())
     mine = _patch_ids(path, diff.stdout) if diff.returncode == 0 else []
     if not mine:
         return False
     want = mine[0][0]
     log = subprocess.run(["git", "log", "-p", "--no-color", "--no-ext-diff", "--no-merges", f"{mb.out}..{base}"],
-                         cwd=str(path), capture_output=True, text=True, env=ws.gh_env())
+                         cwd=str(path), capture_output=True, text=True, errors="surrogateescape",
+                         env=ws.gh_env())
     if log.returncode != 0:
         return False
     files = ws.git(path, "diff", "--name-only", "--no-renames", mb.out, tip)
