@@ -3,6 +3,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -188,6 +189,29 @@ class OwnerStopsTest(unittest.TestCase):
                     "T=$(mktemp -d); cp a $T; rm -rf $T", 'T=$(mktemp); gh pr create -F $T; rm "$T"', "env -C /tmp/a rm -rf b",
                     "for d in /tmp/a /tmp/b; do rm -rf $d; done", 'cd "$Y" && rm -rf /tmp/x/a')
 
+    def test_a_variable_has_every_value_the_line_gives_it(self):
+        self.asks("clean() { local d=$1; rm -rf $d; }; clean private/ops", "set -- private/ops; d=$1; rm -rf $d",
+                  'clean() { d="$1"; rm -rf "$d"; }; clean ~/notes', "if [ -d a ]; then D=docs; else D=/tmp/x; fi; rm -rf $D",
+                  'D=docs; [ -n "$A" ] && D=/tmp/x; rm -rf $D', "S=docs; (S=/tmp/x; ls); rm -rf $S", 'D="/tmp/x docs"; rm -rf $D',
+                  "D=/tmp/x; D+=/../../home; rm -rf $D", 'A=/tmp/x; B=$A/../../home; rm -rf "$B"', "for f in $L; do rm $f; done",
+                  "R=+main; git push origin $R", 'R="x +main"; git push origin $R', "B=$(cat ref); git push origin $B",
+                  "cd /tmp/x &\nrm -rf docs", "cd /tmp/x | cat; rm -rf docs", "X='gh repo delete a/b'; $X")
+        self.passes("S=/tmp/x; for f in a b; do rm -f $S/$f; done", "S=/tmp/x; for f in $S/a $S/b; do rm -f $f; done",
+                    'for f in /tmp/x/*.log; do rm -f "$f"; done', "for b in feat/a feat/b; do git push -u origin $b; done",
+                    'T="$(mktemp -d)"; rm -rf "$T"', "T=$(mktemp -d /tmp/claude-1/s/rev.XXXX); rm -rf $T", "T=$(mktemp -d -p /tmp); rm -rf $T",
+                    "F=$(mktemp --suffix=.md); rm -f $F", "bash -c 'S=/tmp/x; rm -rf $S'", 'D=/tmp/x; rm -rf "${D:?}"/a',
+                    "M=list; gh workflow run c.yml -f mode=$M", "B=$(git branch --show-current); git push -u origin $B",
+                    "for * in a; do ls $x; done", "ls $'a\\0b'")
+        self.passes('cd "$(git rev-parse --show-toplevel)" && rm -rf .tmp-session/a' if os.path.basename(PROJECT) == "ecosys"
+                    else "ls", cwd=PROJECT)
+        self.asks("cd $'a\\0b'; rm c")
+
+    def test_many_loops_stay_fast(self):
+        names = " ".join(f"repo{n}" for n in range(8))
+        start = time.monotonic()
+        why("; ".join(f"for v{n} in {names}; do cd $v{n}; git pull; cd ..; done" for n in range(5)) + "; rm -rf x")
+        self.assertLess(time.monotonic() - start, 3)
+
     # --- git
     def test_forced_and_deleting_pushes(self):
         self.asks("git push --force origin main", "git push -f", "git push -fu origin x", "git push --force-with-lease",
@@ -237,10 +261,13 @@ class OwnerStopsTest(unittest.TestCase):
             self.asks("git branch -D open", "git branch -D squashed open", "git branch -D conflict",
                       "git branch -D \"$B\"", "B=open; git branch -D $B", "for b in $(ls); do git branch -D $b; done",
                       contains="not on the default branch", cwd=repo)
-            self.passes("tools/ship/merge 3 && git branch -D open",
+            self.passes("tools/ship/merge 3 && git branch -D open", "python3 -u tools/ship/merge 3 && git branch -D open",
                         "tools/ship/merge 3 > m.log; grep -q 'VERDICT: MERGED' m.log && git branch -D open", cwd=repo)
             self.asks("git branch -D open && tools/ship/merge 3", "git add tools/ship/merge && git branch -D open",
                       "echo tools/ship/merge; git branch -D open", "tools/ship/merge 3 --dry-run && git branch -D open",
+                      "tools/ship/merge --help; git branch -D open", "B=open; [ -n \"$A\" ] && B=gone; git branch -D $B",
+                      "git switch -c wip && git commit -am x && git switch main && git branch -D wip",
+                      "del() { b=$1; git branch -D $b; }; del open",
                       "git branch | grep x | xargs git branch -D", "git branch -D @{-1}", "git branch -D -", cwd=repo)
             # From another folder: "no such branch" counts only where the folder is certain.
             self.asks(f"git -C /tmp -C {repo} branch -D open", f"cd {repo} && git branch -D open",

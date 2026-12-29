@@ -222,14 +222,15 @@ auto mode. The rule reads the parsed command, so it sees the forms that a permis
 | a GraphQL mutation that is not on the routine list | board fields and items, issues, comments, PRs, reviews |
 | `git push` with force, `+ref`, `:ref`, `--delete`, `--mirror`, `--prune`, a ref from `git -c remote.*.push`, a git alias made with `-c`, refs from `xargs`, or an argument from outside the line | a normal push, also with a variable set on the same line or `$(git branch --show-current)` |
 | `git branch -D` while merging the branch into `origin/HEAD` would still change something; `git update-ref -d`; `git clean -f` | the same after a (squash) merge, on a line that runs the merge tool first, or for a branch that does not exist in a folder the hook knows; `git branch -d` |
-| `rm`, `unlink`, `shred`, `find -delete` or `find -exec rm` outside `.tmp-session/`, `/tmp`, `/var/tmp`, `/dev/shm` and `~/.cache`, or with a path the hook cannot read (a computed `cd`, `popd`, a variable from outside the line) | `git rm`, `__pycache__`, `node_modules` and tool caches, `$(mktemp)` paths |
+| `rm`, `unlink`, `shred`, `find -delete` or `find -exec rm` outside `.tmp-session/`, `/tmp`, `/var/tmp`, `/dev/shm` and `~/.cache`, or with a path the hook cannot read (a computed `cd`, `popd`, a variable from outside the line or from `$1`) | `git rm`, `__pycache__`, `node_modules` and tool caches, `$(mktemp)` paths |
 | `gh issue/release/run/project/label/gist delete`, `gh issue transfer`, `pr close --delete-branch`, `gist create`, `release create` without `--draft`, `release edit`, `project edit --visibility`, a workflow run with `mode=reply` or with inputs from a file or stdin | closing, `release create --draft`, a run with `mode=list` or `event=daily` |
 
 An unknown write asks: a new endpoint or mutation of the daily work goes on the routine list in `_ownerstops.py`, with a
-test. Replayed on 7,006 main-session commands of six days (2026-12-29), the rule asked 64 times, 34 of them for deletes.
+test. A variable is judged with every value that the line gives it. Replayed on 7,012 main-session commands of six
+days (2026-12-29), the rule asked 57 times, 32 of them for deletes.
 
 Not seen: a stop point behind a launcher the parser does not know (`uv run`, `parallel`), inside a script, a `just`
-recipe or a library; `rm` in a line whose `cd` failed; other deletes (`git reset --hard`,
+recipe or a library; `rm` in a line whose `cd` failed or stands in a function body; other deletes (`git reset --hard`,
 `git stash drop`, `mv` over a file, `rsync --delete`, Python); an MCP tool; money, messages and forms on the web. The
 merge tool started from inside another program by a lane is not refused by the tool itself. Lanes: `rm` outside the
 workspace, `git branch -D`, `git update-ref -d` and a `curl` write are neither asked nor blocked. Tests:
