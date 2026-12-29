@@ -1,6 +1,6 @@
 """Stop points of the main session (ADR 0003, skills/core rule 12; ecosys#237).
 
-ship-guard blocks lanes. The main session may push, open PRs and merge through the
+ship-guard blocks lanes from them. The main session may push, open PRs and merge through the
 merge tool, but a few actions need Nghiep's yes every time. This module names them, and
 ship-guard then answers `ask`: Claude Code shows the permission prompt, also for a
 command that an allow rule would pass and in every form the parser reads
@@ -26,6 +26,7 @@ import re
 import subprocess
 
 import _guardlib as g
+import _lanewrites
 
 READ_METHODS = {"GET", "HEAD"}
 
@@ -135,7 +136,10 @@ MAX_FORMS = 200
 class _Line:
     """What the words of the line can stand for: a variable has every value that the line gives it."""
 
-    def __init__(self, segs, infos):
+    def __init__(self, segs, infos, lane=False):
+        # For a lane a delete whose place the hook cannot work out passes, as in _lanewrites: it is
+        # nearly always scratch, and a lane has nobody to ask.
+        self.lane = lane
         self.values, spoiled = {}, set()
         self.made = set()  # words of `git switch -c x` and the like: branches the line itself makes
         for seg, info in zip(segs, infos):
@@ -516,9 +520,15 @@ def _unsafe_target(word, place, line, project, home, below=False) -> bool:
     for alt in (a for form in line.words(word) for a in g.brace_expand(form)):
         if ".." not in alt.split("/") and REBUILT & set(alt.split("/")):
             continue
+        if re.match(r"[$`]", _plain_vars(alt)):
+            if line.lane:
+                continue
+            return True  # `$DIR` can hold any path, also when the shell stands in a scratch folder
         if below:
             alt = alt.rstrip("/") + "/x"
         if _relative(alt) and not place.known:
+            if line.lane:
+                continue
             return True
         for folder in place.folders:
             path = g.expand_path(alt, folder, project, home)
@@ -549,7 +559,7 @@ def delete_reason(info, place, line, project, home):
                 only_names = True
             elif only_names or not str(a).startswith("-"):
                 targets.append(a)
-        if "xargs" in info["wrappers"]:
+        if "xargs" in info["wrappers"] and not line.lane:
             return "deletes files whose names come from another program"
         # `{}` of find -exec is judged with the find command itself.
         bad = [str(t) for t in targets if str(t) != "{}" and _unsafe_target(t, place, line, project, home)]
@@ -609,14 +619,21 @@ def _runs_merge_tool(cmd) -> bool:
 
 
 def reason(command, cwd, project):
-    """Why this command needs Nghiep's yes, or None."""
+    """Why this command needs Nghiep's yes (the text of the prompt), or None."""
+    why = what(command, cwd, project)
+    return f"this command {why}. ADR 0003 asks for Nghiep's yes for it, each time" if why else None
+
+
+def what(command, cwd, project, lane=False):
+    """What the command does that is a stop point ("deletes a repo"), or None."""
     home = g.home_dir()
     # The first pass has the line as typed, and _Line knows the values. The second has the values
     # filled in; it finds a command or an option that hides in a variable.
-    for events in g.command_passes(command):
+    # Without the text of a here-document that no shell reads: `W=argv[1]` there is no value of `$W`.
+    for events in g.command_passes(_lanewrites.readable(command)):
         segs = [e[1] for e in events if e[0] == "seg"]
         infos = [e[2] for e in events if e[0] == "seg"]
-        line = _Line(segs, infos)
+        line = _Line(segs, infos, lane)
         merges = False
         for seg, info, place in zip(segs, infos, _places(infos, line, cwd, project, home)):
             if not info["core"]:
@@ -628,7 +645,7 @@ def reason(command, cwd, project):
             if why and merges and why.startswith(NOT_MERGED):
                 continue  # the cleanup after a merge; shell-guard lets it run only on VERDICT: MERGED
             if why:
-                return f"this command {why}. ADR 0003 asks for Nghiep's yes for it, each time"
+                return why
     return None
 
 

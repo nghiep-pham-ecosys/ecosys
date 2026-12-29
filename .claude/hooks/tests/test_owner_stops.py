@@ -71,6 +71,23 @@ class OwnerStopsTest(unittest.TestCase):
         code, out, _ = run("sub-bash", f"gh repo delete {R} --yes")
         self.assertEqual((code, out), (2, ""))
 
+    def test_lanes_are_blocked_where_the_main_session_is_asked(self):
+        # The forms that no other rule of ship-guard sees for a lane (ecosys#254).
+        for cmd in ("rm -rf ~/notes", "rm -rf /mnt/d/Example", "find ~/notes -delete", 'rm -rf "$HOME/notes"', "D=~/notes; rm -rf $D",
+                    "git branch -D open", "git update-ref -d refs/heads/x", "bash -c 'rm -rf ~/notes'",
+                    f"curl -X DELETE https://api.github.com/repos/{R}"):
+            with self.subTest(cmd=cmd), tempfile.TemporaryDirectory(dir="/tmp") as repo:
+                subprocess.run(["git", "init", "-qb", "open", repo], check=True, capture_output=True)
+                code, out, err = run("sub-bash", cmd, cwd=repo)
+                self.assertEqual((code, out), (2, ""))
+                self.assertIn("lanes may not do this", err)
+
+    def test_lanes_keep_their_daily_deletes(self):
+        for cmd in ("rm -rf build", "rm -f a.log", "find . -name '*.pyc' -delete", "rm -rf /tmp/x/y",
+                    "T=$(mktemp -d); rm -rf $T", "rm -rf node_modules", 'rm -rf "$DIR"/x', "ls | xargs rm", "git commit -m 'rm -rf ~/notes'"):
+            with self.subTest(cmd=cmd):
+                self.assertEqual(run("sub-bash", cmd, cwd=LANE), (0, "", ""))
+
     def test_main_session_call_into_a_worktree_still_asks(self):
         code, out, _ = run("main-bash", f"git -C {LANE} branch -D feat/3-x")
         self.assertEqual(code, 0)
@@ -209,6 +226,14 @@ class OwnerStopsTest(unittest.TestCase):
             self.asks(go + "docs", cwd="/tmp/x")
         with mock.patch.object(_ownerstops, "_git", return_value=None):
             self.asks(go + "a", cwd="/tmp/x")
+        self.asks('cd /tmp/x; rm -rf "$DIR"', 'cd /tmp/x && find "$DIR" -delete', "cd /tmp/x && rm -rf $(cat list)")
+        self.passes("W=/tmp/x\npython3 - \"$W\" <<'E'\nimport sys\nW=sys.argv[1]\nE\nrm -rf \"$W/a\"")
+        for cmd in ("git push --force origin x", "rm -rf ~/notes"):  # run and then logged with the same text
+            log = f"cat >> /tmp/log <<'E'\n{cmd}\nE"
+            self.asks(f"ls\n{cmd}\n{log}", f"{log}\n{cmd}", f"{log}\n{cmd}\n{log}", f"cat <<'A' <<'B'\nx\nA\ny\nB\n{cmd}\n{log}")
+            self.passes(log, f"ls\n{log}\n{log}")
+        self.asks("bash <<'E'\nrm -rf docs\nE", "W=docs\ncat <<'E'\nW=/tmp/x\nE\nrm -rf $W")
+        self.passes("cd /tmp/x && rm -rf run-$N", 'cd /tmp/x && rm -rf "$PWD/a"')
         self.asks("cd $'a\\0b'; rm c")
 
     def test_many_loops_stay_fast(self):

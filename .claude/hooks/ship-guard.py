@@ -661,12 +661,21 @@ def check(payload):
     lane = g.is_lane(payload, infos, cwd, project)
     reason = _check_bash(command, infos, lane, project, cwd)
     if not reason and g.is_subagent(payload):
-        reason = _lanewrites.bash_reason(command, cwd, project)
+        reason = _lanewrites.bash_reason(command, cwd, project) or _lane_stop(command, cwd, project)
     if reason and lane and reason.startswith("lanes may not"):
         reason += _main_session_hint(payload, infos, cwd, project)
     if not reason and not g.is_subagent(payload):
         _ask(_ownerstops.reason(command, cwd, project))
     return reason
+
+
+def _lane_stop(command, cwd, project):
+    """A stop point of ADR 0003 is no question for a lane: it blocks (ecosys#254)."""
+    why = _ownerstops.what(command, cwd, project, lane=True)
+    if why:
+        return (f"lanes may not do this: the command {why}. Leave it out and name it in your result; "
+                "the orchestrator asks Nghiep")
+    return None
 
 
 def _ask(why):
