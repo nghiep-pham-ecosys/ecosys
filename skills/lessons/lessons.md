@@ -1612,3 +1612,280 @@ dates whose guard is still text only, unless `tools/lessons/known-gaps.yaml` lis
 - Why: a variation was live by its id but missing from the list, and it was marked as gone.
 - Seen: commerce-connector#16, 2026-12-28
 - Guard: test commerce-connector tests/test_readers.py
+
+## Session S48 (2026-12-29)
+
+### Test a calibration factor on a path it was not fitted on before you ask for approval
+- Why: a factor fitted one recorded drive to 0.01 m, but other drives ended 0.12 to 0.15 m and 4.4 to 8.2 deg off.
+- Seen: physic-ai-for-everyone#19, 2026-12-29
+- Guard: text (planned: the lesson 06 check drives other paths)
+
+### Reproduce the earlier result with its exact settings before you explain a contradiction
+- Why: changing one thing at a time from there showed that both measurements were right.
+- Seen: physic-ai-for-everyone#19, 2026-12-29
+- Guard: text
+
+### Attack the exemption of a guard first
+- Why: a merge-tool name inside an `echo` let a second, blocked command pass; match the command word, not any mention of a path.
+- Seen: ecosys#237, 2026-12-29
+- Guard: test .claude/hooks/tests/test_owner_stops.py
+
+### Run a new hook test in a clone with another folder name before the push
+- Why: a test that read its own checkout path passed in a lane worktree and failed in CI.
+- Seen: ecosys#253, 2026-12-29
+- Guard: text
+
+### Do not judge odometry by the final heading on a path whose turns cancel
+- Why: on a figure eight the heading was 1.8 deg off while the position was 0.68 m off.
+- Seen: physic-ai-for-everyone#19, 2026-12-29
+- Guard: text
+
+### Pause a few seconds before a loop asks for a shared lock again
+- Why: flock is not fair, so a loop that asks again at once can keep a waiting lane out (risk seen, not measured).
+- Seen: S48, 2026-12-29
+- Guard: text
+
+### Show the error texts when a retry test fails, not only their number
+- Why: a full run failed with "2 != 1" and the log did not say what the second error was.
+- Seen: commerce-connector#8, 2026-12-29
+- Guard: text
+
+### Give each mutation run its own copy folder
+- Why: two runs shared one folder and their results had to be repeated.
+- Seen: commerce-connector#8, 2026-12-29
+- Guard: text
+
+### Test the harm that only the first layer prevents when a second layer also protects a rule
+- Why: one check could be removed without a failing test.
+- Seen: commerce-connector#8, 2026-12-29
+- Guard: text
+
+### Cut a found text at its own position, not with replace-first
+- Why: the same text stood earlier with another meaning, so a real command was dropped from what a guard reads.
+- Seen: ecosys#254, 2026-12-29
+- Guard: test .claude/hooks/tests/test_owner_stops.py
+
+### Search for a name in its encoded forms too before files enter a repo
+- Why: a plain search finds nothing when a file stores a special character of the name in escaped form, for example as an HTML entity.
+- Seen: S48, 2026-12-29
+- Guard: text
+
+### Count everything that a write removes in a safety limit, also the parts of an object that stays
+- Why: 50 items with empty stock lists marked 100 levels as gone and the run said complete.
+- Seen: commerce-connector#8, 2026-12-29
+- Guard: text
+
+### Ask for another object of the same kind before a failed read counts against one object
+- Why: one broken order held a shop for ever, and a working product read did not prove that orders can be read.
+- Seen: commerce-connector#8, 2026-12-29
+- Guard: text
+
+### Run all tests of the module that raises an error class right after you change the class
+- Why: six failures showed only after a full run of 9 minutes.
+- Seen: commerce-connector#8, 2026-12-29
+- Guard: text
+
+### Compare two odometries over the whole drive on a closed route
+- Why: a node with swapped wheels was 5.2 m apart on the way and still passed at the end.
+- Seen: physic-ai-for-everyone#19, 2026-12-29
+- Guard: text
+
+### Stop a program that steers from a measured pose when the pose is too old
+- Why: with an old pose the robot drove past a corner, although the odometry was fine.
+- Seen: physic-ai-for-everyone#19, 2026-12-29
+- Guard: text
+
+### Search for who watches the same state before you add a safety stop
+- Why: another program read "standing still" as "finished" and passed on a third of the drive.
+- Seen: physic-ai-for-everyone#19, 2026-12-29
+- Guard: text
+
+### Let a stored success end a count of failures
+- Why: an object that failed in runs 1, 3 and 5 was given up although it worked in between.
+- Seen: commerce-connector#8, 2026-12-29
+- Guard: text
+
+### Test a sample that decides if a system is up with most of the sample broken
+- Why: with all old orders broken, a healthy new one was never read.
+- Seen: commerce-connector#8, 2026-12-29
+- Guard: text
+
+### Report the scores of every seed, and a loss between formats as a range
+- Why: a README said a format lost 0.8 points, but the same code lost 2.1 on three other seeds.
+- Seen: S48, 2026-12-29
+- Guard: text
+
+### Count wrong short values on their own when a check looks for the value on the page
+- Why: many of the possible wrong digits in one-digit cells also stood somewhere else on the page.
+- Seen: S48, 2026-12-29
+- Guard: text
+
+### Name the commit and the PR when a method was frozen before its test
+- Why: a squash merge puts the method and the results in one commit, so the evidence is gone on main.
+- Seen: S48, 2026-12-29
+- Guard: text
+
+### Try a sample program with a whole sentence and with a case that has no answer
+- Why: a search sample refused one word but answered a full question because of the word "the".
+- Seen: S48, 2026-12-29
+- Guard: text
+
+### Use char['width'], not char['size'], for rotated text in pdfplumber
+- Why: the size is wrong at 90 and 270 degrees, and a whole table was lost.
+- Seen: S48, 2026-12-29
+- Guard: text
+
+### Keep the raw output of a reported run until the review is done
+- Why: it was deleted, and a new measure needed 15 minutes of OCR again.
+- Seen: S48, 2026-12-29
+- Guard: text
+
+### Import and publish n8n workflows while n8n is stopped, then wait for /healthz/readiness
+- Why: a command during the first migration broke the database; the container state "healthy" came too early.
+- Seen: S48, 2026-12-29
+- Guard: text
+
+### Give no n8n Data Table a name that is part of another table name
+- Why: in 3.7.6 a lookup by name took `old_items` for `items` and every insert failed.
+- Seen: S48, 2026-12-29
+- Guard: text
+
+### Name a key variable in words in an example, never as an assignment
+- Why: the secret scan took it for a key and the commit had to be rewritten.
+- Seen: S48, 2026-12-29
+- Guard: ci gitleaks
+
+### Plan how a server dies before a lane starts it
+- Why: stopping the lane left a model server with 3 GB of memory, twice; it must end with its parent.
+- Seen: S48, 2026-12-29
+- Guard: text
+
+### Compare whole lines and whole numbers with their unit in a source check
+- Why: "20 m" passed for "20 mm", and "5" for "50 kg".
+- Seen: S48, 2026-12-29
+- Guard: text
+
+### Test what an attack takes away, not only what it adds
+- Why: a hidden instruction was refused, but the true value was lost and the summary said "not in the source".
+- Seen: S48, 2026-12-29
+- Guard: text
+
+### Give each case of a test workflow its own run number
+- Why: 25 cases shared one limit of AI calls and 4 failed for that reason only.
+- Seen: S48, 2026-12-29
+- Guard: text
+
+### Wait for the content a test needs, not for "ready" or HTTP 200
+- Why: n8n switches workflows on one after another and shows an empty page for a moment before a form opens.
+- Seen: S48, 2026-12-29
+- Guard: text
+
+### Commit a lane at least every 30 minutes and keep generators in the worktree
+- Why: a reboot cleared the scratchpad and the generators were lost.
+- Seen: S48, 2026-12-29
+- Guard: text
+
+### Give test containers no restart policy
+- Why: Docker restarted one after the reboot and made its data folder as root.
+- Seen: S48, 2026-12-29
+- Guard: text
+
+### Count what a checker could not read
+- Why: "nothing found" on a file that was read in part is the worst result.
+- Seen: S48, 2026-12-29
+- Guard: text
+
+### Compare the values in a test score, not only the kind of finding
+- Why: a run with every value replaced by "WRONG" still scored 21 of 21.
+- Seen: S48, 2026-12-29
+- Guard: text
+
+### Make the unseen test set after the reader is frozen
+- Why: a control set on the seed used in development was not independent.
+- Seen: S48, 2026-12-29
+- Guard: text
+
+### Run end-to-end tests on the shipped settings
+- Why: the test raised a limit from 6 to 15, so 22 of 22 hid a result of 6 of 8.
+- Seen: S48, 2026-12-29
+- Guard: text
+
+### List the forms that may stay silent in a safety check, not the forms that are wrong
+- Why: three review rounds each found new wrong values that the list of wrong forms did not know.
+- Seen: S48, 2026-12-29
+- Guard: text
+
+### Pair a search that finds nothing with a control that it must find
+- Why: without the control, a broken search looks like a clean result.
+- Seen: S48, 2026-12-29
+- Guard: text
+
+### Switch each check off once and see the right test turn red
+- Why: a check without such a proof may protect nothing.
+- Seen: S48, 2026-12-29
+- Guard: text
+
+### Let the commit helper run the tests and refuse when they are red
+- Why: one lane commit went in red.
+- Seen: S48, 2026-12-29
+- Guard: text
+
+### Test the start script itself on an empty install
+- Why: the tests loaded the workflows in their own way and hid that the start command could not publish one.
+- Seen: S48, 2026-12-29
+- Guard: text
+
+### Compile the joined code after a change to files that a build joins
+- Why: unit tests on single files stayed green when two files declared the same name.
+- Seen: S48, 2026-12-29
+- Guard: text
+
+### Let a test clean-up delete only names it made itself
+- Why: an empty variable fell back to the name of the main project; use an allowed prefix and pass it explicitly.
+- Seen: S48, 2026-12-29
+- Guard: text
+
+### Check the column types of the table when a value changes its type
+- Why: a number that became text would have broken every approval.
+- Seen: S48, 2026-12-29
+- Guard: text
+
+### Be strict on what a leak gate sends, and search known identity in the rest
+- Why: blocking unknown words in text that is never sent stopped 10 of 10 good files.
+- Seen: S48, 2026-12-29
+- Guard: text
+
+### Print what an end-to-end assert saw
+- Why: the cause of one failure could not be proven because the evidence was gone.
+- Seen: S48, 2026-12-29
+- Guard: text
+
+### Take a label that tells two values apart from the source by code, not from the AI
+- Why: all number checks passed while the label was lost.
+- Seen: S48, 2026-12-29
+- Guard: text
+
+### Stop the test container before you release the shared lock
+- Why: the next lane could not bind the port.
+- Seen: S48, 2026-12-29
+- Guard: text
+
+### Do not use $input.all() in an n8n step with "Execute once"
+- Why: the step gets only the first item; Execute Workflow before 1.3 also puts the error of item i on output i.
+- Seen: S48, 2026-12-29
+- Guard: text
+
+### Keep the operator's values in an update, not the old settings code
+- Why: the old settings step did not know a new list, so the updated workflow stopped.
+- Seen: S48, 2026-12-29
+- Guard: text
+
+### Judge an AI text for use, with the real model
+- Why: two safe answers named no item, then the model copied the example guess of the prompt where it was false.
+- Seen: S48, 2026-12-29
+- Guard: text
+
+### Decode git output with surrogateescape when a tool compares diffs
+- Why: one branch with a file in another encoding stopped the state report of every repo.
+- Seen: ecosys#256, 2026-12-30
+- Guard: test tools/ws/tests/test_prepush_audit.py
