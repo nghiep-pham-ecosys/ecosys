@@ -1,6 +1,6 @@
 """Stop points of the main session (ADR 0003, skills/core rule 12; ecosys#237).
 
-ship-guard blocks lanes. The main session may push, open PRs and merge through the
+ship-guard blocks lanes from them. The main session may push, open PRs and merge through the
 merge tool, but a few actions need Nghiep's yes every time. This module names them, and
 ship-guard then answers `ask`: Claude Code shows the permission prompt, also for a
 command that an allow rule would pass and in every form the parser reads
@@ -516,6 +516,8 @@ def _unsafe_target(word, place, line, project, home, below=False) -> bool:
     for alt in (a for form in line.words(word) for a in g.brace_expand(form)):
         if ".." not in alt.split("/") and REBUILT & set(alt.split("/")):
             continue
+        if re.match(r"[$`]", _plain_vars(alt)):
+            return True  # `$DIR` can hold any path, also when the shell stands in a scratch folder
         if below:
             alt = alt.rstrip("/") + "/x"
         if _relative(alt) and not place.known:
@@ -609,7 +611,13 @@ def _runs_merge_tool(cmd) -> bool:
 
 
 def reason(command, cwd, project):
-    """Why this command needs Nghiep's yes, or None."""
+    """Why this command needs Nghiep's yes (the text of the prompt), or None."""
+    why = what(command, cwd, project)
+    return f"this command {why}. ADR 0003 asks for Nghiep's yes for it, each time" if why else None
+
+
+def what(command, cwd, project):
+    """What the command does that is a stop point ("deletes a repo"), or None."""
     home = g.home_dir()
     # The first pass has the line as typed, and _Line knows the values. The second has the values
     # filled in; it finds a command or an option that hides in a variable.
@@ -628,7 +636,7 @@ def reason(command, cwd, project):
             if why and merges and why.startswith(NOT_MERGED):
                 continue  # the cleanup after a merge; shell-guard lets it run only on VERDICT: MERGED
             if why:
-                return f"this command {why}. ADR 0003 asks for Nghiep's yes for it, each time"
+                return why
     return None
 
 

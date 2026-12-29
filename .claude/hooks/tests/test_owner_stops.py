@@ -71,6 +71,23 @@ class OwnerStopsTest(unittest.TestCase):
         code, out, _ = run("sub-bash", f"gh repo delete {R} --yes")
         self.assertEqual((code, out), (2, ""))
 
+    def test_lanes_are_blocked_from_every_stop_point(self):
+        # The forms that no other rule of ship-guard sees for a lane (ecosys#254).
+        for cmd in ("rm -rf ~/notes", "rm -rf /mnt/d/Example", "find ~/notes -delete", "ls | xargs rm", 'rm -rf "$DIR"',
+                    "git branch -D open", "git update-ref -d refs/heads/x", "bash -c 'rm -rf ~/notes'",
+                    f"curl -X DELETE https://api.github.com/repos/{R}"):
+            with self.subTest(cmd=cmd), tempfile.TemporaryDirectory(dir="/tmp") as repo:
+                subprocess.run(["git", "init", "-qb", "open", repo], check=True, capture_output=True)
+                code, out, err = run("sub-bash", cmd, cwd=repo)
+                self.assertEqual((code, out), (2, ""))
+                self.assertIn("lanes may not do this", err)
+
+    def test_lanes_keep_their_daily_deletes(self):
+        for cmd in ("rm -rf build", "rm -f a.log", "find . -name '*.pyc' -delete", "rm -rf /tmp/x/y",
+                    "T=$(mktemp -d); rm -rf $T", "rm -rf node_modules", "git commit -m 'rm -rf ~/notes'"):
+            with self.subTest(cmd=cmd):
+                self.assertEqual(run("sub-bash", cmd, cwd=LANE), (0, "", ""))
+
     def test_main_session_call_into_a_worktree_still_asks(self):
         code, out, _ = run("main-bash", f"git -C {LANE} branch -D feat/3-x")
         self.assertEqual(code, 0)
@@ -209,6 +226,8 @@ class OwnerStopsTest(unittest.TestCase):
             self.asks(go + "docs", cwd="/tmp/x")
         with mock.patch.object(_ownerstops, "_git", return_value=None):
             self.asks(go + "a", cwd="/tmp/x")
+        self.asks('cd /tmp/x; rm -rf "$DIR"', 'cd /tmp/x && find "$DIR" -delete', "cd /tmp/x && rm -rf $(cat list)")
+        self.passes("cd /tmp/x && rm -rf run-$N", 'cd /tmp/x && rm -rf "$PWD/a"')
         self.asks("cd $'a\\0b'; rm c")
 
     def test_many_loops_stay_fast(self):
