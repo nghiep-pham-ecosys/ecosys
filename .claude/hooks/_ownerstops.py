@@ -13,14 +13,15 @@ What asks:
   endpoints (issues, PRs, labels, statuses, workflow runs), and a GraphQL mutation that is
   not on the list of routine ones: an unknown write asks;
 - a forced push, a push that deletes or mirrors refs, a push with a computed argument;
-- deletes: a branch with force while its work is not on the default branch, a ref, an issue, a release, a run, a project, untracked
-  files (`git clean -f`), and files outside .tmp-session/, /tmp and ~/.cache;
+- deletes: a branch with force while its work is not on the default branch, a ref, an issue,
+  a release, a run, a project, untracked files (`git clean -f`), and files outside .tmp-session/, /tmp and ~/.cache;
 - something public that is not a PR: a release that is no draft, a gist, a comment reply;
 - a new login, key or token scope.
 """
 
 from __future__ import annotations
 
+import itertools
 import os
 import re
 import subprocess
@@ -52,17 +53,24 @@ GH_ASK = {
     "label": {"delete": "deletes a label"},
     "run": {"delete": "deletes a workflow run"},
     "workflow": {"enable": "changes a repo's settings", "disable": "changes a repo's settings"},
+    "alias": {"set": "adds a gh alias, which can hide any of these actions", "import": "adds gh aliases"},
     "codespace": {"create": "starts a service that can cost money", "delete": "deletes a codespace"},
 }
 # A nested group: `gh repo deploy-key add key.pub`.
 GH_NESTED = {("repo", "deploy-key"): {"add", "delete"}, ("repo", "autolink"): {"create", "delete"}}
 
-_REPO = r"^repos/(?:[^/]+/)?[^/]+/"
+GH_SAME = {"new": "create"}  # gh's own names for a subcommand
+# gh options whose next word is a value: `--description -h` is no call for help.
+RELEASE_VALUES = ("--notes", "--notes-file", "--title", "--target", "--discussion-category", "--notes-start-tag", "--repo")
+
+# owner/name; one word only when it is a variable, which can hold both.
+_REPO = r"^repos/(?:[^/]+/[^/]+|[^/]*[$`{][^/]*)/"
 # Write endpoints that belong to the daily work. Everything else asks.
 API_ROUTINE = [
     (None, re.compile(_REPO + r"issues(/\d+|/[^/]+)?(/(comments|labels|assignees|lock|reactions|sub_issues|"
                               r"dependencies)(/.*)?)?$")),
     (None, re.compile(_REPO + r"issues/comments/[^/]+(/reactions)?$")),
+    (None, re.compile(_REPO + r"pulls/comments/[^/]+(/(reactions|replies))?$")),
     (None, re.compile(_REPO + r"pulls(/[^/]+(/(comments|reviews|requested_reviewers|update-branch)(/.*)?)?)?$")),
     (None, re.compile(_REPO + r"(labels|milestones|statuses|check-runs|check-suites)(/.*)?$")),
     ({"POST"}, re.compile(_REPO + r"actions/(workflows/[^/]+/dispatches|runs/[^/]+/(rerun|cancel|rerun-failed-jobs|"
@@ -86,8 +94,10 @@ GRAPHQL_ROUTINE = {
     "addpullrequestreviewthread", "addpullrequestreviewthreadreply", "submitpullrequestreview", "resolvereviewthread",
     "unresolvereviewthread",
 }
-MUTATION_FIELD_RE = re.compile(r"\b([A-Za-z_]\w*)\s*\(\s*input\s*:")
+GRAPHQL_STRING_RE = re.compile(r'"""(?:[^"]|"(?!""))*"""|"(?:\\.|[^"\\])*"', re.DOTALL)
+MODE_RE = re.compile(r"(?:^|=|^-[fF])(?:inputs\[)?mode\]?=(.*)$", re.DOTALL)
 
+NOT_MERGED = "deletes a branch whose work is not on the default branch "
 PUSH_FORCE = ("--force", "--force-with-lease", "--force-if-includes")
 PUSH_REMOVE = ("--delete", "--mirror", "--prune")
 PUSH_CONFIG_RE = re.compile(r"^remote\.[^=]*\.(push|mirror)(=|$)", re.IGNORECASE)
@@ -98,7 +108,7 @@ FIND_EXEC = {"-exec", "-execdir", "-ok", "-okdir"}
 # Folders that a tool builds again. A name on this list may be deleted anywhere.
 REBUILT = {"__pycache__", "node_modules", ".pytest_cache", ".ruff_cache", ".mypy_cache"}
 
-CURL_METHOD_RE = re.compile(r"^(-X|--request|--method)(=?)(.*)$")
+CURL_METHOD_RE = re.compile(r"^(-[sSfkLivgN#]*X|--request|--method)(=?)(.*)$")
 CURL_BODY = ("-d", "--data", "--data-raw", "--data-binary", "--data-urlencode", "--json", "-F", "--form", "-T",
              "--upload-file", "--post-data", "--post-file", "--body-data", "--body-file")
 
@@ -115,17 +125,178 @@ def _has(args, *names) -> bool:
     return False
 
 
-def _settled(word, env) -> bool:
-    """True when each variable of the word has a plain value from the same line. The parser
-    then gives the command a second time with the values filled in, and that one is judged."""
-    text = str(word)
-    if "$" not in text or "$(" in text or "`" in text:
-        return False
-    names = [a or b for a, b in re.findall(r"\$(?:\{(\w+)\}|(\w+))", text)]
-    return len(names) == text.count("$") and all(n in env and all(env[n][1:]) for n in names)
+MKTEMP_RE = re.compile(r"\$\(mktemp(?: -[dqu]+| /tmp/[\w.-]+)*\)")
+BRANCH_NOW = ("$(git branch --show-current)", "$(git rev-parse --abbrev-ref HEAD)")
+
+
+class _Line:
+    """What the words of one pass of the line can stand for."""
+
+    def __init__(self, segs, infos, more):
+        self.more = more  # another pass follows, with the variables of the line filled in
+        self.loops, self.spoiled = {}, set()
+        self.git_env = False
+        seen = {}
+        for seg, info in zip(segs, infos):
+            words = [str(t) for t in seg]
+            core = info["core"]
+            for w in words:
+                m = re.match(r"(\w+)\+?=", w)
+                if m:
+                    seen[m.group(1)] = seen.get(m.group(1), 0) + 1
+                    self.git_env |= m.group(1) in ("GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR")
+            name = str(core[0]) if core else ""
+            if name in ("read", "mapfile", "readarray", "getopts", "printf", "unset", "vared"):
+                self.spoiled |= set(words)
+            if len(core) > 3 and name in ("for", "select") and str(core[2]) == "in":
+                key = str(core[1])
+                if key in self.loops or any(g.is_dynamic(w) for w in core[3:]):
+                    self.spoiled.add(key)
+                else:
+                    self.loops[key] = [str(w) for w in core[3:]]
+        self.spoiled |= {k for k in self.loops if k in seen}
+
+    def later(self, word, env) -> bool:
+        """True when each variable of the word has a plain value from this line: the next pass
+        has the values filled in, and that one is judged."""
+        text = str(word)
+        if not self.more or "$" not in text or "$(" in text or "`" in text:
+            return False
+        names = [a or b for a, b in re.findall(r"\$(?:\{(\w+)\}|(\w+))", text)]
+        return len(names) == text.count("$") and all(
+            n in env and n not in self.spoiled and (all(env[n][1:]) or MKTEMP_RE.fullmatch(env[n][0]))
+            for n in names)
+
+    def forms(self, word) -> list[str]:
+        """The texts the word can be: one per value of a `for` loop; a new mktemp path is in /tmp."""
+        text = MKTEMP_RE.sub("/tmp/mktemp-path", str(word))
+        names = [n for n in self.loops if n not in self.spoiled and re.search(r"\$(\{%s\}|%s\b)" % (n, n), text)]
+        out = []
+        for values in itertools.islice(itertools.product(*(self.loops[n] for n in names)), 200):
+            form = text
+            for name, value in zip(names, values):
+                form = re.sub(r"\$(\{%s\}|%s\b)" % (name, name), lambda _m, v=value: v, form)
+            out.append(form)
+        return out
+
+
+class _Place:
+    """The folders a command may run in. known: "yes", "no" (computed) or "later" (next pass)."""
+
+    def __init__(self, folders, known="yes"):
+        self.folders, self.known = folders, known
+
+    def moved(self, word, line, env, project, home):
+        if line.later(word, env):
+            return _Place(self.folders, "later")
+        forms = line.forms(word)
+        if any(re.search(r"[$`*?\[]", _plain_vars(f)) for f in forms) or not forms:
+            return _Place(self.folders, "no")
+        known = self.known if any(_relative(f) for f in forms) else "yes"
+        return _Place([g.expand_path(f, d, project, home) for f in forms for d in self.folders], known)
+
+
+def _plain_vars(text) -> str:
+    """The text without the leading variables that expand_path fills in."""
+    return re.sub(r"^\$(\{(HOME|PWD|CLAUDE_PROJECT_DIR)\}|(HOME|PWD|CLAUDE_PROJECT_DIR)\b)", "", text)
+
+
+def _relative(text) -> bool:
+    if text.startswith("~"):
+        return text[1:2] in ("+", "-")
+    return not (text.startswith("/") or re.match(r"\$(\{(HOME|CLAUDE_PROJECT_DIR)\}|(HOME|CLAUDE_PROJECT_DIR)\b)", text))
+
+
+def _places(infos, line, cwd, project, home):
+    """One _Place per command: moved by the `cd`s before it, back after a subshell or `bash -c`."""
+    now, parens, evals, last = {0: _Place([cwd])}, {0: []}, {}, 0
+    for info in infos:
+        depth = info["depth"]
+        for d in range(last + 1, depth + 1):
+            now[d], parens[d] = now[d - 1], []
+        for d in range(last, depth, -1):
+            if evals.get(d - 1):  # eval runs in the same shell
+                now[d - 1] = now[d]
+        last = depth
+        for ch in "".join(str(o) for o in info["ops"]):
+            if ch == "(":
+                parens[depth].append(now[depth])
+            elif ch == ")" and parens[depth]:
+                now[depth] = parens[depth].pop()
+        yield now[depth]
+        cmd = info["core"]
+        evals[depth] = bool(cmd) and str(cmd[0]) == "eval"
+        name, args = g.cd_call(cmd)
+        if not name:
+            continue
+        words = [a for a in args if str(a) in ("-", "") or not str(a).startswith("-")]
+        if name == "popd" or (name == "pushd" and not words) or (words and re.match(r"-$|\+\d", str(words[0]))):
+            now[depth] = _Place(now[depth].folders, "no")
+        elif words:
+            now[depth] = now[depth].moved(words[0], line, info["env"], project, home)
+        else:
+            digit = g.digit_folder(cmd)
+            now[depth] = _Place([home] + ([os.path.join(f, digit) for f in now[depth].folders] if digit else []))
+
+
+def _options(args, value_opts, value_letters=""):
+    """The options of args, without the words that are the value of another option."""
+    out, skip = [], False
+    for a in args:
+        text = str(a)
+        if skip:
+            skip = False
+            continue
+        if text == "--":
+            break
+        if not text.startswith("-") or text == "-":
+            continue
+        out.append(text)
+        if text.startswith("--"):
+            skip = text in value_opts
+        else:
+            at = next((k for k, ch in enumerate(text[1:], 1) if ch in value_letters), None)
+            skip = at == len(text) - 1
+    return out
 
 
 # ---------------------------------------------------------------- gh
+
+
+def _mutation_fields(text) -> list[str]:
+    """The names of the top-level fields of each mutation; "?" for what is no plain field."""
+    text = re.sub(r"#[^\n]*", " ", GRAPHQL_STRING_RE.sub('""', text))
+    out = []
+    for start in re.finditer(r"\bmutation\b", text):
+        braces = parens = 0
+        field = directive = False
+        for tok in re.findall(r"[A-Za-z_]\w*|\.\.\.|\S", text[start.end():]):
+            if tok in "()":
+                parens += 1 if tok == "(" else -1
+            elif parens:
+                continue
+            elif tok == "{":
+                braces += 1
+            elif tok == "}":
+                braces -= 1
+                if braces <= 0:
+                    break
+            elif braces != 1:
+                continue
+            elif tok == ":" and out:
+                out.pop()  # it was an alias
+            elif tok == "@":
+                directive = True
+            elif directive:
+                directive = False
+            elif re.match(r"[A-Za-z_]", tok):
+                field = True
+                out.append(tok)
+            elif tok != ",":
+                out.append("?")
+        if not field or braces or parens:
+            out.append("?")
+    return out
 
 
 def _api(args):
@@ -135,35 +306,35 @@ def _api(args):
         method = "POST" if req["fields"] or req["input"] is not None else "GET"
     endpoint = g.normalize_endpoint(req["endpoint"] or "")
     if endpoint.rsplit("/", 1)[-1].lower() == "graphql":
-        text = " ".join(str(f) for f in req["fields"])
-        if not re.search(r"\bmutation\b", text):
-            return None
-        names = MUTATION_FIELD_RE.findall(text)
+        docs = [str(f).split("=", 1)[1] for f in req["fields"] if str(f).startswith("query=")]
+        names = [n for d in docs for n in _mutation_fields(d)]
         other = [n for n in names if n.lower() not in GRAPHQL_ROUTINE]
-        if names and not other:
-            return None
-        return f"sends the GraphQL mutation {', '.join(other) or 'of this query'}"
+        return f"sends the GraphQL mutation {', '.join(other[:3])}" if other else None
     if method in READ_METHODS:
         return None
     if method == "DELETE":
         return None if API_ROUTINE_DELETE.match(endpoint) else f"deletes {endpoint or 'something'} through the API"
     for methods, rx in API_ROUTINE:
         if (methods is None or method in methods) and rx.match(endpoint):
-            if endpoint.endswith("/dispatches") and any(str(f).endswith("=reply") for f in req["fields"]):
-                return "posts comment replies in Nghiep's name"
-            return None
+            return _workflow_inputs(req["fields"], req["input"] is not None) if endpoint.endswith("/dispatches") else None
     return f"changes {endpoint or 'an endpoint the guard cannot read'} through the API ({method})"
 
 
-def _workflow_run(args):
-    if any(str(a) == "mode=reply" or str(a).endswith("=mode=reply") for a in args):
-        return "posts comment replies in Nghiep's name"
+def _workflow_inputs(words, hidden):
+    if hidden:
+        return "starts a workflow with inputs the guard cannot read (they can post comment replies)"
+    for w in words:
+        m = MODE_RE.search(str(w))
+        if m and (m.group(1).strip("\"'") == "reply" or re.search(r"[$`]", m.group(1))):
+            return "posts comment replies in Nghiep's name"
     return None
 
 
 def gh_reason(parts):
     group, sub, args = str(parts[0]), str(parts[1]) if parts[1] is not None else "", parts[2]
-    if any(str(a) in ("--help", "-h") for a in args):
+    group, sub = {"cs": "codespace"}.get(group, group), GH_SAME.get(sub, sub)
+    texts = [str(a) for a in args]
+    if any(t in ("--help", "-h") and (k == 0 or not texts[k - 1].startswith("-")) for k, t in enumerate(texts)):
         return None
     if group == "api":
         return _api(args)
@@ -176,16 +347,18 @@ def gh_reason(parts):
         return "changes a repo's settings"
     if (group, sub) == ("repo", "sync") and _has(args, "--force"):
         return "overwrites a branch (repo sync --force)"
-    if (group, sub) == ("release", "create") and not (_has(args, "--draft") or "-d" in words):
-        return "publishes a release"
+    if (group, sub) == ("release", "create"):
+        options = _options(args, RELEASE_VALUES, "nFtR")
+        if not (_has(options, "--draft") or (_short(options, "d", "nFtR") and "-d=false" not in options)):
+            return "publishes a release"
     if (group, sub) == ("release", "upload") and _has(args, "--clobber"):
         return "overwrites a release file"
     if (group, sub) == ("project", "edit") and _has(args, "--visibility"):
         return "changes who can see a board"
-    if (group, sub) == ("pr", "close") and (_has(args, "--delete-branch") or "-d" in words):
+    if (group, sub) == ("pr", "close") and (_has(args, "--delete-branch") or _short(args, "d", "cR")):
         return "deletes a branch whose PR is not merged"
     if (group, sub) == ("workflow", "run"):
-        return _workflow_run(args)
+        return _workflow_inputs(args, _has(args, "--json"))
     return None
 
 
@@ -212,13 +385,14 @@ def _long(args, names) -> str | None:
         if str(a) == "--":
             return None
         for name in names:
-            # git takes any unique prefix; two characters of a name are enough to be careful.
-            if len(str(a).split("=", 1)[0]) >= 4 and g.long_opt(str(a), name):
+            if g.long_opt(str(a), name):  # git takes any unique prefix
                 return name
     return None
 
 
-def _push(args, configs, env):
+def _push(args, configs, env, line, piped):
+    if piped:
+        return "is a push whose refs come from another program"
     args = g.plain_words(args)
     if _short(args, "f", "o") or _long(args, PUSH_FORCE):
         return "is a forced push"
@@ -229,7 +403,7 @@ def _push(args, configs, env):
     for a in args:
         text = str(a)
         if g.is_dynamic(a):
-            if _settled(a, env):
+            if text in BRANCH_NOW or line.later(a, env):
                 continue
             return f"is a push with an argument the guard cannot read ({text})"
         if text.startswith("-"):
@@ -244,7 +418,7 @@ def _push(args, configs, env):
 def _git(folder, *args):
     try:
         done = subprocess.run(["git", "-C", folder, *args], capture_output=True, text=True, timeout=5)
-    except (OSError, subprocess.SubprocessError):
+    except (OSError, ValueError, subprocess.SubprocessError):
         return None
     return done.stdout.strip() if done.returncode == 0 else None
 
@@ -252,8 +426,8 @@ def _git(folder, *args):
 def _merged(branch, folder) -> bool:
     """True when merging the branch into the default branch on the remote would change nothing.
     This also holds after a squash merge, where git itself calls the branch unmerged."""
-    if branch.startswith("-"):
-        return False
+    if branch.startswith("-") or not re.fullmatch(r"[\w./+#=%-]+", branch):
+        return False  # `-`, `@{-1}`, a computed name
     main = _git(folder, "rev-parse", "--abbrev-ref", "origin/HEAD") or "origin/main"
     before = _git(folder, "rev-parse", "--verify", main + "^{tree}")
     if before and _git(folder, "for-each-ref", "refs/heads/" + branch) == "":
@@ -262,27 +436,53 @@ def _merged(branch, folder) -> bool:
     return bool(before) and before == after
 
 
-def git_reason(parts, cwds, project, home, env):
-    sub, args, chdirs, configs = str(parts[0]), parts[1], parts[2], parts[3]
+def _git_place(cmd, place, line, env, project, home):
+    """The folder after each `-C`; not known with --git-dir, --work-tree or GIT_DIR."""
+    words, k = list(cmd[1:]), 0
+    fixed = line.git_env
+    while k < len(words) and str(words[k]).startswith("-"):
+        text = str(words[k])
+        if text == "-C" and k + 1 < len(words):
+            place = place.moved(words[k + 1], line, env, project, home)
+        fixed |= text.startswith(("--git-dir", "--work-tree"))
+        k += 2 if text in g.GIT_OPTS_WITH_VALUE else 1
+    return _Place(place.folders, "no") if fixed else place
+
+
+def git_reason(parts, info, place, line, project, home):
+    sub, args, configs, env = str(parts[0]), parts[1], parts[3], info["env"]
+    piped = "xargs" in info["wrappers"]
+    if any(str(c).lower().startswith("alias.") for c in configs):
+        return "runs a git alias made on the same line"
     if sub == "push":
-        return _push(args, configs, env)
+        return _push(args, configs, env, line, piped)
     if sub in ("send-pack", "http-push"):
         return "is a push that skips the normal checks"
+    place = _git_place(info["core"], place, line, env, project, home)
     if sub == "branch":
         delete = _short(args, "d", "u") or _long(args, ("--delete",))
         if _short(args, "D", "u") or (delete and (_short(args, "f", "u") or _long(args, ("--force",)))):
-            folder = g.expand_path(str(chdirs[0]), cwds[0], project, home) if chdirs else cwds[0]
-            names = [a for a in g.plain_words(args) if not str(a).startswith("-") and not _settled(a, env)]
-            left = [str(n) for n in names if g.is_dynamic(n) or not _merged(str(n), folder)]
+            names = [a for a in g.plain_words(args) if str(a) == "-" or not str(a).startswith("-")]
+            if piped:
+                return NOT_MERGED + "(names from another program)"
+            left = []
+            for name in names:
+                if place.known == "later" or line.later(name, env):
+                    continue
+                for form in line.forms(name):
+                    if place.known == "no" or not all(_merged(form, f) for f in place.folders):
+                        left.append(form)
             if left:
-                return f"deletes a branch whose work is not on the default branch ({', '.join(left[:3])})"
-    if sub == "update-ref" and _short(args, "d"):
+                return NOT_MERGED + f"({', '.join(left[:3])})"
+    if sub == "update-ref" and (_short(args, "d") or _long(args, ("--stdin",))):
         return "deletes a ref"
-    if sub == "clean" and (_short(args, "f", "e") or _long(args, ("--force",))) and not (
-            _short(args, "n", "e") or _long(args, ("--dry-run",))):
-        folders = [g.expand_path(str(c), cwd, project, home) for c in chdirs[:1] for cwd in cwds] or list(cwds)
-        if not all(_scratch(f + "/x", project, home) for f in folders):
-            return "deletes untracked files"
+    if sub == "clean":
+        options = _options(args, ("--exclude",), "e")
+        if (_short(options, "f") or _long(options, ("--force",))) and not (
+                _short(options, "n") or _long(options, ("--dry-run",))):
+            if place.known == "no" or (place.known == "yes" and not all(
+                    _scratch(f + "/x", project, home) for f in place.folders)):
+                return "deletes untracked files"
     return None
 
 
@@ -299,24 +499,36 @@ def _scratch(path, project, home) -> bool:
     return any(real != r and g.is_under(real, r) for r in roots)
 
 
-def _unsafe_target(word, cwds, project, home) -> bool:
-    for alt in g.brace_expand(str(word)):
-        for cwd in cwds:
-            path = g.expand_path(alt, cwd, project, home)
+def _unsafe_target(word, place, line, env, project, home) -> bool:
+    if line.later(word, env):
+        return False
+    for alt in (a for form in line.forms(word) for a in g.brace_expand(form)):
+        if ".." not in alt.split("/") and REBUILT & set(alt.split("/")):
+            continue
+        if _relative(alt) and place.known != "yes":
+            if place.known == "no":
+                return True
+            continue
+        for folder in place.folders:
+            path = g.expand_path(alt, folder, project, home)
             known = re.split(r"[$`*?\[]", path, maxsplit=1)[0]
             if known != path:
                 if ".." in path[len(known):].split("/"):
                     return True
                 path = known + "x"  # judge the folder in front of the computed part
-            if REBUILT & set(path.split("/")):
-                continue
             if not _scratch(path, project, home):
                 return True
     return False
 
 
-def delete_reason(info, cwds, project, home):
-    cmd = info["core"]
+def _finds_only_rebuilt(words) -> bool:
+    """`find . -name __pycache__ -exec rm ...`: one plain name, no other condition joined by `or` or `not`."""
+    names = [words[k + 1] for k, w in enumerate(words[:-1]) if w == "-name"]
+    return bool(names) and set(names) <= REBUILT and not {"-o", "-or", "!", "-not", ","} & set(words)
+
+
+def delete_reason(info, place, line, project, home):
+    cmd, env = info["core"], info["env"]
     base = os.path.basename(str(cmd[0]))
     args = g.plain_words(cmd[1:])
     if base in DELETE_PROGS:
@@ -328,24 +540,27 @@ def delete_reason(info, cwds, project, home):
                 targets.append(a)
         if "xargs" in info["wrappers"]:
             return "deletes files whose names come from another program"
-        targets = [t for t in targets if str(t) != "{}" and not _settled(t, info["env"])]
         # `{}` of find -exec is judged with the find command itself.
-        bad = [str(t) for t in targets if _unsafe_target(t, cwds, project, home)]
+        bad = [str(t) for t in targets if str(t) != "{}" and _unsafe_target(t, place, line, env, project, home)]
         if bad:
             return f"deletes files outside .tmp-session/ ({', '.join(bad[:3])})"
     if base == "find":
         words = [str(a) for a in args]
         runs = [words[k + 1] for k, w in enumerate(words[:-1]) if w in FIND_EXEC]
-        if "-delete" in words or any(os.path.basename(r) in DELETE_PROGS for r in runs):
+        if ("-delete" in words or any(os.path.basename(r) in DELETE_PROGS for r in runs)) and not _finds_only_rebuilt(words):
             starts = []
             for a in args:
+                if str(a) in ("-L", "-H", "-P"):
+                    continue
                 if str(a).startswith(("-", "(", "!")):
-                    if str(a) in ("-L", "-H", "-P"):
-                        continue
                     break
                 starts.append(a)
             for start in starts or ["."]:
-                if _unsafe_target(str(start).rstrip("/") + "/x", cwds, project, home):
+                # The start itself can go too, but `find .tmp-session -name x` is daily work.
+                if line.later(start, env):
+                    continue
+                if any(_unsafe_target(form.rstrip("/") + "/x", place, line, env, project, home)
+                       for form in line.forms(start)):
                     return f"deletes files outside .tmp-session/ (find {start})"
     return None
 
@@ -366,7 +581,9 @@ def http_reason(cmd):
             method = (m.group(3) or (words[k + 1] if k + 1 < len(words) else "")).upper()
     if method in READ_METHODS:
         return None
-    if method or any(w.split("=", 1)[0] in CURL_BODY or re.match(r"^-[dFT].", w) for w in words):
+    if not method and any(w in ("-G", "--get") for w in words):
+        return None
+    if method or any(w.split("=", 1)[0] in CURL_BODY or re.match(r"^-[sSfkLivgN#]*[dFT]", w) for w in words):
         return "writes to the GitHub API outside gh"
     return None
 
@@ -374,32 +591,54 @@ def http_reason(cmd):
 # ---------------------------------------------------------------- entry
 
 
+def _runs_merge_tool(cmd) -> bool:
+    words = [str(t) for t in cmd]
+    if words and re.fullmatch(r"python[\d.]*", os.path.basename(words[0])):
+        words = words[1:]
+    return bool(words) and words[0].endswith(MERGE_TOOLS) and "--dry-run" not in words
+
+
 def reason(command, cwd, project):
     """Why this command needs Nghiep's yes, or None."""
     home = g.home_dir()
-    for events in g.command_passes(command):
+    passes = g.command_passes(command)
+    for number, events in enumerate(passes, 1):
+        segs = [e[1] for e in events if e[0] == "seg"]
         infos = [e[2] for e in events if e[0] == "seg"]
+        line = _Line(segs, infos, number < len(passes))
         merges = False
-        # One folder per command, moved by the `cd`s before it: the full list of possible folders
-        # would ask for every `cd .tmp-session/x && rm a.log`.
-        for info, folder in zip(infos, g.own_cwds(infos, cwd, project, home)):
-            merges = merges or any(str(t).endswith(MERGE_TOOLS) for t in info["core"])
-            why = _one(info, [folder], project, home)
-            if why and merges and "whose work is not on the default branch" in why:
+        for seg, info, place in zip(segs, infos, _places(infos, line, cwd, project, home)):
+            if not info["core"]:
+                continue
+            merges = merges or _runs_merge_tool(info["core"])
+            if "env" in info["wrappers"]:
+                place = _env_place(seg, info, place, line, project, home)
+            why = _one(info, place, line, project, home)
+            if why and merges and why.startswith(NOT_MERGED):
                 continue  # the cleanup after a merge; shell-guard lets it run only on VERDICT: MERGED
             if why:
                 return f"this command {why}. ADR 0003 asks for Nghiep's yes for it, each time"
     return None
 
 
-def _one(info, folders, project, home):
+def _env_place(seg, info, place, line, project, home):
+    """`env -C DIR cmd` runs in DIR."""
+    front = list(seg)[:len(seg) - len(info["core"])]
+    for k, word in enumerate(front):
+        text = str(word)
+        if text in ("-C", "--chdir") and k + 1 < len(front):
+            return place.moved(front[k + 1], line, info["env"], project, home)
+        if text.startswith("--chdir=") or re.match(r"-C.", text):
+            return place.moved(text.split("=", 1)[1] if "=" in text else text[2:], line, info["env"], project, home)
+    return place
+
+
+def _one(info, place, line, project, home):
     cmd = info["core"]
-    if not cmd:
-        return None
     gh = g.gh_parts(cmd)
     if gh:
         return gh_reason(gh)
     git = g.git_parts(cmd)
     if git:
-        return git_reason(git, folders, project, home, info["env"])
-    return delete_reason(info, folders, project, home) or http_reason(cmd)
+        return git_reason(git, info, place, line, project, home)
+    return delete_reason(info, place, line, project, home) or http_reason(cmd)

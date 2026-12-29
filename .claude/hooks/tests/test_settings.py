@@ -86,7 +86,7 @@ class SettingsTest(unittest.TestCase):
         self.assertEqual(self.hook_matchers("lane-brief-guard.py"), ["Agent|Task"])
 
     def test_guards_that_fail_closed_also_block_when_they_cannot_start(self):
-        # Without onFailure a missing file, a crash of the interpreter or a timeout lets the call through
+        # Without onFailure a missing interpreter, a crash before main or a timeout lets the call through
         # (Claude Code 2.1.295 or later reads the field; ecosys#237).
         closed = {"ship-guard.py", "worktree-guard.py", "secret-path-guard.py", "public-safe-guard.py"}
         for entry in self.settings["hooks"]["PreToolUse"]:

@@ -138,6 +138,56 @@ class OwnerStopsTest(unittest.TestCase):
         self.passes(f"curl -s https://api.github.com/repos/{R}", "curl -X POST https://example.com/x -d a=1",
                     f"curl -X GET https://api.github.com/repos/{R}")
 
+    # --- found by the review of the first version
+    def test_gh_aliases_and_option_values(self):
+        self.asks(f"gh repo new {R} --public", "gh release new v1", "gh gist new a.md", "gh cs create", "gh cs delete -c x",
+                  f"gh repo create {R} --public --description -h", "gh secret set T -b -h", "gh release create v1 -n --help",
+                  "gh release create v1 --notes --draft", "gh release create v1 -t -d", "gh release create v1 -d=false",
+                  "gh pr close 3 -dc bye", "gh pr close 3 -d=true", "gh alias set x 'repo delete'")
+        self.passes("gh release create v1 -dt x", "gh release create v1 -d", "gh pr close 3 -c bye", "gh repo create --help",
+                    "gh release create v1 --help")
+
+    def test_workflow_inputs(self):
+        api = f"gh api repos/{R}/actions/workflows/c.yml/dispatches"
+        self.asks("gh workflow run c.yml -fmode=reply", "gh workflow run c.yml --raw-field=mode=reply",
+                  "gh workflow run c.yml -f mode=\"$M\"", "echo '{}' | gh workflow run c.yml --json",
+                  f"{api} --input b.json", f"{api} -f ref=main -f 'inputs[mode]=reply'")
+        self.passes("gh workflow run c.yml -f mode=list -f note=reply", f"{api} -f ref=main -f 'inputs[mode]=list'")
+
+    def test_graphql_fields_are_read_one_by_one(self):
+        def q(text):
+            return f"gh api graphql -f query='{text}'"
+        self.asks(q("mutation { addComment(input:{}) {x} somethingNew(id:\"I\") {x} }"),
+                  q("mutation { addComment(input:{}) {x} deleteIssue( # c\n input:{issueId:\"I\"}) {x} }"),
+                  q("mutation { addComment: deleteIssue(input:{}) {x} }"), q("mutation { ...F }"), q("mutation {"),
+                  q("query A { x } mutation B { deleteIssue(input:{}) {x} }"))
+        self.passes(q("mutation { a: addComment(input:{body:\"} deleteIssue {\"}) @include(if:true) { node { id } } "
+                      "b: addComment(input:{}) {x} }"),
+                    "gh api graphql -f query='query($b:String!){ x(b:$b) }' -f b='mutation { deleteIssue }'")
+
+    def test_endpoint_edges(self):
+        self.asks("gh api -X PATCH repos/example-org/issues -f visibility=public", f"curl -sXDELETE https://api.github.com/repos/{R}",
+                  f"curl -sd x=1 https://api.github.com/repos/{R}/transfer")
+        self.passes(f"gh api -X PATCH repos/{R}/pulls/comments/9 -f body=x",
+                    "curl -sf --data-urlencode q=x -G https://api.github.com/search/issues")
+
+    def test_push_and_ref_edges(self):
+        self.asks("git push --m origin", "cat refs | xargs git push origin", "git -c alias.p='push -f' p",
+                  "git update-ref --stdin < x", "git branch -D $'a\\0b'")
+        self.passes('git push -u origin "$(git branch --show-current)"')
+
+    def test_the_folder_of_a_delete(self):
+        self.asks("pushd /tmp/x; popd; rm -rf private/ops", "cd /tmp/x; cd -; rm -rf private/ops", 'cd /tmp/x; cd "$Y"; rm -rf private',
+                  "bash -c 'cd /tmp/x'; rm -rf private/ops", "(cd /tmp/x; ls); rm -rf private", "cd /tmp/x; eval 'cd ~/a'; rm -rf b",
+                  f"git -C /tmp -C {MAIN} clean -fd", "git --git-dir=/tmp/x/.git --work-tree=. clean -fd",
+                  'S=/tmp/x; read S; rm -rf "$S"', "env -C ~/a rm -rf b", "for d in /tmp/a ~/b; do rm -rf $d; done",
+                  "S=~/a; cd $S && rm -f a.log", 'T=$(mktemp -d); T=~/a; rm -rf "$T"', "find . -name __pycache__ -o -name docs -delete",
+                  "git clean -f -e -n", "rm -rf node_modules/../docs", 'rm -rf "$(mktemp -d -p ~)"')
+        self.passes("S=/tmp/x; cd $S && rm -f a.log", "D=/tmp/x; find $D -name a -delete", 'D=/tmp/x; find "$D" -type f -exec rm {} +',
+                    "find . -name __pycache__ -exec rm -rf {} +", "rm -rf */node_modules", "(cd /tmp/x; rm -rf a)",
+                    "T=$(mktemp -d); cp a $T; rm -rf $T", 'T=$(mktemp); gh pr create -F $T; rm "$T"', "env -C /tmp/a rm -rf b",
+                    "for d in /tmp/a /tmp/b; do rm -rf $d; done", 'cd "$Y" && rm -rf /tmp/x/a')
+
     # --- git
     def test_forced_and_deleting_pushes(self):
         self.asks("git push --force origin main", "git push -f", "git push -fu origin x", "git push --force-with-lease",
@@ -189,7 +239,18 @@ class OwnerStopsTest(unittest.TestCase):
                       contains="not on the default branch", cwd=repo)
             self.passes("tools/ship/merge 3 && git branch -D open",
                         "tools/ship/merge 3 > m.log; grep -q 'VERDICT: MERGED' m.log && git branch -D open", cwd=repo)
-            self.asks("git branch -D open && tools/ship/merge 3", cwd=repo)
+            self.asks("git branch -D open && tools/ship/merge 3", "git add tools/ship/merge && git branch -D open",
+                      "echo tools/ship/merge; git branch -D open", "tools/ship/merge 3 --dry-run && git branch -D open",
+                      "git branch | grep x | xargs git branch -D", "git branch -D @{-1}", "git branch -D -", cwd=repo)
+            # From another folder: "no such branch" counts only where the folder is certain.
+            self.asks(f"git -C /tmp -C {repo} branch -D open", f"cd {repo} && git branch -D open",
+                      "cd \"$X\" && git branch -D gone", f"cd $(echo {repo}) && git branch -D open",
+                      f"for r in {repo}; do cd $r; git branch -D open; done", f"GIT_DIR={repo}/.git git branch -D open",
+                      f"env GIT_DIR={repo}/.git git branch -D open", f"env -C {repo} git branch -D open",
+                      f"git --work-tree=/tmp --git-dir={repo}/.git branch -D open", f"D={repo}; git -C $D branch -D open",
+                      cwd="/tmp")
+            self.passes(f"D={repo}; git -C $D branch -D squashed", f"for r in {repo}; do git -C $r branch -D squashed; done",
+                        f"for b in squashed gone; do git -C {repo} branch -D $b; done", cwd="/tmp")
 
     # --- other deletes and public writes
     def test_deletes_and_publishing_with_gh(self):

@@ -210,40 +210,43 @@ Tests: `tests/test_lane_writes.py`.
 
 ## Stop points
 
-`_ownerstops.py`, used by `ship-guard` (ecosys#237). ADR 0003 lists actions that need Nghiep's yes each time. Lanes are
-blocked from them. For the main session `ship-guard` answers `ask`, and Claude Code shows the permission prompt, also in
+`_ownerstops.py`, used by `ship-guard` (ecosys#237). ADR 0003 lists actions that need Nghiep's yes each time. A lane
+is blocked from the gh writes and pushes, and from deletes in the main checkout. For the main session `ship-guard` answers `ask`, and Claude Code shows the permission prompt, also in
 auto mode. The rule reads the parsed command, so it sees the forms that a permission prefix misses:
 `env -u GH_TOKEN gh ...`, `gh repo -R x delete`, `bash -c '...'`, `$(...)`.
 
 | Asks for | Does not ask for |
 |---|---|
-| `gh repo create/fork/delete/archive/unarchive/rename/edit`, `repo sync --force`, deploy keys, autolinks, secrets, variables, `workflow enable/disable`, `auth login/refresh`, SSH and GPG keys, `codespace create` | reads, `repo clone`, `auth status/switch` |
+| `gh repo create/fork/delete/archive/unarchive/rename/edit`, `repo sync --force`, deploy keys, autolinks, secrets, variables, `workflow enable/disable`, `auth login/refresh`, SSH and GPG keys, `gh alias set`, `codespace create` | reads, `repo clone`, `auth status/switch` |
 | a write `gh api` call, or `curl`/`wget` to the GitHub API, to an endpoint that is not on the routine list; a `DELETE` of anything but a label, an assignee, a reviewer, a lock or a reaction | issues, comments, PRs, labels, milestones, statuses, workflow dispatches and reruns, new git refs |
 | a GraphQL mutation that is not on the routine list | board fields and items, issues, comments, PRs, reviews |
-| `git push` with force, `+ref`, `:ref`, `--delete`, `--mirror`, `--prune`, a ref from `git -c remote.*.push`, or an argument from outside the line | a normal push, also with a variable set on the same line |
-| `git branch -D` while merging the branch into `origin/HEAD` would still change something; `git update-ref -d`; `git clean -f` | the same after a (squash) merge, on a line that runs the merge tool first, or for a branch that does not exist; `git branch -d` |
-| `rm`, `unlink`, `shred`, `find -delete` or `find -exec rm` outside `.tmp-session/`, `/tmp`, `/var/tmp`, `/dev/shm` and `~/.cache`, or with a path the hook cannot read | `git rm`, `__pycache__`, `node_modules` and tool caches |
-| `gh issue/release/run/project/label/gist delete`, `gh issue transfer`, `pr close --delete-branch`, `gist create`, `release create` without `--draft`, `release edit`, `project edit --visibility`, a workflow run with `mode=reply` | closing, `release create --draft`, a run with `mode=list` or `event=daily` |
+| `git push` with force, `+ref`, `:ref`, `--delete`, `--mirror`, `--prune`, a ref from `git -c remote.*.push`, a git alias made with `-c`, refs from `xargs`, or an argument from outside the line | a normal push, also with a variable set on the same line or `$(git branch --show-current)` |
+| `git branch -D` while merging the branch into `origin/HEAD` would still change something; `git update-ref -d`; `git clean -f` | the same after a (squash) merge, on a line that runs the merge tool first, or for a branch that does not exist in a folder the hook knows; `git branch -d` |
+| `rm`, `unlink`, `shred`, `find -delete` or `find -exec rm` outside `.tmp-session/`, `/tmp`, `/var/tmp`, `/dev/shm` and `~/.cache`, or with a path the hook cannot read (a computed `cd`, `popd`, a variable from outside the line) | `git rm`, `__pycache__`, `node_modules` and tool caches, `$(mktemp)` paths |
+| `gh issue/release/run/project/label/gist delete`, `gh issue transfer`, `pr close --delete-branch`, `gist create`, `release create` without `--draft`, `release edit`, `project edit --visibility`, a workflow run with `mode=reply` or with inputs from a file or stdin | closing, `release create --draft`, a run with `mode=list` or `event=daily` |
 
 An unknown write asks: a new endpoint or mutation of the daily work goes on the routine list in `_ownerstops.py`, with a
-test. Replayed on 7,263 main-session commands of six days (2026-12-29), the rule asked 122 times.
+test. Replayed on 7,006 main-session commands of six days (2026-12-29), the rule asked 64 times, 34 of them for deletes.
 
 Not seen: a stop point behind a launcher the parser does not know (`uv run`, `parallel`), inside a script, a `just`
-recipe or a library; `rm` in a line whose `cd` failed or ran in a subshell; other deletes (`git reset --hard`,
+recipe or a library; `rm` in a line whose `cd` failed; other deletes (`git reset --hard`,
 `git stash drop`, `mv` over a file, `rsync --delete`, Python); an MCP tool; money, messages and forms on the web. The
-merge tool started from inside another program by a lane is not refused by the tool itself. Tests:
+merge tool started from inside another program by a lane is not refused by the tool itself. Lanes: `rm` outside the
+workspace, `git branch -D`, `git update-ref -d` and a `curl` write are neither asked nor blocked. Tests:
 `tests/test_owner_stops.py`.
 
 ## When a guard cannot start
 
-By default Claude Code lets a call through when a hook ends with an exit code other than 0 or 2, has no file or runs into
-its timeout. The four entries above carry `"onFailure": "block"` in `settings.json` (Claude Code 2.1.295 or later; checked
-on the hooks page on 2026-12-29), so such a failure blocks the call. An older Claude Code does not know the field:
-unverified what it does with it.
+By default Claude Code lets a call through when a hook ends with an exit code other than 0 or 2 (the file is missing or
+not executable, no interpreter, a crash before `main`) or runs into its timeout. The four guards carry
+`"onFailure": "block"` in `settings.json` (Claude Code 2.1.295 or later), so these failures block the call too. Tried
+with Claude Code 2.1.358 on 2026-12-29 in throwaway projects: exit 1 and a timeout ran the command without the field and
+blocked it with the field, and `ask` stopped a command that an allow rule covers. An older Claude Code does not know the
+field: unverified what it does with it.
 
-Way back when a broken guard blocks every Bash call: Nghiep types
-`! git -C ~/projects/nghiep-pham-ecosys restore .claude` in the prompt (a `!` line does not pass the hooks), or removes the
-`onFailure` field by hand.
+Way back when a broken guard blocks every Bash call: Nghiep runs
+`git -C ~/projects/nghiep-pham-ecosys restore .claude` in a normal terminal, which no hook sees, or removes the `onFailure`
+field by hand.
 
 ## public-safe-guard
 
