@@ -671,7 +671,7 @@ def check(payload):
 
 def _lane_stop(command, cwd, project):
     """A stop point of ADR 0003 is no question for a lane: it blocks (ecosys#254)."""
-    why = _ownerstops.what(command, cwd, project)
+    why = _ownerstops.what(command, cwd, project, lane=True)
     if why:
         return (f"lanes may not do this: the command {why}. Leave it out and name it in your result; "
                 "the orchestrator asks Nghiep")

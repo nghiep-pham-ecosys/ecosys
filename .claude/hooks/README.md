@@ -211,7 +211,8 @@ Tests: `tests/test_lane_writes.py`.
 ## Stop points
 
 `_ownerstops.py`, used by `ship-guard` (ecosys#237). ADR 0003 lists actions that need Nghiep's yes each time. A lane
-is blocked from all of them (ecosys#254) and names the action in its result. For the main session `ship-guard` answers `ask`, and Claude Code shows the permission prompt, also in
+is blocked from them (ecosys#254) and names the action in its result; only a delete whose place the hook cannot work out
+(`rm "$DIR"/x`, `xargs rm`) passes for a lane, as under "Lane writes". For the main session `ship-guard` answers `ask`, and Claude Code shows the permission prompt, also in
 auto mode. The rule reads the parsed command, so it sees the forms that a permission prefix misses:
 `env -u GH_TOKEN gh ...`, `gh repo -R x delete`, `bash -c '...'`, `$(...)`.
 
@@ -227,8 +228,8 @@ auto mode. The rule reads the parsed command, so it sees the forms that a permis
 
 An unknown write asks: a new endpoint or mutation of the daily work goes on the routine list in `_ownerstops.py`, with a
 test. A variable is judged with every value that the line gives it. Replayed on 7,012 main-session commands of six
-days (2026-12-29), the rule asked 57 times, 32 of them for deletes; on 13,754 subagent
-commands it blocked 10.
+days (2026-12-29), the rule asked 57 times, 32 of them for deletes; on 13,794 subagent
+commands it blocked none.
 
 Not seen: a stop point behind a launcher the parser does not know (`uv run`, `parallel`), inside a script, a `just`
 recipe or a library; `rm` in a line whose `cd` failed or stands in a function body; other deletes (`git reset --hard`,

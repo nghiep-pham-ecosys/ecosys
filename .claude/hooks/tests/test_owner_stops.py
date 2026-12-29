@@ -73,7 +73,7 @@ class OwnerStopsTest(unittest.TestCase):
 
     def test_lanes_are_blocked_from_every_stop_point(self):
         # The forms that no other rule of ship-guard sees for a lane (ecosys#254).
-        for cmd in ("rm -rf ~/notes", "rm -rf /mnt/d/Example", "find ~/notes -delete", "ls | xargs rm", 'rm -rf "$DIR"',
+        for cmd in ("rm -rf ~/notes", "rm -rf /mnt/d/Example", "find ~/notes -delete", 'rm -rf "$HOME/notes"', "D=~/notes; rm -rf $D",
                     "git branch -D open", "git update-ref -d refs/heads/x", "bash -c 'rm -rf ~/notes'",
                     f"curl -X DELETE https://api.github.com/repos/{R}"):
             with self.subTest(cmd=cmd), tempfile.TemporaryDirectory(dir="/tmp") as repo:
@@ -84,7 +84,7 @@ class OwnerStopsTest(unittest.TestCase):
 
     def test_lanes_keep_their_daily_deletes(self):
         for cmd in ("rm -rf build", "rm -f a.log", "find . -name '*.pyc' -delete", "rm -rf /tmp/x/y",
-                    "T=$(mktemp -d); rm -rf $T", "rm -rf node_modules", "git commit -m 'rm -rf ~/notes'"):
+                    "T=$(mktemp -d); rm -rf $T", "rm -rf node_modules", 'rm -rf "$DIR"/x', "ls | xargs rm", "git commit -m 'rm -rf ~/notes'"):
             with self.subTest(cmd=cmd):
                 self.assertEqual(run("sub-bash", cmd, cwd=LANE), (0, "", ""))
 
@@ -227,6 +227,8 @@ class OwnerStopsTest(unittest.TestCase):
         with mock.patch.object(_ownerstops, "_git", return_value=None):
             self.asks(go + "a", cwd="/tmp/x")
         self.asks('cd /tmp/x; rm -rf "$DIR"', 'cd /tmp/x && find "$DIR" -delete', "cd /tmp/x && rm -rf $(cat list)")
+        self.passes("W=/tmp/x\npython3 - \"$W\" <<'E'\nimport sys\nW=sys.argv[1]\nE\nrm -rf \"$W/a\"")
+        self.asks("bash <<'E'\nrm -rf docs\nE", "W=docs\ncat <<'E'\nW=/tmp/x\nE\nrm -rf $W")
         self.passes("cd /tmp/x && rm -rf run-$N", 'cd /tmp/x && rm -rf "$PWD/a"')
         self.asks("cd $'a\\0b'; rm c")
 
