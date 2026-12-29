@@ -85,6 +85,23 @@ class SettingsTest(unittest.TestCase):
         # The lane brief guard sees the Agent tool (and its older name, Task), nothing else.
         self.assertEqual(self.hook_matchers("lane-brief-guard.py"), ["Agent|Task"])
 
+    def test_guards_that_fail_closed_also_block_when_they_cannot_start(self):
+        # Without onFailure a missing interpreter, a crash before main or a timeout lets the call through
+        # (Claude Code 2.1.295 or later reads the field; ecosys#237).
+        closed = {"ship-guard.py", "worktree-guard.py", "secret-path-guard.py", "public-safe-guard.py"}
+        for entry in self.settings["hooks"]["PreToolUse"]:
+            for hook in entry["hooks"]:
+                script = hook["command"].rsplit("/", 1)[-1]
+                with self.subTest(script=script, matcher=entry["matcher"]):
+                    self.assertEqual(hook.get("onFailure"), "block" if script in closed else None)
+
+    def test_permission_rules_are_the_ones_the_readme_lists(self):
+        # .claude/hooks/README.md points here for the full list of the ask rules and the Bash rules of deny.
+        self.assertEqual(self.settings["permissions"]["ask"],
+                         ["Bash(gh workflow run*)", "Bash(gh api -X POST*)", "Bash(gh repo create*)", "Workflow"])
+        self.assertEqual([d for d in self.settings["permissions"]["deny"] if d.startswith("Bash(")],
+                         ["Bash(gh pr merge*)", "Bash(sops -d*)", "Bash(age -d*)", "Bash(gh repo delete*)"])
+
     def test_session_start_warns_in_a_worktree(self):
         (entry,) = self.settings["hooks"]["SessionStart"]
         self.assertEqual(entry["matcher"], "startup|resume")

@@ -51,12 +51,17 @@ a program it does not know (`tmux new -d 'git push'`,
 through tools/ship/merge (or tools/ship/stack-merge, which runs it for each
 PR of a stack), which runs gh in its own subprocess, not through the Bash
 tool.
+
+Main session: a stop point of ADR 0003 (repo settings, visibility, transfer,
+deletes, forced pushes, ...) gets the permission decision `ask`, so Nghiep sees
+the prompt. The list and its reasons: _ownerstops.py (ecosys#237).
 """
 
 from __future__ import annotations
 
 import fnmatch
 import glob
+import json
 import os
 import re
 import sys
@@ -65,6 +70,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import _guardlib as g  # noqa: E402
 import _lanewrites  # noqa: E402
+import _ownerstops  # noqa: E402
 
 NAME = "ship-guard"
 FILE_TOOLS = {"Write", "Edit", "MultiEdit", "NotebookEdit"}
@@ -658,7 +664,19 @@ def check(payload):
         reason = _lanewrites.bash_reason(command, cwd, project)
     if reason and lane and reason.startswith("lanes may not"):
         reason += _main_session_hint(payload, infos, cwd, project)
+    if not reason and not g.is_subagent(payload):
+        _ask(_ownerstops.reason(command, cwd, project))
     return reason
+
+
+def _ask(why):
+    """Answer `ask` on stdout. A block of any hook still wins over it."""
+    if why:
+        print(json.dumps({"hookSpecificOutput": {
+            "hookEventName": "PreToolUse",
+            "permissionDecision": "ask",
+            "permissionDecisionReason": f"{NAME}: {why}",
+        }}))
 
 
 def _main_session_hint(payload, infos, cwd, project):
