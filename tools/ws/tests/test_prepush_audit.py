@@ -15,6 +15,7 @@ import sys
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from test_ws import ORG, WS_DIR, GitSandbox, git, run
 
@@ -195,6 +196,18 @@ class PrePushTests(GitSandbox):
         proc = self.push()
         self.assertNotEqual(proc.returncode, 0)
         self.assertIn("gitleaks not found", proc.stderr)
+
+    def test_installed_gitleaks_is_used_when_the_shim_has_no_version(self):
+        home = self.tmp / "mise-home"
+        mise = home / ".local" / "share" / "mise"
+        shim = exe(mise / "shims" / "gitleaks", "echo 'No version is set for shim' >&2; exit 1")
+        env = {"HOME": str(home), "PATH": f"{shim.parent}:/usr/bin:/bin"}
+        with mock.patch.dict(os.environ, env):
+            os.environ.pop("WS_GITLEAKS", None)
+            with mock.patch.object(_prepush.shutil, "which", return_value=str(shim)):
+                self.assertIsNone(_prepush.find_gitleaks())
+                real = exe(mise / "installs" / "gitleaks" / "latest" / "gitleaks", "exit 0")
+                self.assertEqual(_prepush.find_gitleaks(), str(real))
 
     def test_gitleaks_finding_refuses(self):
         self.install()

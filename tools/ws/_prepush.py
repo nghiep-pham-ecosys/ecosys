@@ -123,13 +123,16 @@ def check_emails(commits: list[str]) -> list[str]:
 def find_gitleaks() -> str | None:
     """A gitleaks that runs (`gitleaks version` succeeds), or None.
 
-    A mise shim without a pinned version on this path fails that probe and counts as missing.
+    A mise shim without a pinned version on this path fails that probe (a temporary worktree of lab-to-prod, for
+    example), so the installed binary behind the shim is the last candidate.
     """
     override = os.environ.get("WS_GITLEAKS")
     if override is not None:
         candidates = [override]
     else:
-        candidates = [shutil.which("gitleaks") or "", str(Path.home() / ".local" / "share" / "mise" / "shims" / "gitleaks")]
+        mise = Path.home() / ".local" / "share" / "mise"
+        candidates = [shutil.which("gitleaks") or "", str(mise / "shims" / "gitleaks"),
+                      str(mise / "installs" / "gitleaks" / "latest" / "gitleaks")]
     for cand in candidates:
         if not cand or not Path(cand).is_file() or not os.access(cand, os.X_OK):
             continue

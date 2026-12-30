@@ -413,7 +413,7 @@ def src_lab(g: Gather) -> None:
     xfile = lab / "content" / week_folder(day) / "x-schedule.md"
     if xfile.is_file():
         for hm in x_slots(xfile.read_text(encoding="utf-8"), day):
-            g.add(g.at(hm), 8, "pro", "X: đăng bài, rồi trả lời bằng link blog khi link trả 200", "x-schedule.md")
+            g.add(g.at(hm), 8, "pro", "X: xem danh sách hẹn giờ và hồ sơ, chỉ đăng khi chưa có; rồi trả lời bằng link blog khi link trả 200", "x-schedule.md")
     workflow = lab / UPLOAD_WORKFLOW
     if not workflow.is_file():
         g.na.append(f"n/a {workflow.name}: không thấy file")
