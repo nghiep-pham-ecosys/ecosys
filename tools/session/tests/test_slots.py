@@ -151,7 +151,7 @@ class Weekday(Base):
         expect = {
             ("08:15", "pro", "đăng p01 (Example space) từ gói"),
             ("08:15", "team", "gói đăng hôm nay phải sẵn trước giờ này (3 bài)"),
-            ("08:30", "pro", "X: đăng bài, rồi trả lời bằng link blog khi link trả 200"),
+            ("08:30", "pro", "X: xem danh sách hẹn giờ và hồ sơ, chỉ đăng khi chưa có; rồi trả lời bằng link blog khi link trả 200"),
             ("08:30", "pro", "chia sẻ bài Facebook Page 2026-03-04-acme lên trang cá nhân"),
             ("08:45", "team", "kiểm kênh API của bài hôm nay (post_status); thiếu thì dispatch publish.yml"),
             ("12:30", "team", "lô duyệt 12:30: hỏi Nghiep một lần (AskUserQuestion)"),

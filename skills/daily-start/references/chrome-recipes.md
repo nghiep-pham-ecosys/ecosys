@@ -92,6 +92,9 @@ const c=n(post.innerText).split('• You')[1]||'';if(!c.includes(START))die('com
 
 ## X
 
+- Before you post by hand, open `/compose/post/unsent/scheduled` and reload the profile. A post that is scheduled or already
+  live is not posted again: only reply with the blog link and record it. On 2026-12-30 a duplicate went up 70 s after the
+  scheduled post, because only `published.json` and the profile were checked.
 - Compose on `/home`, in the text area that shows the prompt. `/compose/post` opens a second editor, and the text and the
   image can land in different ones. Check text, image and alt text in one screenshot, then post.
 - Reply with the blog link through `/intent/post?in_reply_to=<id>`. The link card moves the button: find it again before the click.

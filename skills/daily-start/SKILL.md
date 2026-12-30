@@ -120,7 +120,8 @@ one short block per section, in this order:
    The text, image and alt text come from the merged `x-schedule.md`, which Nghiep approved in the weekly content PR.
    The blog note that the X reply links to is built on the day the weekly content PR merges, so its link works when
    the posts are scheduled (Nghiep, 2026-12-21).
-   Steps, from the lab-to-prod root: `python tools/state_sync.py pull`, `python -m publish.record_manual check --key <date> --channel x` and a search of the live profile; post
+   Steps, from the lab-to-prod root: `python tools/state_sync.py pull`, `python -m publish.record_manual check --key <date> --channel x`, the list of
+   scheduled posts on X and a search of the live profile (scheduled or live: do not post again, only reply); post
    with the image and alt text; reply with the blog link once the note URL returns 200; then `record` the post and
    the reply (key `<date>:reply`) and `python tools/state_sync.py push published.json`.
    Personal Facebook: every day the Pro session shares the day's Facebook Page post to Nghiep's personal profile
