@@ -3,4 +3,10 @@
 # fails (guarded, renamed or gone) fails the check, so remove the entry in the PR that adds the guard.
 # lesson: the exact `###` heading in skills/lessons/lessons.md
 # followup: the issue to open (repo: title); issue: <repo>#<n> once it exists
-gaps: []
+gaps:
+  - lesson: "Give each lane its own scratch subfolder in the brief"
+    followup: "ecosys: lane-brief-guard asks for a scratch folder of its own in every lane brief"
+  - lesson: "Sample the machine while a long test series runs"
+    followup: "ecosys: a small tool that runs a command, records load and free memory each second and keeps the full output on failure"
+  - lesson: "Count what a checker could not read"
+    followup: "ecosys: a line in the lane and reviewer brief template for checkers: one trap test with unreadable input that must not come out clean"
