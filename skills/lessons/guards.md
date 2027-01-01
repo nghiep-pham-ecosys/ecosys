@@ -496,6 +496,14 @@ What keeps names and links out of public repos.
   tools/ws/tests/test_prepush_audit.py PrePushTests test_gitleaks_finding_refuses), ecosys#147; ci gitleaks job in
   each repo
 
+### Look behind the mise shim before you report that gitleaks is missing
+- Why: a push from a temporary worktree was refused with "gitleaks not found" on a machine that has it → the mise shim
+  came first on PATH and has no pinned version in that folder.
+- Seen: S49, 2026-12-30
+- Guard: hook tools/ws/hooks/pre-push (`find_gitleaks` in tools/ws/_prepush.py falls back to the installed binary; test
+  tools/ws/tests/test_prepush_audit.py PrePushTests
+  test_installed_gitleaks_is_used_when_the_shim_has_no_version), ecosys#259
+
 ## Publishing
 
 lab-to-prod publish tools.
@@ -585,8 +593,10 @@ nghiep-motion-studio pipeline and gate checks.
 ### Run at most one heavy lane at a time on the laptop
 - Why: four lanes plus an editor filled RAM and swap; two lanes were loading TTS models and rendering with ffmpeg,
   and WSL restarted, killing every agent process.
-- How: one model or render lane at a time, at most two light lanes beside it; check `free -m` before a start.
-- Seen: S15, 2026-11-25
+- How: one model or render lane at a time, at most two light lanes beside it; check `free -m` and the free Windows
+  memory before a start, and put the heavy steps of all lanes behind one shared lock.
+- Seen: S15, 2026-11-25; S49, 2026-12-30 (4 to 6 lanes; a floor of 1,500 MB in WSL left Windows with 964 MB, and the
+  editor dropped out between 18:16 and 18:42)
 - Guard: tool nghiep-motion-studio src/motion_studio/guard.py (machine-wide GPU and CPU lock files, one per command, a
   4,000 MB MemAvailable floor and a swap check; test tests/test_guard.py Locks, Memory), nghiep-motion-studio#124;
   covers motion-studio commands, other heavy jobs still follow this rule by hand

@@ -1293,7 +1293,7 @@ dates whose guard is still text only, unless `tools/lessons/known-gaps.yaml` lis
 ### Give each lane its own scratch subfolder in the brief
 - Why: a lane unpacked files over an earlier lane's folder with the same name, and a stale link there made its first baseline comparison wrong.
 - How: name `<scratchpad>/<issue>` in the brief, and tell the lane to write nowhere else.
-- Seen: S46, 2026-12-27
+- Seen: S46, 2026-12-27; S49, 2026-12-30 (a script was overwritten, and a blind lane saw file names of another lane)
 - Guard: text
 
 ### Fetch before naming a commit in a lane brief
@@ -1394,7 +1394,7 @@ dates whose guard is still text only, unless `tools/lessons/known-gaps.yaml` lis
 ### Sample the machine while a long test series runs
 - Why: a cancelled statement in the database log does not say what it waited for; 5 of 6 failures could only be guessed.
 - How: record blocking processes and `/proc/pressure` each second, and keep the full output of each run.
-- Seen: commerce-connector#5, 2026-12-28
+- Seen: commerce-connector#5, 2026-12-28; S49, 2026-12-31 (two memory tries stopped; the test had removed its container and log, and the first try had no load record)
 - Guard: text
 
 ### Move the position last in an iterator that can be retried
@@ -1792,7 +1792,8 @@ dates whose guard is still text only, unless `tools/lessons/known-gaps.yaml` lis
 
 ### Count what a checker could not read
 - Why: "nothing found" on a file that was read in part is the worst result.
-- Seen: S48, 2026-12-29
+- How: report each unread part as a finding, a doubt or a line; silence never means clean.
+- Seen: S48, 2026-12-29; S49, 2026-12-30 (skipped text let faulty files pass)
 - Guard: text
 
 ### Compare the values in a test score, not only the kind of finding
@@ -1889,3 +1890,256 @@ dates whose guard is still text only, unless `tools/lessons/known-gaps.yaml` lis
 - Why: one branch with a file in another encoding stopped the state report of every repo.
 - Seen: ecosys#256, 2026-12-30
 - Guard: test tools/ws/tests/test_prepush_audit.py
+
+## Session S49 (2026-12-30)
+
+### Do not put a clone and the commands that depend on it in one batch
+- Why: a hook blocked the clone, the next command ran in the wrong folder, and an agent copied the workspace root to a folder outside it.
+- How: run the clone alone, and give both ends of a copy as absolute paths.
+- Seen: S49, 2026-12-30
+- Guard: text (workspace-boundary-guard does not resolve relative `cp` and `mv` targets)
+
+### Let a second reader try new inputs before you accept an evaluated app
+- Why: the saved results showed no unsafe draft, and simple new inputs still gave unsafe drafts; an author's own probes missed an ordinary phrase that a reviewer found at once.
+- How: the reviewer types ordinary requests of their own; authors do not see the errors of their own word lists.
+- Seen: S49, 2026-12-30 (twice)
+- Guard: text (the reviewer brief asks for it)
+
+### Keep part of the development cases out of the build and report both parts before a freeze
+- Why: an app passed almost all development cases and only about half of the held-out cases.
+- Seen: S49, 2026-12-30
+- Guard: text
+
+### Read the run annotation first when every check fails within 2 s with 0 steps
+- Why: five checks of a private-repo PR failed at once; the Actions quota had probably stopped them, and no job had started.
+- Seen: S49, 2026-12-30
+- Guard: text (idea: `tools/ship/merge` prints the annotation when a failed job has 0 steps)
+
+### Measure each step alone before you name the cause of a failure
+- Why: an app blamed its first step for most failures, but a later step caused them; three of three reviewed apps named a wrong or half-right cause.
+- How: put a table with each step switched off in the first version, before the prose.
+- Seen: S49, 2026-12-30 (three times)
+- Guard: text (the lane brief and the reviewer brief ask for it)
+
+### Let a helper script that starts an app pick a free port
+- Why: the recovery check of two small apps crashed while the app was open, and the README tells the reader to open it first.
+- Seen: S49, 2026-12-30 (twice)
+- Guard: text
+
+### Change the kinds of layout in a new unseen set, not only the content
+- Why: a set that reused the known kinds gave a high score with almost no false alarms; a set with other words and places gave a much lower score and false alarms on almost every good file.
+- How: the author of the set does not look at the reader first.
+- Seen: S49, 2026-12-30
+- Guard: text
+
+### Use the Edit tool, not sed, for a file outside the workspace
+- Why: public-safe-guard read the text of a sed expression as a path in the public repo and blocked the command.
+- Seen: S49, 2026-12-30
+- Guard: text (known limit of the command parser in public-safe-guard)
+
+### Compare an AI method with the simplest version of its own idea before the freeze
+- Why: in several small apps the simple version matched or beat the AI part, and in some of them this was seen only after the run.
+- How: add a row "simplest version of the same idea" to the evaluation plan, next to the given baseline.
+- Seen: S49, 2026-12-30
+- Guard: text
+
+### Test every word that an app ignores with a question that this word changes
+- Why: an app got every held-out refusal right and still gave harmful answers to about half of the later probes.
+- How: write these probes before the freeze.
+- Seen: S49, 2026-12-30
+- Guard: text
+
+### Report look-alike and new wordings of held-out cases apart
+- Why: a fair total score was full marks on cases that looked like the development cases and half on new wordings.
+- How: compare the words of each held-out case with the development cases before the run.
+- Seen: S49, 2026-12-30
+- Guard: text (a comparison script exists in a private repo)
+
+### Never write "checked by hand" when an agent did the check
+- Why: a video had to be recorded again.
+- How: search the docs for "by hand" before the freeze.
+- Seen: S49, 2026-12-30
+- Guard: text
+
+### Open the list of scheduled posts on X before you post by hand
+- Why: the publish record and the profile were checked, but not the scheduled posts, so a duplicate went up 70 s after the scheduled post.
+- How: when the post is scheduled or live, only reply with the blog link and record it; reload the profile right before the click.
+- Seen: S49, 2026-12-30
+- Guard: tool tools/session/_slotslib.py (the X line of `just slots` says it; a reminder, not a block; test tools/session/tests/test_slots.py), ecosys#259; text skills/daily-start/references/chrome-recipes.md
+
+### Name the repo with `git -C <repo>` in every `git worktree add`
+- Why: run at the workspace root, the command made a lane's worktree from the wrong repo; `2>/dev/null` hid it until the worktree list was read.
+- Seen: S49, 2026-12-30
+- Guard: text (worktree-guard checks the target path, not the repo)
+
+### Test an n8n import through the editor, not only through the CLI
+- Why: the editor dropped the lines to a node of unknown version, gave a new webhook path and dropped the time zone.
+- Seen: S49, 2026-12-30
+- Guard: text (a trial script in a private repo, not merged yet)
+
+### Test a cloud pack with the memory of the plan, not only its time and run limits
+- Why: it passed with 1,000 MB and ran out of heap with 640 MiB.
+- Seen: S49, 2026-12-30
+- Guard: text (a memory option of a trial script in a private repo; not in CI)
+
+### Check a summary also for facts of the source that it leaves out
+- Why: every line was right, but some facts were missing, and the page said that no check had failed.
+- Seen: S49, 2026-12-30
+- Guard: text
+
+### Run a final test set once, hold it by a checksum and rehearse the runner on old data
+- Why: a scorer used another word for one kind of finding than the tool, so found errors were not counted.
+- How: give the runner a dry check, and let the scorer stop on a word it does not know.
+- Seen: S49, 2026-12-30
+- Guard: text (checksum tests in a private repo, not merged yet)
+
+### Practise on batches by another author before a one-time final test
+- Why: each final test found kinds of layout that the repairer's own traps did not have, so false alarms stayed.
+- Seen: S49, 2026-12-30 (three times)
+- Guard: text
+
+### Settle every doubt that a tool shows on a known good sample while you set it up
+- Why: about half of the later false alarms had been visible on the samples.
+- Seen: S49, 2026-12-30 (twice)
+- Guard: text (a test in a private repo, not merged yet)
+
+### Compare a new feature with the tool without it on the same set before you say that it helps
+- Why: an extra setup step raised the number of errors found, but it did not lower the false alarms.
+- Seen: S49, 2026-12-30
+- Guard: text
+
+### Never wait for another lane's port or container while you hold a shared lock
+- Why: two lanes waited for each other.
+- How: stop your own container at the end of each end-to-end run.
+- Seen: S49, 2026-12-30
+- Guard: text
+
+### Give a blind helper the exact names that the scorer expects
+- Why: the helper used shortened names, and the scorer stopped before the run.
+- How: use one key for the files, the setup and the score.
+- Seen: S49, 2026-12-30
+- Guard: text
+
+### Stress the check program of a data set with random changes and look at each rendered page
+- Why: a random trial showed changed values that the check did not see, and the script passed pages with overlapping rows.
+- Seen: S49, 2026-12-30 (twice)
+- Guard: text (changed-copy tests in a private repo, not merged yet)
+
+### Close each waiting run at the end of an n8n test
+- Why: runs that waited on a last form page or a login step filled 640 MiB.
+- Seen: S49, 2026-12-30
+- Guard: text
+
+### Change the design when a third first run on unseen texts still fails
+- Why: each opened batch had almost no false flags after its repair, but the first runs on new batches did not improve, and the last one was worse.
+- How: stop repairing single kinds of sentence, find the common cause in the design, then repair once.
+- Seen: S49, 2026-12-30 (batches 1 to 3); S50, 2026-12-31 (batches 4 and 5)
+- Guard: not automatable — when to stop repairing and redesign is a judgement; blind practice batches with a saved first result give the numbers for it
+
+### Take a file renamed on one side of a merge with `git show <branch>:<file>`
+- Why: `git checkout --theirs` left nested conflict marks.
+- How: search for conflict marks afterwards.
+- Seen: S49, 2026-12-31
+- Guard: text
+
+### Work out the expected result of an end-to-end test from the data, not from a fixed word
+- Why: a fixed word breaks the test after each new test round or hides a wrong status.
+- Seen: S49, 2026-12-31
+- Guard: text (helpers of an end-to-end test in a private repo, not merged yet)
+
+## Session S50 (2026-12-31)
+
+### Test each n8n Code node as it is built in the workflow, not only the libraries together
+- Why: a missing include made every good file of one kind fail in the workflow while 380 tests passed.
+- Seen: S50, 2026-12-31
+- Guard: text (a test in a private repo, not merged yet)
+
+### Show the error when a catch turns it into a normal result
+- Why: without it, a fault of the tool reads like a result of the check.
+- Seen: S50, 2026-12-31
+- Guard: text (a finding "error of the tool" and its test in a private repo, not merged yet)
+
+### Check that names and contents differ when a browser test downloads several files
+- Why: a count of the files alone does not show that two of them are the same file.
+- Seen: S50, 2026-12-31
+- Guard: text (an end-to-end test in a private repo, not merged yet)
+
+### Test a guard with a script that plays the worst opponent
+- Why: a proof rule looked finished with no case wrongly cleared in thousands; new kinds of attack then got some through.
+- How: keep the first-try number of each new kind of attack.
+- Seen: S50, 2026-12-31
+- Guard: text (an attack script with a recheck test in a private repo, not merged yet)
+
+### Ask a model for the evidence and let code find the position
+- Why: the model counted quotes from 0 or from 1, so right proofs failed.
+- How: leave page and quote numbers out of the answer schema.
+- Seen: S50, 2026-12-31
+- Guard: text (a regression test on real answers in a private repo, not merged yet)
+
+### Keep the session link out of lane commits in private repos too
+- Why: the link went into many lane commits, because claude-link-guard stops it only in public repos.
+- How: the brief allows only the Co-Authored-By trailer, and the squash message leaves the link out.
+- Seen: S50, 2026-12-31
+- Guard: text
+
+### Compare two research reports on each fact they share before you send them
+- Why: one report said that a product only reads, the other that it also edits; the release notes settled it.
+- Seen: S50, 2026-12-31
+- Guard: text
+
+### Judge a rule-based reader only by its first look at a closed group
+- Why: a repaired group was read in full, and most of the next closed groups were not.
+- How: draw a new closed group after each repair, and keep the first result beside today's result.
+- Seen: S50, 2026-12-31
+- Guard: text (a test in a private repo, not merged yet)
+
+### Add a trap in the other direction with each new freedom of a reader
+- Why: most first looks found traps that the reader called clean, and two traps never had a place in a test file.
+- How: commit the trap with the change, and test that each trap really finds a place.
+- Seen: S50, 2026-12-31
+- Guard: text (a test in a private repo, not merged yet)
+
+### Read the setup page itself when a sample can not be set up, not only the count
+- Why: one page showed 0 rows without a warning.
+- Seen: S50, 2026-12-31
+- Guard: text (a test on the page message in a private repo, not merged yet)
+
+### Never let a test generator skip a trap silently because the tool can not pass it
+- Why: a marker in two other languages passed as clean while the report said that 0 traps were clean.
+- How: count the trap as a miss or list it as a known gap.
+- Seen: S50, 2026-12-31
+- Guard: text (a test in a private repo, not merged yet)
+
+### Run the whole never-worse list after each repair, not only the repaired group
+- Why: two repairs looked right in their group and broke 22 test files elsewhere.
+- Seen: S50, 2026-12-31
+- Guard: text (tests cover a part of the groups)
+
+### Match log lines to a run by the run number, not only by time
+- Why: the WSL clock jumped back about 2 s, so a line was 0.3 s older than the start of its own check and was not counted.
+- How: use the time only as a second filter.
+- Seen: S50, 2026-12-31
+- Guard: text (a unit test in a private repo, not merged yet)
+
+### Do not expect a test of a reloading page to see every short state
+- Why: a check of 7 s fitted between two page loads of 10 s; the first repair was a guess and failed again.
+- How: read the recorded states before the repair, and expect only states that last longer than the reload time.
+- Seen: S50, 2026-12-31 (twice)
+- Guard: text
+
+### Look which files include a shared stylesheet before you change it
+- Why: a small change altered a file of the pack that had to stay the same.
+- How: check the include lines first, and run `git diff --stat` on the pack after each build.
+- Seen: S50, 2026-12-31
+- Guard: text
+
+### Decide whether a job is alive from the activity of its own run
+- Why: rows of a stopped run came back to life when the next run wrote its rows, and blocked the buttons for up to 6 minutes.
+- Seen: S50, 2026-12-31
+- Guard: text (unit tests and an end-to-end step in a private repo, not merged yet)
+
+### Check that a local merge happened before you test its result
+- Why: `git merge` refused `-F -`, the checks ran on the old commit and passed, but with fewer tests than expected.
+- How: use `-m`, join the steps with `&&`, and compare the test count with the expected one.
+- Seen: S50, 2026-12-31
+- Guard: text
