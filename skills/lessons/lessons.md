@@ -2143,3 +2143,84 @@ dates whose guard is still text only, unless `tools/lessons/known-gaps.yaml` lis
 - How: use `-m`, join the steps with `&&`, and compare the test count with the expected one.
 - Seen: S50, 2026-12-31
 - Guard: text
+
+## Session S51 (2027-01-01 and 2027-01-02)
+
+### Leave exact scores and file-type words of a private project out of a public lesson
+- Why: the first version named no repo, but its scores and domain words still pointed to private projects; the denylist scan does not look for this.
+- Seen: S51, 2027-01-01
+- Guard: text (a reviewer-privacy pass on each lessons PR before the push)
+
+### Attack a check that got looser with invented sentences while the second judge says yes to everything
+- Why: replays of the known errors showed no loss three times, and new sentences of a reviewer still found wrong values that passed.
+- Seen: S51, 2027-01-01 (three times)
+- Guard: text (a test in a private repo, not merged yet)
+
+### Do not forecast the result on unseen data from a replay on data that shaped the rules
+- Why: one forecast was much too good and the next one much too bad.
+- How: state the gain on data that did not shape the rules, and give a range.
+- Seen: S51, 2027-01-01 (twice)
+- Guard: text
+
+### Let a shared CI script call only recipes that exist on the branch it runs on
+- Why: two parts exited 1 on an older branch, which looks like a finding or gets ignored.
+- How: check `just --summary` first, or fall back to the old recipe.
+- Seen: S51, 2027-01-01
+- Guard: text
+
+### Check free memory before a long run that may happen only once, and make the run resumable
+- Why: the harness stopped a background run for low memory; it could go on only because the runner saves each answer.
+- Seen: S51, 2027-01-01
+- Guard: text (a memory gate in the run script of a private repo's session)
+
+### Name a separate scratch folder for each parallel subagent in its brief
+- Why: two blind readers wrote helper scripts with the same names into one shared folder, and one script replaced the other.
+- Seen: S51, 2027-01-01
+- Guard: text (the lane brief)
+
+### Read the output of a command before its result is committed or logged as final
+- Why: a scoring tool refused its input, and the same call still committed and logged the score.
+- How: run the commit in a later call, or join the steps with `&&`.
+- Seen: S51, 2027-01-01
+- Guard: text
+
+### Never let a script that passes a result be the only judge of it
+- Why: a script matched one part of the answer and passed lines that were wrong in another part; only the independent readers saw it.
+- How: let an independent reader see every item that decides the pass, and read any change to the judge itself first.
+- Seen: S51, 2027-01-02
+- Guard: text (a test in a private repo, not merged yet)
+
+### Run the joined tool with the real model before an exam
+- Why: two faults existed only after two repaired parts were joined; each part passed alone with a stand-in.
+- Seen: S51, 2027-01-02
+- Guard: text
+
+### Measure an idea with a prototype on real model answers before you build it
+- Why: word rules took several rounds and did not hold on new documents; a small measured prototype showed the better way first.
+- Seen: S51, 2027-01-02
+- Guard: text
+
+### Damage the second source too when it may overrule the first
+- Why: with good answers the gain looked clean, and with damaged answers the second source added many new errors.
+- Seen: S51, 2027-01-02
+- Guard: text (a test in a private repo, not merged yet)
+
+### Tie a prompt and its saved answers together with a checksum test
+- Why: a replay with saved answers says nothing once the question has changed.
+- Seen: S51, 2027-01-02
+- Guard: text (a test in a private repo, not merged yet)
+
+### Test that no top-level name stands twice when files are joined into one script
+- Why: a second function with the same name silently replaced the first, and a repeated constant stopped the script.
+- Seen: S51, 2027-01-02 (twice)
+- Guard: text (a test in a private repo, not merged yet)
+
+### Replay the saved input of the very case before you call it repaired
+- Why: a rebuilt example passed while the real case still failed.
+- Seen: S51, 2027-01-02
+- Guard: text
+
+### Practise on new documents, not on new questions about old ones
+- Why: a practice set with known documents passed, and the next exam with new documents failed.
+- Seen: S51, 2027-01-02
+- Guard: text
